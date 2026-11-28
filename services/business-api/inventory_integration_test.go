@@ -207,6 +207,21 @@ func TestInventoryBasicLedger(t *testing.T) {
 	assetBody := func(itemID string) map[string]string {
 		return map[string]string{"catalog_item_id": itemID, "serial": "AS-" + itemID}
 	}
+	t.Run("asset classification requires a fresh snapshot", func(t *testing.T) {
+		tx, err := env.db.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec("SELECT set_config('app.current_subject_id',$1,true), set_config('app.current_workspace_id',$2,true)", env.mgrID, env.wsA); err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.Exec("INSERT INTO physical_assets (workspace_id,catalog_item_id,serial) VALUES ($1,$2,'SNAPSHOT')", env.wsA, item)
+		if err == nil || !strings.Contains(err.Error(), "SQLSTATE 25000") {
+			t.Fatalf("expected unsupported transaction isolation, got %v", err)
+		}
+	})
+
 	for _, stockFirst := range []bool{true, false} {
 		id, key := newItem(fmt.Sprintf("CLASS-%t", stockFirst)), newKey()
 		// Hold the shared lock so both requests can start while the first writer owns it.

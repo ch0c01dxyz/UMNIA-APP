@@ -74,6 +74,10 @@ GRANT SELECT ON inventory_items, inventory_movements TO umnia_business;
 CREATE OR REPLACE FUNCTION app.guard_stock_tracking()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
 BEGIN
+    -- The classification query must observe commits made while waiting on the workspace lock.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'tracking classification requires read committed' USING ERRCODE = '25000';
+    END IF;
     PERFORM 1 FROM public.workspaces WHERE id = NEW.workspace_id FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'workspace cannot be locked' USING ERRCODE = '42501';

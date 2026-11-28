@@ -67,7 +67,8 @@ BEGIN
 END;
 $policies$;
 
-GRANT SELECT, INSERT ON inventory_items, inventory_movements TO umnia_business;
+REVOKE INSERT ON inventory_items, inventory_movements FROM umnia_business;
+GRANT SELECT ON inventory_items, inventory_movements TO umnia_business;
 
 -- The same workspace lock guards classification even for a direct INSERT.
 CREATE OR REPLACE FUNCTION app.guard_stock_tracking()
@@ -202,5 +203,106 @@ $body$;
     EXECUTE 'REVOKE CREATE ON SCHEMA app FROM umnia_grant_exec';
 END;
 $grant$;
+
+-- Dedicated function owner. Tenant policies also apply inside the function.
+DO $role$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'umnia_stock_writer') THEN
+        CREATE ROLE umnia_stock_writer NOLOGIN;
+    END IF;
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'umnia_stock_writer' AND
+        (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication))
+        OR EXISTS (SELECT FROM pg_auth_members WHERE roleid = 'umnia_stock_writer'::regrole
+                   OR member = 'umnia_stock_writer'::regrole) THEN
+        RAISE EXCEPTION 'unsafe stock writer role';
+    END IF;
+END;
+$role$;
+GRANT USAGE ON SCHEMA public, app TO umnia_stock_writer;
+GRANT EXECUTE ON FUNCTION app.is_member(uuid,uuid), app.has_permission(uuid,uuid,text) TO umnia_stock_writer;
+GRANT SELECT ON public.catalog_items, public.physical_assets, public.module_installations,
+    public.module_entitlements, public.module_registry TO umnia_stock_writer;
+GRANT SELECT (id, owner_subject_id), UPDATE (id) ON public.workspaces TO umnia_stock_writer;
+GRANT SELECT, INSERT ON public.inventory_items, public.inventory_movements TO umnia_stock_writer;
+GRANT INSERT ON public.audit_events TO umnia_stock_writer;
+
+CREATE OR REPLACE FUNCTION app.post_inventory(p_item uuid, p_kind text, p_quantity bigint,
+    p_reference text, p_original uuid, p_reason text, p_key uuid)
+RETURNS public.inventory_movements LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $post$
+DECLARE
+    ws uuid := nullif(current_setting('app.current_workspace_id', true), '')::uuid;
+    actor uuid := nullif(current_setting('app.current_subject_id', true), '')::uuid;
+    owner_id uuid;
+    unit_name text;
+    item_status text;
+    amount bigint;
+    balance numeric;
+    movement public.inventory_movements%ROWTYPE;
+BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'stock posting requires read committed';
+    END IF;
+    SELECT owner_subject_id INTO owner_id FROM public.workspaces WHERE id = ws FOR UPDATE;
+    IF NOT FOUND OR actor IS NULL OR NOT app.has_permission(ws, actor, 'view_workspace')
+        OR (p_kind = 'reversal' AND actor <> owner_id)
+        OR (p_kind <> 'reversal' AND NOT app.has_permission(ws, actor, 'manage_business_data'))
+        OR NOT EXISTS (SELECT FROM public.module_installations i
+            JOIN public.module_entitlements e USING (workspace_id,module_id,version)
+            JOIN public.module_registry r USING (module_id,version)
+            WHERE i.workspace_id = ws AND i.module_id = 'inventory.basic'
+              AND i.version = '0.1.0' AND i.status = 'active') THEN
+        RAISE EXCEPTION 'tidak punya akses untuk mencatat mutasi stok' USING ERRCODE = 'U15AC';
+    END IF;
+    IF p_key IS NULL OR p_item IS NULL OR p_reference IS NULL OR char_length(btrim(p_reference)) NOT BETWEEN 1 AND 200
+        OR p_kind IS NULL OR p_kind NOT IN ('receipt','issue','reversal')
+        OR (p_kind <> 'reversal' AND (p_quantity IS NULL OR p_quantity <= 0 OR p_original IS NOT NULL OR p_reason IS NOT NULL))
+        OR (p_kind = 'reversal' AND (p_quantity IS NOT NULL OR p_original IS NULL OR p_reason IS NULL
+            OR char_length(btrim(p_reason)) NOT BETWEEN 1 AND 500)) THEN
+        RAISE EXCEPTION 'data mutasi tidak valid' USING ERRCODE = 'U15IV';
+    END IF;
+    SELECT unit, status INTO unit_name, item_status FROM public.catalog_items WHERE workspace_id = ws AND id = p_item;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'barang tidak ditemukan' USING ERRCODE = 'U15NF';
+    END IF;
+    IF item_status <> 'active' AND p_kind <> 'reversal' THEN
+        RAISE EXCEPTION 'barang tidak aktif' USING ERRCODE = 'U15CF';
+    END IF;
+    IF p_kind = 'receipt' THEN
+        INSERT INTO public.inventory_items (workspace_id,catalog_item_id,unit) VALUES (ws,p_item,unit_name)
+            ON CONFLICT (workspace_id,catalog_item_id) DO NOTHING;
+    END IF;
+    SELECT unit INTO unit_name FROM public.inventory_items WHERE workspace_id = ws AND catalog_item_id = p_item;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'barang belum terdaftar sebagai stok' USING ERRCODE = 'U15CF';
+    END IF;
+    IF p_kind = 'reversal' THEN
+        SELECT -m.delta INTO amount FROM public.inventory_movements m WHERE m.workspace_id = ws
+            AND m.catalog_item_id = p_item AND m.id = p_original AND m.kind IN ('receipt','issue')
+            AND NOT EXISTS (SELECT FROM public.inventory_movements r WHERE r.workspace_id = ws AND r.reverses_id = m.id);
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'mutasi asal tidak dapat dibalik' USING ERRCODE = 'U15CF';
+        END IF;
+    ELSE
+        amount := CASE WHEN p_kind = 'issue' THEN -p_quantity ELSE p_quantity END;
+    END IF;
+    SELECT coalesce(sum(delta),0) INTO balance FROM public.inventory_movements
+        WHERE workspace_id = ws AND catalog_item_id = p_item;
+    IF balance + amount NOT BETWEEN 0 AND 9223372036854775807 THEN
+        RAISE EXCEPTION 'mutasi melebihi batas saldo stok' USING ERRCODE = 'U15CF';
+    END IF;
+    INSERT INTO public.inventory_movements (workspace_id,catalog_item_id,unit,kind,delta,source_reference,
+        reverses_id,reason,client_request_id,recorded_by)
+        VALUES (ws,p_item,unit_name,p_kind,amount,p_reference,p_original,p_reason,p_key,actor) RETURNING * INTO movement;
+    INSERT INTO public.audit_events (workspace_id,actor_subject_id,action,entity_type,entity_id)
+        VALUES (ws,actor,'inventory_movement_posted','inventory_movement',movement.id);
+    RETURN movement;
+END;
+$post$;
+GRANT CREATE ON SCHEMA app TO umnia_stock_writer;
+ALTER FUNCTION app.post_inventory(uuid,text,bigint,text,uuid,text,uuid) OWNER TO umnia_stock_writer;
+REVOKE CREATE ON SCHEMA app FROM umnia_stock_writer;
+REVOKE ALL ON FUNCTION app.post_inventory(uuid,text,bigint,text,uuid,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.post_inventory(uuid,text,bigint,text,uuid,text,uuid) TO umnia_business;
 
 INSERT INTO schema_migrations (version) VALUES ('015_inventory_basic') ON CONFLICT (version) DO NOTHING;

@@ -100,6 +100,27 @@ func TestInventoryBasicLedger(t *testing.T) {
 	}
 	item := newItem("PILOT")
 	receipt := map[string]string{"catalog_item_id": item, "kind": "receipt", "quantity": "10", "source_reference": "IN-1"}
+	post(env.mgrToken, "not-a-uuid", receipt, 400)
+	var direct, routine bool
+	if err := env.db.QueryRow(`SELECT has_table_privilege(current_user,'inventory_items','INSERT')
+		OR has_table_privilege(current_user,'inventory_movements','INSERT'),
+		has_function_privilege(current_user,'app.post_inventory(uuid,text,bigint,text,uuid,text,uuid)','EXECUTE')`).Scan(&direct, &routine); err != nil || direct || !routine {
+		t.Fatalf("runtime privilege boundary: insert=%v execute=%v err=%v", direct, routine, err)
+	}
+	deniedPost := func(actor, kind string, quantity, original, reason any, state string) {
+		t.Helper()
+		tx, err := beginTenant(env.db, actor, env.wsA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		_, err = tx.Exec("SELECT id FROM app.post_inventory($1,$2,$3,'DIRECT',$4,$5,$6)",
+			item, kind, quantity, original, reason, newKey())
+		if err == nil || !strings.Contains(err.Error(), "SQLSTATE "+state) {
+			t.Fatalf("direct %s expected %s, got %v", kind, state, err)
+		}
+	}
+	deniedPost(env.cashID, "receipt", 1, nil, nil, "U15AC")
 	receiptKey := newKey()
 	post(env.cashToken, receiptKey, receipt, 403)
 	post(env.otherToken, receiptKey, receipt, 403)
@@ -114,6 +135,8 @@ func TestInventoryBasicLedger(t *testing.T) {
 	receipt["quantity"] = "11"
 	post(env.mgrToken, receiptKey, receipt, 409)
 	stock(item, "10")
+	deniedPost(env.ownerID, "issue", 11, nil, nil, "U15CF")
+	deniedPost(env.mgrID, "reversal", nil, first["id"], "DIRECT", "U15AC")
 
 	waitForWriter := func(holder *sql.Tx) {
 		t.Helper()
@@ -296,6 +319,7 @@ func TestInventoryBasicLedger(t *testing.T) {
 		t.Fatalf("post after revoke lock: %+v", got)
 	}
 
+	deniedPost(env.ownerID, "receipt", 1, nil, nil, "U15AC")
 	if code, body := doJSON(t, env.srv, "GET", base+"/inventory/stock", env.ownerToken, nil); code != 403 {
 		t.Fatalf("stock after revoke: %d %v", code, body)
 	}

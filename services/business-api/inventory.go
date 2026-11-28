@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"errors"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -200,33 +199,27 @@ func (s *server) handleListInventory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-func (body *inventoryRequest) normalize() (int64, bool) {
+func (body *inventoryRequest) normalize() bool {
 	body.ItemID = strings.ToLower(body.ItemID)
 	body.ReversesID = strings.ToLower(body.ReversesID)
 	body.Reference = strings.TrimSpace(body.Reference)
 	body.Reason = strings.TrimSpace(body.Reason)
 	if !isValidUUID(body.ItemID) || body.Reference == "" ||
 		strings.ContainsRune(body.Reference, 0) || utf8.RuneCountInString(body.Reference) > 200 {
-		return 0, false
+		return false
 	}
 	switch body.Kind {
 	case "receipt", "issue":
 		if body.Quantity == nil || body.ReversesID != "" || body.Reason != "" {
-			return 0, false
+			return false
 		}
-		delta, err := strconv.ParseInt(*body.Quantity, 10, 64)
-		if err != nil || delta <= 0 || !isCanonicalNonNegativeInt(*body.Quantity) {
-			return 0, false
-		}
-		if body.Kind == "issue" {
-			delta = -delta
-		}
-		return delta, true
+		quantity, err := strconv.ParseInt(*body.Quantity, 10, 64)
+		return err == nil && quantity > 0 && isCanonicalNonNegativeInt(*body.Quantity)
 	case "reversal":
-		return 0, body.Quantity == nil && isValidUUID(body.ReversesID) && body.Reason != "" &&
+		return body.Quantity == nil && isValidUUID(body.ReversesID) && body.Reason != "" &&
 			!strings.ContainsRune(body.Reason, 0) && utf8.RuneCountInString(body.Reason) <= 500
 	default:
-		return 0, false
+		return false
 	}
 }
 
@@ -240,13 +233,16 @@ func (s *server) handlePostInventory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !isValidUUID(key) {
+		writeError(w, http.StatusBadRequest, "header Idempotency-Key harus berupa UUID")
+		return
+	}
 	var body inventoryRequest
 	if err := decodeStrictJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "body tidak valid")
 		return
 	}
-	delta, ok := body.normalize()
-	if !ok {
+	if !body.normalize() {
 		writeError(w, http.StatusBadRequest, "periksa barang, jumlah bulat, referensi, atau alasan mutasi")
 		return
 	}
@@ -296,76 +292,29 @@ func (s *server) handlePostInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var catalogUnit, status string
-	err = tx.QueryRow(`SELECT unit, status FROM catalog_items WHERE workspace_id = $1 AND id = $2`,
-		wsID, body.ItemID).Scan(&catalogUnit, &status)
-	if err == sql.ErrNoRows {
-		writeError(w, http.StatusNotFound, "barang tidak ditemukan")
-		return
-	}
+	movement, err := scanInventoryMovement(tx.QueryRow(`SELECT `+inventoryMovementColumns+`, false
+		FROM app.post_inventory($1,$2,$3,$4,NULLIF($5,'')::uuid,NULLIF($6,''),$7)`,
+		body.ItemID, body.Kind, body.Quantity, body.Reference, body.ReversesID, body.Reason, key))
 	if err != nil {
-		fail()
-		return
-	}
-	if status != "active" && body.Kind != "reversal" {
-		writeError(w, http.StatusConflict, "barang tidak aktif")
-		return
-	}
-	var unit string
-	err = tx.QueryRow(`SELECT unit FROM inventory_items WHERE workspace_id = $1 AND catalog_item_id = $2`,
-		wsID, body.ItemID).Scan(&unit)
-	if err == sql.ErrNoRows && body.Kind == "receipt" {
-		unit = catalogUnit
-		_, err = tx.Exec(`INSERT INTO inventory_items (workspace_id, catalog_item_id, unit) VALUES ($1, $2, $3)`, wsID, body.ItemID, unit)
-	}
-	if err == sql.ErrNoRows {
-		writeError(w, http.StatusConflict, "barang belum terdaftar sebagai stok")
-		return
-	}
-	if inventoryTrackingConflict(err) {
-		writeError(w, http.StatusConflict, "barang sudah dilacak sebagai aset berserial")
-		return
-	}
-	if err != nil {
-		fail()
-		return
-	}
-	if body.Kind == "reversal" {
-		var reversed bool
-		err = tx.QueryRow(`SELECT -m.delta, EXISTS(SELECT 1 FROM inventory_movements r
-			WHERE r.workspace_id = $1 AND r.reverses_id = m.id)
-			FROM inventory_movements m WHERE m.workspace_id = $1 AND m.catalog_item_id = $2 AND m.id = $3
-			AND m.kind IN ('receipt', 'issue')`, wsID, body.ItemID, body.ReversesID).Scan(&delta, &reversed)
-		if err == sql.ErrNoRows || reversed {
-			writeError(w, http.StatusConflict, "mutasi asal tidak dapat dibalik")
-			return
-		}
-		if err != nil {
+		var dbErr *pgconn.PgError
+		if inventoryTrackingConflict(err) {
+			writeError(w, http.StatusConflict, "barang sudah dilacak sebagai aset berserial")
+		} else if errors.As(err, &dbErr) {
+			switch dbErr.Code {
+			case "U15CF":
+				writeError(w, http.StatusConflict, dbErr.Message)
+			case "U15NF":
+				writeError(w, http.StatusNotFound, dbErr.Message)
+			case "U15AC":
+				writeError(w, http.StatusForbidden, dbErr.Message)
+			case "U15IV":
+				writeError(w, http.StatusBadRequest, dbErr.Message)
+			default:
+				fail()
+			}
+		} else {
 			fail()
-			return
 		}
-	}
-	var balance int64
-	err = tx.QueryRow(`SELECT COALESCE(SUM(delta), 0)::bigint FROM inventory_movements
-		WHERE workspace_id = $1 AND catalog_item_id = $2`, wsID, body.ItemID).Scan(&balance)
-	if err != nil || balance < 0 {
-		fail()
-		return
-	}
-	if (delta > 0 && balance > math.MaxInt64-delta) || (delta < 0 && balance < -delta) {
-		writeError(w, http.StatusConflict, "mutasi melebihi batas saldo stok")
-		return
-	}
-	movement, err := scanInventoryMovement(tx.QueryRow(`INSERT INTO inventory_movements
-		(workspace_id, catalog_item_id, unit, kind, delta, source_reference, reverses_id, reason, client_request_id, recorded_by)
-		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, '')::uuid, NULLIF($8, ''), $9, $10)
-		RETURNING `+inventoryMovementColumns+`, false`, wsID, body.ItemID, unit, body.Kind, delta, body.Reference, body.ReversesID, body.Reason, key, subject))
-	if err != nil {
-		fail()
-		return
-	}
-	if err := writeBusinessAudit(tx, wsID, subject, "inventory_movement_posted", "inventory_movement", movement.ID, "{}"); err != nil {
-		fail()
 		return
 	}
 	if err := tx.Commit(); err != nil {

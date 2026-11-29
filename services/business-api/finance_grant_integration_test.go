@@ -1512,7 +1512,7 @@ func extractPreflightBody(t *testing.T, path, startMarker, endMarker string) str
 	if err != nil {
 		t.Fatalf("baca preflight %s: %v", path, err)
 	}
-	text := string(raw)
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	start := strings.Index(text, startMarker)
 	if start < 0 {
 		t.Fatalf("penanda awal preflight tidak ditemukan di %s", path)
@@ -1589,6 +1589,10 @@ func TestFinancePreflightAllows014Delete(t *testing.T) {
 	url014, _ := mkScratch("umnia_test_pf014", append(append([]string{}, files13...), "014_finance_operator_entitlement.sql"))
 	if code, out := runPreflightSQL(t, url014, sqlText); code != 0 {
 		t.Fatalf("preflight 001-014: want exit 0, got %d (%s)", code, out)
+	}
+	applyMigrationFiles(t, url014, []string{"015_inventory_basic.sql"})
+	if code, out := runPreflightSQL(t, url014, sqlText); code != 0 {
+		t.Fatalf("preflight after inventory migration: want exit 0, got %d (%s)", code, out)
 	}
 	// (b) Tolak: 001-013 + GRANT DELETE tanpa 014 (tanpa marker).
 	urlPre, preBoot := mkScratch("umnia_test_pfpre", files13)

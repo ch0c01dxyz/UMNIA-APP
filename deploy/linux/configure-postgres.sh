@@ -228,8 +228,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE r.rolname = ANY(v_roles)) THEN
     RAISE EXCEPTION 'preflight operator: peran operator tidak boleh memiliki database';
   END IF;
-  -- Kepemilikan fungsi HANYA untuk tiga tanda tangan eksak milik
-  -- umnia_grant_exec (011 + 014): overload dengan nama sama tapi
+  -- Kepemilikan fungsi HANYA untuk empat tanda tangan eksak milik
+  -- umnia_grant_exec (011, 014, 015): overload dengan nama sama tapi
   -- tanda tangan lain tetap ditolak.
   IF EXISTS (SELECT 1 FROM pg_proc p
               JOIN pg_roles r ON r.oid = p.proowner
@@ -238,7 +238,8 @@ BEGIN
                AND NOT (r.rolname = 'umnia_grant_exec' AND n.nspname = 'app'
                         AND p.oid::regprocedure::text IN ('app.grant_module_entitlement(uuid,text,text,text)',
                                                           'app.grant_finance_entitlement(uuid,text,text,text)',
-                                                          'app.revoke_finance_entitlement(uuid,text,text)'))) THEN
+                                                          'app.revoke_finance_entitlement(uuid,text,text)',
+                                                          'app.grant_inventory_entitlement(uuid,text,text,text)'))) THEN
     RAISE EXCEPTION 'preflight operator: peran operator memiliki fungsi di luar rutin grant';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname = ANY(v_roles)) THEN

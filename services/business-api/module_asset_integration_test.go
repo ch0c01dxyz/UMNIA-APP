@@ -279,7 +279,7 @@ func assetSnapshot(t *testing.T, boot *sql.DB) map[string]string {
 		"assets":      `SELECT coalesce(string_agg(id::text || '|' || workspace_id::text || '|' || catalog_item_id::text || '|' || serial || '|' || created_at::text || '|' || updated_at::text || '|' || condition, chr(10) ORDER BY id), '') FROM physical_assets`,
 		"holds":       `SELECT coalesce(string_agg(id::text || '|' || workspace_id::text || '|' || draft_id::text || '|' || asset_id::text || '|' || client_request_id || '|' || status || '|' || starts_at::text || '|' || ends_at::text || '|' || expires_at::text || '|' || created_at::text || '|' || updated_at::text || '|' || period::text, chr(10) ORDER BY id), '') FROM rental_holds`,
 		"policies":    `SELECT coalesce(string_agg(tablename || ':' || policyname || ':' || cmd || ':' || coalesce(qual,'') || ':' || coalesce(with_check,''), chr(10) ORDER BY tablename, policyname), '') FROM pg_policies WHERE tablename IN ('physical_assets', 'rental_holds')`,
-		"acl":         `SELECT coalesce(string_agg(relname || ':' || coalesce(relacl::text,''), chr(10) ORDER BY relname), '') FROM pg_class WHERE relname IN ('physical_assets', 'rental_holds')`,
+		"acl":         `SELECT coalesce(string_agg(relname || ':' || ARRAY(SELECT entry::text FROM unnest(relacl) entry ORDER BY entry::text)::text, chr(10) ORDER BY relname), '') FROM pg_class WHERE relname IN ('physical_assets', 'rental_holds')`,
 		"markers":     `SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations`,
 		"constraints": `SELECT coalesce(string_agg(conrelid::regclass::text || ':' || conname || ':' || contype::text, chr(10) ORDER BY conrelid::regclass::text, conname), '') FROM pg_constraint WHERE conrelid IN ('physical_assets'::regclass, 'rental_holds'::regclass, 'rental_contracts'::regclass)`,
 	}
@@ -308,8 +308,8 @@ func TestAssetFreshSchema(t *testing.T) {
 	).Scan(&markers); err != nil {
 		t.Fatalf("baca markers: %v", err)
 	}
-	if markers != "001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement" {
-		t.Fatalf("markers: want 001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement, got %s", markers)
+	if markers != "001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement,015_inventory_basic" {
+		t.Fatalf("markers: want 001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement,015_inventory_basic, got %s", markers)
 	}
 	for _, table := range []string{"physical_assets", "rental_holds"} {
 		var n int

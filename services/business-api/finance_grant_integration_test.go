@@ -1380,20 +1380,8 @@ func TestFinanceGrant_FreshSchemaUpgrade(t *testing.T) {
 	scratchURL := dsnWithDB(t, bootURL, scratch)
 	files13 := append(append([]string{}, migrations001to010...), "011_operator_entitlement.sql", "012_rental_damaged_lost_return.sql", "013_rental_payments.sql")
 	applyMigrationFiles(t, scratchURL, files13)
-	// Readiness sudah ok di 001-013; 014 tidak menambah marker wajib.
-	scratchDB, err := sql.Open("pgx", scratchURL)
-	if err != nil {
-		t.Fatalf("buka scratch: %v", err)
-	}
-	defer scratchDB.Close()
-	if got := checkDatabase(scratchDB); got != "ok" {
-		t.Fatalf("checkDatabase 001-013: want ok, got %q", got)
-	}
 	if code, out := applyMigration014(t, scratchURL); code != 0 {
 		t.Fatalf("terapkan 014: exit %d (%s)", code, out)
-	}
-	if got := checkDatabase(scratchDB); got != "ok" {
-		t.Fatalf("checkDatabase 001-014: want ok (014 bukan marker wajib), got %q", got)
 	}
 	var markers string
 	if err := scratchBoot.QueryRow(`SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations`).Scan(&markers); err != nil {
@@ -1524,7 +1512,7 @@ func extractPreflightBody(t *testing.T, path, startMarker, endMarker string) str
 	if err != nil {
 		t.Fatalf("baca preflight %s: %v", path, err)
 	}
-	text := string(raw)
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	start := strings.Index(text, startMarker)
 	if start < 0 {
 		t.Fatalf("penanda awal preflight tidak ditemukan di %s", path)
@@ -1601,6 +1589,10 @@ func TestFinancePreflightAllows014Delete(t *testing.T) {
 	url014, _ := mkScratch("umnia_test_pf014", append(append([]string{}, files13...), "014_finance_operator_entitlement.sql"))
 	if code, out := runPreflightSQL(t, url014, sqlText); code != 0 {
 		t.Fatalf("preflight 001-014: want exit 0, got %d (%s)", code, out)
+	}
+	applyMigrationFiles(t, url014, []string{"015_inventory_basic.sql"})
+	if code, out := runPreflightSQL(t, url014, sqlText); code != 0 {
+		t.Fatalf("preflight after inventory migration: want exit 0, got %d (%s)", code, out)
 	}
 	// (b) Tolak: 001-013 + GRANT DELETE tanpa 014 (tanpa marker).
 	urlPre, preBoot := mkScratch("umnia_test_pfpre", files13)

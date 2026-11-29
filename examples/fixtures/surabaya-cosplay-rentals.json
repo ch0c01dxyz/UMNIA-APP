@@ -8,23 +8,27 @@
     "city": "Surabaya",
     "province": "Jawa Timur",
     "country": "ID",
-    "simulated_pkp_status": "non-PKP"
+    "simulated_pkp_status": "PKP"
   },
   "tax": {
-    "review_status": "unreviewed",
-    "rate": null,
-    "amount_idr": null
+    "name": "PPN",
+    "review_status": "simulation_only",
+    "rate_percent": 11,
+    "basis": "rental_fee_idr",
+    "included_in_daily_rate": false
   },
   "catalog": [
     {
       "sku": "COS-001",
       "name": "Kostum Ksatria Bulan",
-      "daily_rate_idr": 150000
+      "daily_rate_idr": 200000,
+      "asset_cost_idr": 800000
     },
     {
       "sku": "COS-002",
       "name": "Jubah Penyihir Awan",
-      "daily_rate_idr": 100000
+      "daily_rate_idr": 50000,
+      "asset_cost_idr": 200000
     }
   ],
   "rentals": [
@@ -35,14 +39,19 @@
       "starts_at": "2026-11-29T10:00:00+07:00",
       "ends_at": "2026-12-01T10:00:00+07:00",
       "billable_days": 2,
-      "rental_fee_idr": 300000,
+      "rental_fee_idr": 400000,
       "payments": [
         {
           "paid_at": "2026-11-29T10:00:00+07:00",
           "amount_idr": 100000
         }
       ],
-      "outstanding_rental_fee_idr": 200000
+      "fulfillment": {
+        "method": "pickup"
+      },
+      "ppn_idr": 44000,
+      "rental_total_idr": 444000,
+      "outstanding_idr": 344000
     },
     {
       "id": "SIM-SEWA-002",
@@ -51,14 +60,32 @@
       "starts_at": "2026-11-30T14:00:00+07:00",
       "ends_at": "2026-12-01T14:00:00+07:00",
       "billable_days": 1,
-      "rental_fee_idr": 100000,
+      "rental_fee_idr": 50000,
       "payments": [
         {
           "paid_at": "2026-11-30T14:00:00+07:00",
-          "amount_idr": 100000
+          "amount_idr": 55500
         }
       ],
-      "outstanding_rental_fee_idr": 0
+      "fulfillment": {
+        "method": "shipping",
+        "carrier": "JNE"
+      },
+      "ppn_idr": 5500,
+      "rental_total_idr": 55500,
+      "outstanding_idr": 0
     }
-  ]
+  ],
+  "fulfillment_options": {
+    "pickup": {
+      "label": "COD / ambil sendiri di tempat"
+    },
+    "shipping": {
+      "label": "Pengiriman",
+      "example_carriers": [
+        "JNE",
+        "J&T Express"
+      ]
+    }
+  }
 }

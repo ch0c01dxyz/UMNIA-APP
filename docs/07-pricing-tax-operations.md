@@ -18,7 +18,19 @@ Each rental business chooses its daily fee method and amount or percentage in it
 
 For either percentage method, the owner chooses a **partial-set rule** in rental settings. Use **Overdue items' share of set cost** as the initial selection. For each overdue calendar day, multiply the percentage charge for the entire set by the acquisition cost of the items still overdue that day divided by the acquisition cost of all items in the rented set. Under **Whole set**, charge the full percentage amount once per overdue set per day while any item remains outstanding. In either mode an item returned on an overdue date counts for that day and drops out on the following day. A fully returned set accrues no further fees. Fixed fees continue to count overdue item-days independently of this setting.
 
-Example: only the IDR 200,000 brooch is one day late from the IDR 3,050,000 Knight set. At 2% of acquisition cost, the two settings yield IDR 4,000 and IDR 61,000 respectively. At 5% of the agreed IDR 400,000 rental fee, they yield approximately IDR 1,311 and exactly IDR 20,000. The approximate figure illustrates the cost share; it does not prescribe a billing rounding policy.
+### Examples in the owner's rental settings
+
+Show a worked example beside the daily rate before the owner saves a change. Recalculate it when the owner changes the method, rate or partial-set rule. Label it as a simulation. For a fixed fee, show the number of overdue physical items. For a percentage, show the selected base and the partial-set rule.
+
+Use the same scenario across methods so the owner can compare them: the Knight set costs IDR 3,050,000 and rents for IDR 400,000 for the agreed period. Only its IDR 200,000 brooch comes back one day late.
+
+| Method and example input | Overdue items' share of set cost (default) | Whole set |
+| --- | --- | --- |
+| Fixed, IDR 10,000 per item per day | 1 brooch × 1 day × IDR 10,000 = IDR 10,000 | Same IDR 10,000. The partial-set selector applies only to percentages. |
+| Acquisition cost, 2% per day | 2% × IDR 200,000 = IDR 4,000 | 2% × IDR 3,050,000 = IDR 61,000 |
+| Agreed rental fee, 5% per day | 5% × IDR 400,000 × (200,000 / 3,050,000) ≈ IDR 1,311 | 5% × IDR 400,000 = IDR 20,000 |
+
+For example, if the owner changes the acquisition rate from 2% to 3% with the same late brooch, the preview shows IDR 6,000 under the default rule or IDR 91,500 under Whole set. The approximate rental-fee result illustrates the cost share. Billing rounding remains an open decision.
 
 ## Adaptive Tax Engine
 

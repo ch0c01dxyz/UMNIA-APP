@@ -30,7 +30,11 @@ Use the same scenario across methods so the owner can compare them: the Knight s
 | Acquisition cost, 2% per day | 2% × IDR 200,000 = IDR 4,000 | 2% × IDR 3,050,000 = IDR 61,000 |
 | Agreed rental fee, 5% per day | 5% × IDR 400,000 × (200,000 / 3,050,000) ≈ IDR 1,311 | 5% × IDR 400,000 = IDR 20,000 |
 
-For example, if the owner changes the acquisition rate from 2% to 3% with the same late brooch, the preview shows IDR 6,000 under the default rule or IDR 91,500 under Whole set. The approximate rental-fee result illustrates the cost share. Billing rounding remains an open decision.
+For example, if the owner changes the acquisition rate from 2% to 3% with the same late brooch, the preview shows IDR 6,000 under the default rule or IDR 91,500 under Whole set. The approximate rental-fee result illustrates the cost share.
+
+**Optional late-fee rounding.** Give each rental business a rounding switch, initially off. With it off, apply no business rounding increment. With it on, show the applicable rounding rule and its effect in the same preview. Apply the rule once to the accumulated late-fee subtotal for the calculation, before displaying the resulting charge. Keep the daily rates and item cost shares at calculation precision.
+
+For example, a standalone item rents for IDR 75,000 and returns one day late at 5% of the agreed rental fee. The preview with rounding off shows IDR 3,750. With rounding on, an example rule of nearest IDR 1,000 shows IDR 3,750 → IDR 4,000. This increment and direction are illustrative. The supported rounding rules and the settlement precision for fractional rupiah remain to be specified.
 
 ## Adaptive Tax Engine
 

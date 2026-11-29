@@ -414,6 +414,20 @@ BEGIN;
 REVOKE CONNECT ON DATABASE umnia_business, umnia_admin FROM PUBLIC;
 GRANT CONNECT ON DATABASE umnia_business TO umnia_business, umnia_operator;
 GRANT CONNECT ON DATABASE umnia_admin TO umnia_admin;
+DO $boundary$
+BEGIN
+  IF has_database_privilege('umnia_admin', 'umnia_business', 'CONNECT')
+     OR has_database_privilege('umnia_business', 'umnia_admin', 'CONNECT')
+     OR EXISTS (
+       SELECT FROM pg_roles r
+       WHERE pg_has_role(r.oid, 'umnia_operator', 'MEMBER')
+         AND NOT r.rolsuper
+         AND has_database_privilege(r.oid, 'umnia_admin', 'CONNECT')
+     ) THEN
+    RAISE EXCEPTION 'Cross-domain CONNECT remains for a UMNIA runtime or operator role. Review explicit grants and memberships.';
+  END IF;
+END;
+$boundary$;
 COMMIT;
 SQL
 

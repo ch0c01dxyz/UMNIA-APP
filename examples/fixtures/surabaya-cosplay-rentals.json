@@ -1,0 +1,64 @@
+{
+  "fixture_kind": "mock",
+  "currency": "IDR",
+  "amount_unit": "rupiah",
+  "timezone": "Asia/Jakarta",
+  "merchant": {
+    "name": "Studio Kostum Awan Contoh",
+    "city": "Surabaya",
+    "province": "Jawa Timur",
+    "country": "ID",
+    "simulated_pkp_status": "non-PKP"
+  },
+  "tax": {
+    "review_status": "unreviewed",
+    "rate": null,
+    "amount_idr": null
+  },
+  "catalog": [
+    {
+      "sku": "COS-001",
+      "name": "Kostum Ksatria Bulan",
+      "daily_rate_idr": 150000
+    },
+    {
+      "sku": "COS-002",
+      "name": "Jubah Penyihir Awan",
+      "daily_rate_idr": 100000
+    }
+  ],
+  "rentals": [
+    {
+      "id": "SIM-SEWA-001",
+      "customer": "Pelanggan Contoh A",
+      "sku": "COS-001",
+      "starts_at": "2026-11-29T10:00:00+07:00",
+      "ends_at": "2026-12-01T10:00:00+07:00",
+      "billable_days": 2,
+      "rental_fee_idr": 300000,
+      "payments": [
+        {
+          "paid_at": "2026-11-29T10:00:00+07:00",
+          "amount_idr": 100000
+        }
+      ],
+      "outstanding_rental_fee_idr": 200000
+    },
+    {
+      "id": "SIM-SEWA-002",
+      "customer": "Pelanggan Contoh B",
+      "sku": "COS-002",
+      "starts_at": "2026-11-30T14:00:00+07:00",
+      "ends_at": "2026-12-01T14:00:00+07:00",
+      "billable_days": 1,
+      "rental_fee_idr": 100000,
+      "payments": [
+        {
+          "paid_at": "2026-11-30T14:00:00+07:00",
+          "amount_idr": 100000
+        }
+      ],
+      "outstanding_rental_fee_idr": 0
+    }
+  ]
+}

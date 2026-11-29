@@ -22,13 +22,45 @@
       "sku": "COS-001",
       "name": "Kostum Ksatria Bulan",
       "daily_rate_idr": 200000,
-      "asset_cost_idr": 800000
+      "items": [
+        {
+          "item_id": "SIM-ITEM-001",
+          "name": "Tunik Ksatria Bulan",
+          "category": "clothing",
+          "asset_cost_idr": 800000
+        },
+        {
+          "item_id": "SIM-ITEM-002",
+          "name": "Bros Bulan",
+          "category": "accessory",
+          "asset_cost_idr": 200000
+        },
+        {
+          "item_id": "SIM-ITEM-003",
+          "name": "Pedang karakter dari plastik",
+          "category": "costume_prop",
+          "asset_cost_idr": 350000
+        }
+      ]
     },
     {
       "sku": "COS-002",
       "name": "Jubah Penyihir Awan",
       "daily_rate_idr": 50000,
-      "asset_cost_idr": 200000
+      "items": [
+        {
+          "item_id": "SIM-ITEM-004",
+          "name": "Jubah Penyihir Awan",
+          "category": "clothing",
+          "asset_cost_idr": 500000
+        },
+        {
+          "item_id": "SIM-ITEM-005",
+          "name": "Topi Penyihir Awan",
+          "category": "accessory",
+          "asset_cost_idr": 250000
+        }
+      ]
     }
   ],
   "rentals": [

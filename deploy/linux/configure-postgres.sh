@@ -228,8 +228,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE r.rolname = ANY(v_roles)) THEN
     RAISE EXCEPTION 'preflight operator: peran operator tidak boleh memiliki database';
   END IF;
-  -- Kepemilikan fungsi HANYA untuk tiga tanda tangan eksak milik
-  -- umnia_grant_exec (011 + 014): overload dengan nama sama tapi
+  -- Kepemilikan fungsi HANYA untuk empat tanda tangan eksak milik
+  -- umnia_grant_exec (011, 014, 015): overload dengan nama sama tapi
   -- tanda tangan lain tetap ditolak.
   IF EXISTS (SELECT 1 FROM pg_proc p
               JOIN pg_roles r ON r.oid = p.proowner
@@ -238,7 +238,8 @@ BEGIN
                AND NOT (r.rolname = 'umnia_grant_exec' AND n.nspname = 'app'
                         AND p.oid::regprocedure::text IN ('app.grant_module_entitlement(uuid,text,text,text)',
                                                           'app.grant_finance_entitlement(uuid,text,text,text)',
-                                                          'app.revoke_finance_entitlement(uuid,text,text)'))) THEN
+                                                          'app.revoke_finance_entitlement(uuid,text,text)',
+                                                          'app.grant_inventory_entitlement(uuid,text,text,text)'))) THEN
     RAISE EXCEPTION 'preflight operator: peran operator memiliki fungsi di luar rutin grant';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname = ANY(v_roles)) THEN
@@ -406,6 +407,30 @@ ensure_operator_roles() {
 }
 
 ensure_operator_roles
+
+# Database boundaries must hold at connection time. Preserve explicit grants
+# for existing deployment roles and let authorized operators reach business only.
+sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+REVOKE CONNECT ON DATABASE umnia_business, umnia_admin FROM PUBLIC;
+GRANT CONNECT ON DATABASE umnia_business TO umnia_business, umnia_operator;
+GRANT CONNECT ON DATABASE umnia_admin TO umnia_admin;
+DO $boundary$
+BEGIN
+  IF has_database_privilege('umnia_admin', 'umnia_business', 'CONNECT')
+     OR has_database_privilege('umnia_business', 'umnia_admin', 'CONNECT')
+     OR EXISTS (
+       SELECT FROM pg_roles r
+       WHERE pg_has_role(r.oid, 'umnia_operator', 'MEMBER')
+         AND NOT r.rolsuper
+         AND has_database_privilege(r.oid, 'umnia_admin', 'CONNECT')
+     ) THEN
+    RAISE EXCEPTION 'Cross-domain CONNECT remains for a UMNIA runtime or operator role. Review explicit grants and memberships.';
+  END IF;
+END;
+$boundary$;
+COMMIT;
+SQL
 
 # Migrasi business DB, berurutan berdasarkan nama file (001, 002, ...).
 # Jalankan dari root repo. Setiap file diterapkan dalam SATU transaksi

@@ -53,6 +53,7 @@ services:
       retries: 10
 
   postgres-admin:
+    networks: [admin]
     image: postgres:16-bookworm
     ports:
       - "127.0.0.1:5433:5432"
@@ -67,6 +68,25 @@ services:
       - ./initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U umnia_admin_bootstrap -d umnia_admin"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  admin-api:
+    build: ../../services/admin-api
+    networks: [admin]
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      UMNIA_ADMIN_LISTEN: "0.0.0.0:8081"
+      PGHOST: postgres-admin
+      PGSSLMODE: disable
+      PGPASSWORD: ${UMNIA_ADMIN_DB_PASSWORD:-umnia-dev-only}
+    depends_on:
+      postgres-admin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/readyz"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -209,3 +229,7 @@ volumes:
   postgres-business-data:
   postgres-admin-data:
   rustfs-data:
+
+networks:
+  admin:
+    driver: bridge

@@ -1,10 +1,12 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-11-29. The integration branch includes per-draft payments and reversals (F2-UI-07 R1), the workspace payment summary (F2-UI-08), Finance Basic activation from the browser (F2-UI-09), and the Inventory Basic pilot.
+Snapshot: 2026-11-29. The integration branch includes per-draft payments and reversals (F2-UI-07 R1), the workspace payment summary (F2-UI-08), Finance Basic activation from the browser (F2-UI-09), the Inventory Basic pilot, and the Admin API health and readiness endpoints.
 
 ## Current integration
 
 - Repository: `ch0c01dxyz/UMNIA-APP`.
+- [PR #15](https://github.com/ch0c01dxyz/UMNIA-APP/pull/15) added the operational Admin API to `f1-03-identity` at [`3422ea9`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/3422ea92eddb889a7e4abb233a740bc60a4fded1). The [post-merge Admin API smoke test](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46251304239) passed both Compose database outage/recovery and native systemd startup/restart. During the outage, liveness remained available and readiness returned HTTP 503. The systemd test used a containerized PostgreSQL instance.
+- The [post-merge application CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46251304234) passed Business API integration, the web build, and all 227 Playwright tests.
 - Integration branch `f1-03-identity` reached [`07de7d5`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/07de7d5cf820260c837c6f6578c7bedd3fd4224e) with [Inventory Basic PR #13](https://github.com/ch0c01dxyz/UMNIA-APP/pull/13). The published module provides `inventory.stock.read`, counted receipts and issues, per-workspace stock balances, and owner-only full reversals. Posting a movement and its audit event is atomic.
 - The [post-merge workflow](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46203942446) passed Business API integration, the web build, and all 227 Playwright tests. PostgreSQL regression tests covered ledger posting, asset classification isolation, and preservation of asset data and grants across migration reruns.
 
@@ -48,7 +50,7 @@ The [UI07 screenshot manifest](../../design/screenshots/f2-ui-07/manifest.json) 
 
 The Windows and Linux rental walkthroughs used temporary business services and synthetic data. [PR #14](https://github.com/ch0c01dxyz/UMNIA-APP/pull/14) and [PR #11](https://github.com/ch0c01dxyz/UMNIA-APP/pull/11) merged in that order. The resulting [integration commit](https://github.com/ch0c01dxyz/UMNIA-APP/commit/dd2fbb7a9698a9745597d8f39e840817215e948a) includes the migration 015 provisioning checks, Business/Admin database connection checks, and loopback bindings for the RustFS S3 and console listeners. The [post-merge workflow](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46226957569) records the Business API, web, and owner-flow checks for this commit.
 
-- **Admin API topology.** At that commit the [services tree](https://github.com/ch0c01dxyz/UMNIA-APP/tree/dd2fbb7a9698a9745597d8f39e840817215e948a/services) contains only the Business API. Resolving the [Windows Compose file](https://github.com/ch0c01dxyz/UMNIA-APP/blob/dd2fbb7a9698a9745597d8f39e840817215e948a/deploy/windows/compose.yml) with all profiles lists the Admin and Business databases, migration job, RustFS, Business API, web and operator CLI. Linux has database and RustFS installation scripts. The architecture calls for a separate Admin HTTP service with independent identity. Its executable and deployment entry points are missing. HTTP readiness and end-to-end Admin service isolation therefore remain unverified.
+- **Admin scope.** The [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/tree/3422ea92eddb889a7e4abb233a740bc60a4fded1/services/admin-api) exposes operational probes. Independent Admin user authentication and control-plane operations remain outside this implementation. A combined walkthrough using the Admin service and native PostgreSQL on the release topology is still open.
 
 - **Tax.** The current rental price, payment, and summary paths use agreed amounts and payment records. Tax calculation and the transaction rule snapshot remain specification work. Establish the pilot business activity, jurisdiction, tax status, and effective date before selecting a tax treatment. The [tax specification](../07-pricing-tax-operations.md#adaptive-tax-engine) requires an official source and review before implementation.
 

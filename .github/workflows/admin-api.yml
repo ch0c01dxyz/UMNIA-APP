@@ -6,6 +6,8 @@ on:
       - 'deploy/windows/compose.yml'
       - 'deploy/windows/initdb/**'
       - 'deploy/linux/umnia-admin-api.service'
+      - 'deploy/linux/configure-postgres.sh'
+      - 'services/business-api/migrations/**'
       - '.github/workflows/admin-api.yml'
   pull_request:
     paths: *paths
@@ -38,10 +40,20 @@ jobs:
           docker compose start postgres-admin
           curl --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
           docker compose cp admin-api:/usr/local/bin/admin-api "$RUNNER_TEMP/admin-api"
-          docker compose stop admin-api
+          docker compose down -v
           sudo install -m 0755 "$RUNNER_TEMP/admin-api" /usr/local/bin/admin-api
+      - name: Provision native PostgreSQL for the systemd test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-16
+          sudo systemctl start postgresql@16-main
+          export UMNIA_ADMIN_DB_PASSWORD="$(openssl rand -hex 24)"
+          export UMNIA_BUSINESS_DB_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$UMNIA_ADMIN_DB_PASSWORD"
+          echo "::add-mask::$UMNIA_BUSINESS_DB_PASSWORD"
+          bash deploy/linux/configure-postgres.sh
           sudo install -d -m 0755 /etc/umnia
-          printf 'PGPORT=5433\nPGSSLMODE=disable\nPGPASSWORD=%s\n' "$password" | sudo install -m 0600 /dev/stdin /etc/umnia/admin-api.env
+          printf 'PGPASSWORD=%s\n' "$UMNIA_ADMIN_DB_PASSWORD" | sudo install -m 0600 /dev/stdin /etc/umnia/admin-api.env
       - name: Verify native systemd startup and restart
         run: |
           sudo install -m 0644 deploy/linux/umnia-admin-api.service /etc/systemd/system/
@@ -53,6 +65,11 @@ jobs:
           curl --retry-connrefused --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/healthz
           curl -fsS http://127.0.0.1:8081/readyz
           systemctl is-active umnia-admin-api
+          sudo systemctl stop postgresql@16-main
+          curl -fsS http://127.0.0.1:8081/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/readyz)" = 503
+          sudo systemctl start postgresql@16-main
+          curl --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
       - name: Clean up runner fixture
         if: always()
         run: |

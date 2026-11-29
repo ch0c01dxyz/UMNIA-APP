@@ -1,11 +1,16 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-11-28. The integration branch includes per-draft payments and reversals (F2-UI-07 R1), the workspace payment summary (F2-UI-08), and Finance Basic activation from the browser (F2-UI-09).
+Snapshot: 2026-11-29. The integration branch includes per-draft payments and reversals (F2-UI-07 R1), the workspace payment summary (F2-UI-08), Finance Basic activation from the browser (F2-UI-09), and the Inventory Basic pilot.
 
 ## Current integration
 
 - Repository: `ch0c01dxyz/UMNIA-APP`.
-- Integration branch `f1-03-identity` is at [`e4b71cd64200cd5bbd33de7105dca2ae5e350aa3`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/e4b71cd64200cd5bbd33de7105dca2ae5e350aa3), the merge of [PR #10](https://github.com/ch0c01dxyz/UMNIA-APP/pull/10).
+- Integration branch `f1-03-identity` reached [`07de7d5`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/07de7d5cf820260c837c6f6578c7bedd3fd4224e) with [Inventory Basic PR #13](https://github.com/ch0c01dxyz/UMNIA-APP/pull/13). The published module provides `inventory.stock.read`, counted receipts and issues, per-workspace stock balances, and owner-only full reversals. Posting a movement and its audit event is atomic.
+- The [post-merge workflow](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46203942446) passed Business API integration, the web build, and all 227 Playwright tests. PostgreSQL regression tests covered ledger posting, asset classification isolation, and preservation of asset data and grants across migration reruns.
+
+## UI09 acceptance
+
+- [PR #10](https://github.com/ch0c01dxyz/UMNIA-APP/pull/10) merged at `e4b71cd64200cd5bbd33de7105dca2ae5e350aa3`.
 - In **Fitur**, an owner can confirm activation of **Keuangan Sederhana**. The API checks module-management permission and entitlement. The page reads back the installation state and uses a status read to recover after a missing response. Keyboard focus follows the result or returns to the retry button if reading fails again. Operator entitlement provisioning stays separate.
 - Before merge, the [UI09 push](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46123462360/attempts/2) and [PR run](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46123465171/attempts/2) each passed 252 Go tests including subtests, the Nuxt build, and 226/226 Playwright tests (197 owner-flow, 29 proxy/session). The merge tree matches the tested head.
 - [Integration push 46131279358](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46131279358) records the Go, Nuxt, and Playwright gates for the merge commit. The Go integration gate passed 252 tests including subtests, with zero failures or skips, and Nuxt built successfully.
@@ -41,9 +46,8 @@ The [UI07 screenshot manifest](../../design/screenshots/f2-ui-07/manifest.json) 
 
 ## Remaining F2 scope
 
-The Windows and Linux walkthroughs used temporary business services and synthetic data. Full release topology validation still needs an Admin and RustFS smoke test on a supported Linux installation.
+The Windows and Linux rental walkthroughs used temporary business services and synthetic data. [PR #11](https://github.com/ch0c01dxyz/UMNIA-APP/pull/11) records separate disposable Linux checks for Business/Admin database access and RustFS loopback listeners, signed reads and writes, and restart persistence. Its installation changes await review and integration. The Admin API service and the complete release topology still need verification.
 
-- **Inventory Basic.** The catalog and availability routes cover individually tracked rental units. Counted stock movements and balances are pending. The runtime registry references `inventory.stock.read` as an optional dependency for Spa and has no provider for it. Define the counted goods, stock movements, and reconciliation cases for the MVP using the [core data contract](../02-core-data.md#stock-semantics).
 - **Tax.** The current rental price, payment, and summary paths use agreed amounts and payment records. Tax calculation and the transaction rule snapshot remain specification work. Establish the pilot business activity, jurisdiction, tax status, and effective date before selecting a tax treatment. The [tax specification](../07-pricing-tax-operations.md#adaptive-tax-engine) requires an official source and review before implementation.
 
 Keep the [F2 gate](../../FAST_TRACK.md#empat-fase-langsung-implementasi) open while these requirements are outstanding.

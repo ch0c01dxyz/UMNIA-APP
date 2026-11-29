@@ -8,6 +8,14 @@ Example user-proposed seed prices (not validated margin): Inventory Basic Rp1.00
 
 Metering: usage event id, workspace, meter, period, units, token input/output model, provider cost, billed amount, deduplication. Use credit ledger/prepaid balance or accumulated invoices for micropayments to avoid gateway fees per Rp10 event. BYOK usage is provider-billed, but platform service charges if any must be disclosed.
 
+## Rental returns and daily late fees (pilot requirements)
+
+Each rental business chooses its daily fee method and amount or percentage in its own settings. Both a single return and several partial returns are supported by the proposed policy. Record which physical items are received on each return. For the Surabaya pilot, count calendar days in Asia/Jakarta starting the day after the agreed due date, through the local date the item is returned. Multiple returns on the due date incur no late fee.
+
+- **Fixed amount.** Charge the configured daily amount for each overdue physical item. For a 1 December due date, if one item returns on 2 December and another on 3 December, the charge at IDR 10,000 per item-day is IDR 30,000.
+- **Percentage of acquisition cost.** For a standalone item, use its acquisition cost. For a rented set, the reference cost is the sum of the acquisition costs of all items in that set. The six items in the [Knight set fixture](../examples/fixtures/surabaya-cosplay-rentals.json) cost IDR 3,050,000 in total, giving a daily amount of IDR 61,000 at 2% for the whole set.
+- **Percentage of rental price.** Apply the configured daily percentage to the agreed rental value of the overdue goods. The example rates are configurable values. Before implementation, confirm how the set cost is used for a partial set when the business chooses this method, and how a partial set accrues the cost-based percentage.
+
 ## Adaptive Tax Engine
 
 - Tax rules by jurisdiction (national/region/city), service taxonomy, tax obligation/status, place, effective interval, version, tax-included/excluded flag, DPP basis, rounding, overrides approval.

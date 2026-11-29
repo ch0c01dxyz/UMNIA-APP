@@ -40,6 +40,24 @@
           "name": "Pedang karakter dari plastik",
           "category": "costume_prop",
           "asset_cost_idr": 350000
+        },
+        {
+          "item_id": "SIM-ITEM-006",
+          "name": "Pelindung dada Ksatria Bulan",
+          "category": "costume_prop",
+          "asset_cost_idr": 800000
+        },
+        {
+          "item_id": "SIM-ITEM-007",
+          "name": "Sepasang sepatu bot Ksatria Bulan",
+          "category": "clothing",
+          "asset_cost_idr": 650000
+        },
+        {
+          "item_id": "SIM-ITEM-008",
+          "name": "Sepasang sarung tangan Ksatria Bulan",
+          "category": "accessory",
+          "asset_cost_idr": 250000
         }
       ]
     },
@@ -59,6 +77,18 @@
           "name": "Topi Penyihir Awan",
           "category": "accessory",
           "asset_cost_idr": 250000
+        },
+        {
+          "item_id": "SIM-ITEM-009",
+          "name": "Wig Penyihir Awan",
+          "category": "accessory",
+          "asset_cost_idr": 550000
+        },
+        {
+          "item_id": "SIM-ITEM-010",
+          "name": "Sepasang sepatu bot Penyihir Awan",
+          "category": "clothing",
+          "asset_cost_idr": 650000
         }
       ]
     }
@@ -119,5 +149,6 @@
         "J&T Express"
       ]
     }
-  }
+  },
+  "inventory_budget_idr": 5000000
 }

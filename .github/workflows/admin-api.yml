@@ -1,0 +1,60 @@
+name: Admin API
+on:
+  push:
+    paths: &paths
+      - 'services/admin-api/**'
+      - 'deploy/windows/compose.yml'
+      - 'deploy/windows/initdb/**'
+      - 'deploy/linux/umnia-admin-api.service'
+      - '.github/workflows/admin-api.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      COMPOSE_FILE: deploy/windows/compose.yml
+      COMPOSE_PROJECT_NAME: admin-smoke
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Compose probes and database recovery
+        run: |
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          export UMNIA_ADMIN_DB_PASSWORD="$password"
+          docker compose up --build -d --wait admin-api
+          curl -fsS http://127.0.0.1:8081/readyz
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8081/readyz)" = 405
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/workspaces)" = 404
+          docker compose stop postgres-admin
+          curl -fsS http://127.0.0.1:8081/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/readyz)" = 503
+          docker compose start postgres-admin
+          curl --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
+          docker compose cp admin-api:/usr/local/bin/admin-api "$RUNNER_TEMP/admin-api"
+          docker compose stop admin-api
+          sudo install -m 0755 "$RUNNER_TEMP/admin-api" /usr/local/bin/admin-api
+          sudo install -d -m 0755 /etc/umnia
+          printf 'PGPORT=5433\nPGSSLMODE=disable\nPGPASSWORD=%s\n' "$password" | sudo install -m 0600 /dev/stdin /etc/umnia/admin-api.env
+      - name: Verify native systemd startup and restart
+        run: |
+          sudo install -m 0644 deploy/linux/umnia-admin-api.service /etc/systemd/system/
+          sudo systemd-analyze verify /etc/systemd/system/umnia-admin-api.service
+          sudo systemctl daemon-reload
+          sudo systemctl start umnia-admin-api
+          curl --retry-connrefused --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
+          sudo systemctl restart umnia-admin-api
+          curl --retry-connrefused --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/healthz
+          curl -fsS http://127.0.0.1:8081/readyz
+          systemctl is-active umnia-admin-api
+      - name: Clean up runner fixture
+        if: always()
+        run: |
+          sudo systemctl stop umnia-admin-api || true
+          docker compose down -v

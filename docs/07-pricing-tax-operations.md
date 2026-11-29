@@ -14,7 +14,11 @@ Each rental business chooses its daily fee method and amount or percentage in it
 
 - **Fixed amount.** Charge the configured daily amount for each overdue physical item. For a 1 December due date, if one item returns on 2 December and another on 3 December, the charge at IDR 10,000 per item-day is IDR 30,000.
 - **Percentage of acquisition cost.** For a standalone item, use its acquisition cost. For a rented set, the reference cost is the sum of the acquisition costs of all items in that set. The six items in the [Knight set fixture](../examples/fixtures/surabaya-cosplay-rentals.json) cost IDR 3,050,000 in total, giving a daily amount of IDR 61,000 at 2% for the whole set.
-- **Percentage of rental price.** Apply the configured daily percentage to the agreed rental value of the overdue goods. The example rates are configurable values. Before implementation, confirm how the set cost is used for a partial set when the business chooses this method, and how a partial set accrues the cost-based percentage.
+- **Percentage of rental price.** The base is the agreed rental fee for the original rental period. The daily percentage is configured by the business.
+
+For either percentage method, the owner chooses a **partial-set rule** in rental settings. Use **Overdue items' share of set cost** as the initial selection. For each overdue calendar day, multiply the percentage charge for the entire set by the acquisition cost of the items still overdue that day divided by the acquisition cost of all items in the rented set. Under **Whole set**, charge the full percentage amount once per overdue set per day while any item remains outstanding. In either mode an item returned on an overdue date counts for that day and drops out on the following day. A fully returned set accrues no further fees. Fixed fees continue to count overdue item-days independently of this setting.
+
+Example: only the IDR 200,000 brooch is one day late from the IDR 3,050,000 Knight set. At 2% of acquisition cost, the two settings yield IDR 4,000 and IDR 61,000 respectively. At 5% of the agreed IDR 400,000 rental fee, they yield approximately IDR 1,311 and exactly IDR 20,000. The approximate figure illustrates the cost share; it does not prescribe a billing rounding policy.
 
 ## Adaptive Tax Engine
 

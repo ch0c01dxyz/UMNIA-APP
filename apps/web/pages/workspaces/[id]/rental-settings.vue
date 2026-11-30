@@ -200,7 +200,7 @@ onBeforeUnmount(() => { mounted.value = false })
         <div v-if="method !== 'fixed'" class="field">
           <label for="set-rule">Jika sebagian set terlambat</label>
           <select id="set-rule" v-model="setRule">
-            <option value="cost_share">Sesuai porsi modal barang yang terlambat</option>
+            <option value="cost_share">Porsi modal barang terlambat</option>
             <option value="whole_set">Set tetap dihitung utuh</option>
           </select>
           <p v-if="setRule === 'whole_set'" class="hint">Satu set dihitung sekali per hari selama masih ada barang yang terlambat.</p>

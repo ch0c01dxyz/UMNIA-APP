@@ -168,6 +168,16 @@ async function checkLayout(page: Page): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: width === 360 ? 640 : 900 })
+    const ruleWidths = await rule.evaluate(select => {
+      const available = select.getBoundingClientRect().width
+      // Let the native control size itself to its longest option, including the arrow.
+      const previous = select.style.width
+      select.style.width = 'max-content'
+      const required = select.getBoundingClientRect().width
+      select.style.width = previous
+      return { available, required }
+    })
+    expect(ruleWidths.required, `Full partial-set label at ${width}px`).toBeLessThanOrEqual(ruleWidths.available)
     await method.focus(); await page.keyboard.press('Shift+Tab')
     for (const target of [back, method, percent, rule, round, save]) {
       if (target !== back) await page.keyboard.press('Tab')

@@ -11,6 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
 import { registerPaymentSummaryCases } from './paymentSummaryCases'
+import { registerRentalLateFeeCases } from './rentalLateFeeCases'
 
 const RUN = `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
 const PASSWORD = 'E2eUiTest123'
@@ -7688,6 +7689,11 @@ registerPaymentSummaryCases({
     })
     expect(output.startsWith('revoked '), 'Expected a newly revoked Finance fixture grant').toBe(true)
   },
+})
+
+registerRentalLateFeeCases({
+  draftSetup, r1Setup, uiCreateWorkspace, grantRental, countAudits, gotoAuthed,
+  fillLoginPassword: page => page.getByLabel('Kata sandi').fill(PASSWORD),
 })
 
 test('Inventory Basic pilot records, retries, and reverses whole stock', async ({ page }) => {

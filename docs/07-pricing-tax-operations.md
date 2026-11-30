@@ -8,6 +8,34 @@ Example user-proposed seed prices (not validated margin): Inventory Basic Rp1.00
 
 Metering: usage event id, workspace, meter, period, units, token input/output model, provider cost, billed amount, deduplication. Use credit ledger/prepaid balance or accumulated invoices for micropayments to avoid gateway fees per Rp10 event. BYOK usage is provider-billed, but platform service charges if any must be disclosed.
 
+## Rental returns and daily late fees (pilot requirements)
+
+Each rental business chooses its daily fee method and amount or percentage in its own settings. Both a single return and several partial returns are supported by the proposed policy. Record which physical items are received on each return. For the Surabaya pilot, count calendar days in Asia/Jakarta starting the day after the agreed due date, through the local date the item is returned. Multiple returns on the due date incur no late fee.
+
+- **Fixed amount.** Charge the configured daily amount for each overdue physical item. For a 1 December due date, if one item returns on 2 December and another on 3 December, the charge at IDR 10,000 per item-day is IDR 30,000.
+- **Percentage of acquisition cost.** For a standalone item, use its acquisition cost. For a rented set, the reference cost is the sum of the acquisition costs of all items in that set. The six items in the [Knight set fixture](../examples/fixtures/surabaya-cosplay-rentals.json) cost IDR 3,050,000 in total, giving a daily amount of IDR 61,000 at 2% for the whole set.
+- **Percentage of rental price.** The base is the agreed rental fee for the original rental period. The daily percentage is configured by the business.
+
+For either percentage method, the owner chooses a **partial-set rule** in rental settings. Use **Overdue items' share of set cost** as the initial selection. For each overdue calendar day, multiply the percentage charge for the entire set by the acquisition cost of the items still overdue that day divided by the acquisition cost of all items in the rented set. Under **Whole set**, charge the full percentage amount once per overdue set per day while any item remains outstanding. In either mode an item returned on an overdue date counts for that day and drops out on the following day. A fully returned set accrues no further fees. Fixed fees continue to count overdue item-days independently of this setting.
+
+### Examples in the owner's rental settings
+
+Show a worked example beside the daily rate before the owner saves a change. Recalculate it when the owner changes the method, rate or partial-set rule. Label it as a simulation. For a fixed fee, show the number of overdue physical items. For a percentage, show the selected base and the partial-set rule.
+
+Use the same scenario across methods so the owner can compare them: the Knight set costs IDR 3,050,000 and rents for IDR 400,000 for the agreed period. Only its IDR 200,000 brooch comes back one day late.
+
+| Method and example input | Overdue items' share of set cost (default) | Whole set |
+| --- | --- | --- |
+| Fixed, IDR 10,000 per item per day | 1 brooch × 1 day × IDR 10,000 = IDR 10,000 | Same IDR 10,000. The partial-set selector applies only to percentages. |
+| Acquisition cost, 2% per day | 2% × IDR 200,000 = IDR 4,000 | 2% × IDR 3,050,000 = IDR 61,000 |
+| Agreed rental fee, 5% per day | 5% × IDR 400,000 × (200,000 / 3,050,000) ≈ IDR 1,311 | 5% × IDR 400,000 = IDR 20,000 |
+
+For example, if the owner changes the acquisition rate from 2% to 3% with the same late brooch, the preview shows IDR 6,000 under the default rule or IDR 91,500 under Whole set. The approximate rental-fee result illustrates the cost share.
+
+**Optional late-fee rounding.** In the same rental settings as the daily fee method and partial-set rule, provide a **Round late fees** switch, initially off. The owner can turn it on or off at any time, preview the result and save the choice for their own business. Reopening settings must show the saved state. Turning it off restores the unrounded preview and keeps late fees enabled. With it off, apply no business rounding increment. With it on, show the applicable rounding rule and its effect in the same preview. Apply the rule once to the accumulated late-fee subtotal for the calculation, before displaying the resulting charge. Keep the daily rates and item cost shares at calculation precision.
+
+For example, a standalone item rents for IDR 75,000 and returns one day late at 5% of the agreed rental fee. The preview with rounding off shows IDR 3,750. With rounding on, an example rule of nearest IDR 1,000 shows IDR 3,750 → IDR 4,000. This increment and direction are illustrative. The supported rounding rules and the settlement precision for fractional rupiah remain to be specified.
+
 ## Adaptive Tax Engine
 
 - Tax rules by jurisdiction (national/region/city), service taxonomy, tax obligation/status, place, effective interval, version, tax-included/excluded flag, DPP basis, rounding, overrides approval.

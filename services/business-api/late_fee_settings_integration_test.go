@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -465,4 +467,74 @@ func TestRentalLateFeeSettingsAuditRollback(t *testing.T) {
 	witness.read(t, env.wsA, 1, lateFeeTestDefaults)
 	dropPaymentTrigger(t, env.boot, fault, fault, "audit_events")
 	witness.save(t, env.wsA, updated, 1, 2, true)
+}
+
+func TestRentalLateFeeSettingsWriteGuard(t *testing.T) {
+	env := setupLateFeeSettings(t)
+	activateRental(t, env)
+	const insert = `INSERT INTO rental_late_fee_settings
+		(workspace_id,revision,method,rate_value,set_rule,rounding_enabled)
+		VALUES ($1,1,'fixed',10000,'cost_share',false)`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, isolation := range []sql.IsolationLevel{sql.LevelRepeatableRead, sql.LevelSerializable} {
+		t.Run(isolation.String(), func(t *testing.T) {
+			tx, err := env.db.BeginTx(ctx, &sql.TxOptions{Isolation: isolation})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if _, err := tx.ExecContext(ctx, `SELECT set_config('app.current_workspace_id',$1,true),
+				set_config('app.current_subject_id',$2,true)`, env.wsA, env.ownerID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.ExecContext(ctx, insert, env.wsA); pgCode(err) != "25000" {
+				t.Fatalf("unsupported isolation: %v", err)
+			}
+		})
+	}
+
+	holder, err := env.boot.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback()
+	if err := lockWorkspace(holder, env.wsA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.ExecContext(ctx, `DELETE FROM module_entitlements
+		WHERE workspace_id=$1 AND module_id='rental.basic'`, env.wsA); err != nil {
+		t.Fatal(err)
+	}
+	writer := tenantTx(t, env.db, env.wsA, env.ownerID)
+	defer writer.Rollback()
+	var writerPID int
+	if err := writer.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&writerPID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := writer.ExecContext(ctx, insert, env.wsA)
+		done <- err
+	}()
+	for {
+		var waiting bool
+		if err := holder.QueryRowContext(ctx, "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))", writerPID).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("write returned before workspace lock release: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := holder.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; pgCode(err) != "42501" {
+		t.Fatalf("access must be checked after lock acquisition: %v", err)
+	}
 }

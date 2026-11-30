@@ -39,6 +39,26 @@ BEGIN
 END;
 $policies$;
 
+-- Serialize every writer with Rental activation and entitlement changes. The
+-- separate access query takes a fresh snapshot after the workspace lock.
+CREATE OR REPLACE FUNCTION app.guard_rental_settings_write()
+RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $guard$
+BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'rental settings require read committed' USING ERRCODE = '25000';
+    END IF;
+    PERFORM 1 FROM public.workspaces WHERE id = NEW.workspace_id
+        AND app.can_manage_rental_settings(id) FOR UPDATE;
+    IF NOT FOUND OR app.can_manage_rental_settings(NEW.workspace_id) IS NOT TRUE THEN
+        RAISE EXCEPTION 'rental settings access denied' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END;
+$guard$;
+REVOKE ALL ON FUNCTION app.guard_rental_settings_write() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER guard_rental_settings_write BEFORE INSERT ON rental_late_fee_settings
+    FOR EACH ROW EXECUTE FUNCTION app.guard_rental_settings_write();
+
 -- Each successful append leaves an audit entry even on a direct runtime insert.
 CREATE OR REPLACE FUNCTION app.audit_rental_late_fee_settings()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $audit$

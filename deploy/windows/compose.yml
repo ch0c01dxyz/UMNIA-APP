@@ -144,6 +144,8 @@ services:
       - /migrations/014_finance_operator_entitlement.sql
       - -f
       - /migrations/015_inventory_basic.sql
+      - -f
+      - /migrations/016_rental_late_fee_settings.sql
     depends_on:
       postgres-business:
         condition: service_healthy

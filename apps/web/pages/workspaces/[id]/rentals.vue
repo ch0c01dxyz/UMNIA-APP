@@ -992,6 +992,7 @@ async function resendCreate() {
           <NuxtLink :to="`/workspaces/${wsId}/prices`">Tarif</NuxtLink>
           <NuxtLink :to="`/workspaces/${wsId}/rentals`">Draf sewa</NuxtLink>
           <NuxtLink :to="`/workspaces/${wsId}/payment-summary`">Ringkasan pembayaran</NuxtLink>
+          <NuxtLink v-if="workspace.owner_subject_id === session?.subjectId.value" :to="`/workspaces/${wsId}/rental-settings`">Pengaturan denda</NuxtLink>
         </nav>
         <p class="small">
           Draf ini tidak mereservasi barang, tidak menjamin ketersediaan, tidak memilih unit fisik, dan tidak mengunci harga.

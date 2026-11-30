@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+const expectedMigrationMarkers = "001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement,015_inventory_basic,016_rental_late_fee_settings"
+
 // Tes integrasi F1-04B-B1 terhadap PostgreSQL asli: penyimpanan
 // instalasi modul + entitlement (migrasi 004), RLS, hak runtime, seed
 // izin manage_modules, dan rerun 004.
@@ -76,8 +78,8 @@ func TestModuleStorageFreshSchema(t *testing.T) {
 	).Scan(&markers); err != nil {
 		t.Fatalf("baca markers: %v", err)
 	}
-	if markers != "001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement,015_inventory_basic" {
-		t.Fatalf("markers: want 001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement,015_inventory_basic, got %s", markers)
+	if markers != expectedMigrationMarkers {
+		t.Fatalf("markers: want %s, got %s", expectedMigrationMarkers, markers)
 	}
 	for _, table := range []string{"module_installations", "module_entitlements"} {
 		var n int
@@ -465,14 +467,14 @@ func TestReadinessRequiredAndOperatorMarkers(t *testing.T) {
 	if got := checkDatabase(scratch); got != "error" {
 		t.Fatalf("readiness without 015: %q", got)
 	}
-	applyMigrationFiles(t, scratchURL, []string{"015_inventory_basic.sql"})
+	applyMigrationFiles(t, scratchURL, []string{"015_inventory_basic.sql", "016_rental_late_fee_settings.sql"})
 	if _, err := scratch.Exec(`INSERT INTO schema_migrations (version) VALUES ('999_future')`); err != nil {
 		t.Fatal(err)
 	}
 	if got := checkDatabase(scratch); got != "ok" {
 		t.Fatalf("all runtime markers, future marker, and no 014: %q", got)
 	}
-	for _, marker := range []string{"012_rental_damaged_lost_return", "013_rental_payments", "015_inventory_basic"} {
+	for _, marker := range []string{"012_rental_damaged_lost_return", "013_rental_payments", "015_inventory_basic", "016_rental_late_fee_settings"} {
 		if _, err := scratch.Exec(`DELETE FROM schema_migrations WHERE version = $1`, marker); err != nil {
 			t.Fatal(err)
 		}

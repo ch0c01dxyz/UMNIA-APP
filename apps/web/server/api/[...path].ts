@@ -11,7 +11,7 @@ const UPSTREAM_TIMEOUT_MS = 10000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
 
-type Route = { method: 'GET' | 'POST', segments: Array<string | 'uuid' | 'module'>, query?: boolean }
+type Route = { method: 'GET' | 'POST', segments: Array<string | 'uuid' | 'module'>, query?: boolean, noStore?: boolean }
 const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'summary'] }
 const ALLOWLIST: Route[] = [
   { method: 'GET', segments: ['healthz'] },
@@ -37,6 +37,8 @@ const ALLOWLIST: Route[] = [
   { method: 'POST', segments: ['workspaces', 'uuid', 'inventory', 'movements'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'catalog', 'items', 'uuid', 'prices'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'catalog', 'items', 'uuid', 'prices'] },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'late-fee-settings'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'late-fee-settings'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts'] },
   // Harga draf (F2-UI-05): quote/fakta baca + pencatatan; tanpa query.
@@ -192,7 +194,7 @@ export default defineEventHandler(async (event) => {
   }
   if (!matched) return fail(event, 404, 'tidak ditemukan')
   const isPaymentSummary = matched === PAYMENT_SUMMARY_ROUTE
-  if (isPaymentSummary) setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  if (isPaymentSummary || matched.noStore) setResponseHeader(event, 'Cache-Control', 'private, no-store')
 
   let body: Buffer | undefined
   if (method === 'POST') {

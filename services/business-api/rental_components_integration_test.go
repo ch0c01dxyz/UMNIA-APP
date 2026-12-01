@@ -103,6 +103,19 @@ func (f componentFixture) assertParent(status, condition string) {
 	}
 }
 
+// Backdate the bootstrap-owned fixture to distinguish courier and receipt
+// dates in WIB without waiting overnight or accepting a client receipt clock.
+func (f componentFixture) previousCourierDay() string {
+	f.t.Helper()
+	var previous string
+	if err := f.env.boot.QueryRow(`UPDATE rental_custody SET handed_out_at=clock_timestamp()-interval '3 days'
+		WHERE workspace_id=$1 AND rental_contract_id=$2 RETURNING ((clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date-1)::text`,
+		f.env.wsA, f.draftID).Scan(&previous); err != nil {
+		f.t.Fatal(err)
+	}
+	return previous
+}
+
 func TestRentalComponentPartialReturns(t *testing.T) {
 	f := newComponentFixture(t)
 	env := f.env
@@ -146,19 +159,13 @@ func TestRentalComponentPartialReturns(t *testing.T) {
 		f.call("/workspaces/"+env.wsA+"/rental/contracts/"+f.draftID+"/return", "POST", env.ownerToken, "legacy-"+outcome, map[string]string{"outcome": outcome}, 409)
 	}
 
-	// Move only the synthetic handover clock into the past to exercise distinct WIB dates.
-	var previous string
-	if err := env.boot.QueryRow(`UPDATE rental_custody SET handed_out_at=clock_timestamp()-interval '3 days'
-		WHERE workspace_id=$1 AND rental_contract_id=$2 RETURNING ((clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date-1)::text`,
-		env.wsA, f.draftID).Scan(&previous); err != nil {
-		t.Fatal(err)
-	}
+	previous := f.previousCourierDay()
 	revokeEntitlement(t, env.boot, env.wsA, "rental.basic")
 	f.roster(2, items, 403)
 	f.call(f.returnsPath, "GET", env.mgrToken, "", nil, 200)
 	f.post("duplicate-code", receiptBody("B", "B"), 400)
 	f.post("unknown", receiptBody("absent"), 400)
-	shipping := map[string]any{"item_codes": []string{"T", "B"}, "method": "shipping"}
+	shipping := map[string]any{"item_codes": []string{"T", "B"}, "method": "shipping", "outcome": "damaged"}
 	f.post("parts", shipping, 400)
 	for _, bad := range []string{"0000-01-01", "2001-01-01", "9999-12-31", "2026-02-30"} {
 		shipping["courier_handover_date"] = bad
@@ -169,7 +176,7 @@ func TestRentalComponentPartialReturns(t *testing.T) {
 	b = f.resultItem(partial, "B")
 	received, err := time.Parse(time.RFC3339Nano, fmt.Sprint(b["received_at"]))
 	if err != nil || b["resolved_at"] != b["received_at"] || b["effective_date"] != previous ||
-		b["outcome"] != "returned" || received.In(time.FixedZone("WIB", 7*3600)).Format(time.DateOnly) <= previous {
+		b["outcome"] != "damaged" || received.In(time.FixedZone("WIB", 7*3600)).Format(time.DateOnly) <= previous {
 		t.Fatalf("partial courier receipt %v", b)
 	}
 	if f.resultItem(partial, "S")["resolved_at"] != nil {
@@ -202,6 +209,7 @@ func TestRentalComponentConcurrentReturns(t *testing.T) {
 	f := newComponentFixture(t)
 	f.roster(0, []assetComponent{{"A", "Atasan", 400000}, {"B", "Bros", 200000}}, 200)
 	f.handOut()
+	previous := f.previousCourierDay()
 	type result struct {
 		status int
 		body   map[string]any
@@ -214,6 +222,8 @@ func TestRentalComponentConcurrentReturns(t *testing.T) {
 			body := receiptBody(code)
 			if i == 1 {
 				body["outcome"] = "damaged"
+				body["method"] = "shipping"
+				body["courier_handover_date"] = previous
 			}
 			<-start
 			status, res, err := callDraftAPI(f.env.srv, "POST", f.returnsPath, f.env.mgrToken, []string{"close-" + code}, body)
@@ -237,6 +247,13 @@ func TestRentalComponentConcurrentReturns(t *testing.T) {
 	}
 	if counts[1] != 1 || counts[2] != 1 {
 		t.Fatalf("unexpected partial/final counts %v", counts)
+	}
+	report := f.call(f.returnsPath, "GET", f.env.cashToken, "", nil, 200)
+	shipped := f.resultItem(report, "B")
+	received, err := time.Parse(time.RFC3339Nano, fmt.Sprint(shipped["received_at"]))
+	if err != nil || report["courier_date_basis"] != "received" ||
+		shipped["effective_date"] != received.In(time.FixedZone("WIB", 7*3600)).Format(time.DateOnly) || shipped["effective_date"] == previous {
+		t.Fatalf("expected the physical receipt date to apply for this workspace: %v", shipped)
 	}
 	f.assertParent("damaged", "damaged")
 	f.assertCounts(2, 2, 1, "rental_returned_damaged")

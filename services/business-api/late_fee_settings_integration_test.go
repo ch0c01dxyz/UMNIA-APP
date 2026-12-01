@@ -18,10 +18,11 @@ import (
 const lateFeeTestAudit = "rental_late_fee_settings_saved"
 
 type lateFeeWirePolicy struct {
-	Method          string `json:"method"`
-	RateValue       int64  `json:"rate_value"`
-	SetRule         string `json:"set_rule"`
-	RoundingEnabled bool   `json:"rounding_enabled"`
+	Method           string `json:"method"`
+	RateValue        int64  `json:"rate_value"`
+	SetRule          string `json:"set_rule"`
+	RoundingEnabled  bool   `json:"rounding_enabled"`
+	CourierDateBasis string `json:"courier_date_basis"`
 }
 
 type lateFeeWireChange struct {
@@ -29,7 +30,7 @@ type lateFeeWireChange struct {
 	lateFeeWirePolicy
 }
 
-var lateFeeTestDefaults = lateFeeWirePolicy{"fixed", 10000, "cost_share", false}
+var lateFeeTestDefaults = lateFeeWirePolicy{"fixed", 10000, "cost_share", false, "received"}
 
 func lateFeePath(workspace string) string {
 	return "/workspaces/" + workspace + "/rental/late-fee-settings"
@@ -62,7 +63,8 @@ func lateFeeRequest(t *testing.T, env *activationEnv, workspace, token, method s
 func assertLateFeeReply(t *testing.T, reply map[string]any, workspace string, revision int64, policy lateFeeWirePolicy) {
 	t.Helper()
 	want := map[string]any{"workspace_id": workspace, "revision": float64(revision), "method": policy.Method,
-		"rate_value": float64(policy.RateValue), "set_rule": policy.SetRule, "rounding_enabled": policy.RoundingEnabled}
+		"rate_value": float64(policy.RateValue), "set_rule": policy.SetRule, "rounding_enabled": policy.RoundingEnabled,
+		"courier_date_basis": policy.CourierDateBasis}
 	if !reflect.DeepEqual(reply, want) {
 		t.Fatalf("settings: got %v, want %v", reply, want)
 	}
@@ -183,9 +185,9 @@ func (w lateFeeWitness) expectAppend(t *testing.T, workspace string, revision in
 		JOIN audit_events a ON a.workspace_id = s.workspace_id AND a.entity_id = s.workspace_id
 		  AND a.entity_type = 'rental_late_fee_settings' AND a.details->'revision' = to_jsonb(s.revision)
 		WHERE s.workspace_id = $1 AND s.revision = $2 AND s.method = $3 AND s.rate_value = $4
-		  AND s.set_rule = $5 AND s.rounding_enabled = $6 AND a.actor_subject_id = $7 AND a.action = $8`,
+		  AND s.set_rule = $5 AND s.rounding_enabled = $6 AND a.actor_subject_id = $7 AND a.action = $8 AND s.courier_date_basis = $9`,
 		workspace, revision, policy.Method, policy.RateValue, policy.SetRule, policy.RoundingEnabled,
-		w.env.ownerID, lateFeeTestAudit).Scan(&setting.contents, &audit.contents)
+		w.env.ownerID, lateFeeTestAudit, policy.CourierDateBasis).Scan(&setting.contents, &audit.contents)
 	if err != nil || w.want[setting] || w.want[audit] {
 		t.Fatalf("expected one new policy and its owner's audit for %s revision %d: %v", workspace, revision, err)
 	}
@@ -230,8 +232,8 @@ func TestRentalLateFeeSettingsPersistence(t *testing.T) {
 		assertLateFeeCounts(t, env, workspace, 0)
 	}
 	witness := lateFeeWitness{env, second, readLateFeeRows(t, env, second)}
-	asset := lateFeeWirePolicy{"asset_percent", 200, "whole_set", true}
-	zero := lateFeeWirePolicy{"rent_percent", 0, "cost_share", false}
+	asset := lateFeeWirePolicy{"asset_percent", 200, "whole_set", true, "dispatched"}
+	zero := lateFeeWirePolicy{"rent_percent", 0, "cost_share", false, "received"}
 	witness.read(t, first, 0, lateFeeTestDefaults)
 	witness.read(t, second, 0, lateFeeTestDefaults)
 	witness.save(t, first, lateFeeTestDefaults, 0, 1, true)
@@ -257,10 +259,29 @@ func TestRentalLateFeeSettingsPersistence(t *testing.T) {
 	checkConcurrentLateFeeEditors(t, witness, 3)
 }
 
+func TestRentalLateFeeSettingsLegacySaveRetainsCourierBasis(t *testing.T) {
+	env := setupLateFeeSettings(t)
+	activateRental(t, env)
+	policy := lateFeeTestDefaults
+	policy.CourierDateBasis = "dispatched"
+	reply := lateFeeRequest(t, env, env.wsA, env.ownerToken, "POST", lateFeeWireChange{0, policy}, 200)
+	assertLateFeeReply(t, reply, env.wsA, 1, policy)
+
+	legacy := map[string]any{"expected_revision": 1, "method": "fixed", "rate_value": 18000,
+		"set_rule": "cost_share", "rounding_enabled": false}
+	policy.RateValue = 18000
+	for _, expected := range []int{1, 1, 2} {
+		legacy["expected_revision"] = expected
+		reply = lateFeeRequest(t, env, env.wsA, env.ownerToken, "POST", legacy, 200)
+		assertLateFeeReply(t, reply, env.wsA, 2, policy)
+	}
+	assertLateFeeCounts(t, env, env.wsA, 2)
+}
+
 func checkConcurrentLateFeeEditors(t *testing.T, witness lateFeeWitness, revision int64) {
 	t.Helper()
 	env := witness.env
-	candidates := []lateFeeWirePolicy{{"fixed", 10000, "cost_share", false}, {"fixed", 15000, "cost_share", false}}
+	candidates := []lateFeeWirePolicy{{"fixed", 10000, "cost_share", false, "received"}, {"fixed", 15000, "cost_share", false, "received"}}
 	var ready sync.WaitGroup
 	ready.Add(len(candidates))
 	editor := func(policy lateFeeWirePolicy) func() (int, map[string]any, error) {
@@ -312,7 +333,7 @@ func assertLateFeeRLSBlocked(t *testing.T, env *activationEnv, scope, subject, t
 func denyLateFeeAccess(t *testing.T, env *activationEnv, token string, status int, revision int64) {
 	t.Helper()
 	witness := lateFeeWitness{env, env.wsB, readLateFeeRows(t, env, env.wsB)}
-	change := lateFeeWireChange{revision, lateFeeWirePolicy{"fixed", 13500, "whole_set", true}}
+	change := lateFeeWireChange{revision, lateFeeWirePolicy{"fixed", 13500, "whole_set", true, "received"}}
 	witness.reject(t, env.wsA, token, "GET", nil, status)
 	witness.reject(t, env.wsA, token, "POST", change, status)
 	if revision > 0 {
@@ -387,7 +408,7 @@ func TestRentalLateFeeSettingsStrictPayload(t *testing.T) {
 	env := setupLateFeeSettings(t)
 	activateRental(t, env)
 	witness := lateFeeWitness{env, env.wsB, readLateFeeRows(t, env, env.wsB)}
-	policy := lateFeeWirePolicy{"asset_percent", 2147483647, "whole_set", true}
+	policy := lateFeeWirePolicy{"asset_percent", 2147483647, "whole_set", true, "dispatched"}
 	valid := lateFeeJSON(t, lateFeeWireChange{0, policy})
 	var fields map[string]any
 	if err := json.Unmarshal([]byte(valid), &fields); err != nil {
@@ -411,6 +432,7 @@ func TestRentalLateFeeSettingsStrictPayload(t *testing.T) {
 		field string
 		value any
 	}{
+		{"courier_date_basis", nil}, {"courier_date_basis", ""}, {"courier_date_basis", "returned"}, {"courier_date_basis", 0},
 		{"method", "weekly"}, {"set_rule", "split_evenly"}, {"rate_value", -1}, {"rate_value", 0.5},
 		{"rate_value", int64(2147483648)}, {"rate_value", "200"}, {"rate_value", nil},
 		{"rounding_enabled", nil}, {"rounding_enabled", 1}, {"expected_revision", nil}, {"expected_revision", "0"},
@@ -459,7 +481,7 @@ func TestRentalLateFeeSettingsAuditRollback(t *testing.T) {
 	activateRental(t, env)
 	witness := lateFeeWitness{env, env.wsB, readLateFeeRows(t, env, env.wsB)}
 	witness.save(t, env.wsA, lateFeeTestDefaults, 0, 1, true)
-	updated := lateFeeWirePolicy{"rent_percent", 500, "whole_set", true}
+	updated := lateFeeWirePolicy{"rent_percent", 500, "whole_set", true, "received"}
 	fault := "qa_late_fee_" + strings.ReplaceAll(env.wsA, "-", "")
 	condition := fmt.Sprintf("NEW.workspace_id = '%s'::uuid AND NEW.action = '%s'", env.wsA, lateFeeTestAudit)
 	installPaymentTrigger(t, env.boot, fault, fault, "audit_events", "BEFORE INSERT", condition)

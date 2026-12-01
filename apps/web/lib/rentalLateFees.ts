@@ -3,6 +3,7 @@ export interface LateFeePolicy {
   rate_value: number
   set_rule: 'cost_share' | 'whole_set'
   rounding_enabled: boolean
+  courier_date_basis: 'received' | 'dispatched'
 }
 
 export interface LateFeeSettings extends LateFeePolicy {
@@ -22,7 +23,8 @@ function validMethod(method: unknown): method is LateFeePolicy['method'] {
 
 function validPolicy(row: Partial<Record<keyof LateFeePolicy, unknown>>): boolean {
   return validMethod(row.method) && validRate(row.rate_value) &&
-    (row.set_rule === 'cost_share' || row.set_rule === 'whole_set') && typeof row.rounding_enabled === 'boolean'
+    (row.set_rule === 'cost_share' || row.set_rule === 'whole_set') && typeof row.rounding_enabled === 'boolean' &&
+    (row.courier_date_basis === 'received' || row.courier_date_basis === 'dispatched')
 }
 
 export function isLateFeeSettings(data: unknown, workspaceId: string): data is LateFeeSettings {

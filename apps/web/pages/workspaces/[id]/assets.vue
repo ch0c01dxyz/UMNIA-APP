@@ -53,6 +53,7 @@ function isValidAssetRow(row: unknown, ws: string, itemId: string, serial: strin
 const route = useRoute()
 const session = useNuxtApp().$session ?? null
 const wsId = computed(() => String(route.params.id ?? ''))
+const openRoster = ref<string | null>(null)
 
 const checking = ref(true)
 const loading = ref(false)
@@ -737,7 +738,12 @@ async function resendCreate() {
           <p v-if="refreshing" role="status">Memuat daftar…</p>
           <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada unit.</p>
           <ul v-else class="plain">
-            <li v-for="a in items" :key="a.id"><strong>{{ a.serial }}</strong> — {{ catalogLabel(a.catalog_item_id) }}</li>
+            <li v-for="a in items" :key="a.id">
+              <strong>{{ a.serial }}</strong> — {{ catalogLabel(a.catalog_item_id) }}
+              <button type="button" class="link-button" :aria-label="`Isi set ${a.serial}`" :aria-expanded="openRoster === a.id"
+                      @click="openRoster = openRoster === a.id ? null : a.id">Isi set</button>
+              <AssetComponentEditor v-if="openRoster === a.id" :workspace="wsId.toLowerCase()" :asset="a.id" :serial="a.serial" />
+            </li>
           </ul>
           <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
           <p v-if="hasMore">

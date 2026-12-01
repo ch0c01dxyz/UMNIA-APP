@@ -583,6 +583,23 @@ func (s *server) handleReturnRental(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
 	}
+	var isSet, componentKey bool
+	err = tx.QueryRowContext(r.Context(), `SELECT
+		EXISTS(SELECT 1 FROM rental_custody_sets WHERE workspace_id=$1 AND rental_contract_id=$2),
+		EXISTS(SELECT 1 FROM rental_component_receipts WHERE workspace_id=$1 AND client_request_id=$3)`,
+		wsID, draftID, key).Scan(&isSet, &componentKey)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "status komponen gagal diperiksa")
+		return
+	}
+	if isSet {
+		writeError(w, http.StatusConflict, "catat pengembalian per komponen untuk set ini")
+		return
+	}
+	if componentKey {
+		writeError(w, http.StatusConflict, "kunci idempotency sudah dipakai untuk permintaan yang berbeda")
+		return
+	}
 	// Replay kunci return: lookup workspace-scoped SEBELUM transisi.
 	// Kunci + draft + outcome ternormalisasi yang sama → 200 catatan
 	// itu, tanpa tulis/audit/perubahan timestamp; draft atau outcome
@@ -631,12 +648,7 @@ func (s *server) handleReturnRental(w http.ResponseWriter, r *http.Request) {
 	// workspace + UPDATE kondisional mendukung replay idempotent.
 	// 0 baris berarti penulis lain menutupnya bersamaan: baca ulang
 	// dan jawab dari keadaan saat ini.
-	retAt := sql.NullTime{Time: cutoff, Valid: outcome != "lost"}
-	retBy := sql.NullString{String: subject, Valid: outcome != "lost"}
-	res, err := tx.Exec(
-		`UPDATE rental_custody SET status = $2, returned_at = $3, returned_by = $4, resolved_at = $5, resolved_by = $6, return_client_request_id = $7
-		 WHERE workspace_id = $1 AND rental_contract_id = $8 AND status = 'out'`,
-		wsID, outcome, retAt, retBy, cutoff, subject, key, draftID)
+	n, err := updateCustodyResolution(tx, custody, outcome, cutoff, subject, key)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "rental_custody_workspace_id_return_client_request_id_key" {
@@ -646,7 +658,6 @@ func (s *server) handleReturnRental(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
 	}
-	n, _ := res.RowsAffected()
 	if n == 0 {
 		current, err := scanCustodyRow(tx.QueryRow(
 			`SELECT `+custodyColumns+`
@@ -674,34 +685,7 @@ func (s *server) handleReturnRental(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
 	}
-	// Hanya damaged/lost yang memutasi kondisi aset (ready ->
-	// kondisi itu, satu baris, updated_at = cutoff). Return utuh
-	// TIDAK menyentuh aset sama sekali. Baris yang tidak terduga
-	// non-ready (0 baris) adalah inkonsistensi -> 500 dan rollback.
-	if outcome != "returned" {
-		res2, err := tx.Exec(
-			`UPDATE physical_assets SET condition = $2, updated_at = $3
-			 WHERE workspace_id = $1 AND id = $4 AND condition = 'ready'`,
-			wsID, outcome, cutoff, custody.AssetID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "transaksi gagal")
-			return
-		}
-		n2, _ := res2.RowsAffected()
-		if n2 != 1 {
-			writeError(w, http.StatusInternalServerError, "transaksi gagal")
-			return
-		}
-	}
-	auditAction := "rental_returned"
-	if outcome == "damaged" {
-		auditAction = "rental_returned_damaged"
-	} else if outcome == "lost" {
-		auditAction = "rental_loss_declared"
-	}
-	details, _ := json.Marshal(map[string]string{"rental_contract_id": draftID, "asset_id": custody.AssetID})
-	if err := writeBusinessAudit(tx, wsID, subject, auditAction, "rental_custody", custody.ID, string(details)); err != nil {
-		writeError(w, http.StatusInternalServerError, "audit gagal ditulis")
+	if !recordCustodyResolution(w, tx, custody, subject, outcome, cutoff) {
 		return
 	}
 	if err := tx.Commit(); err != nil {
@@ -721,6 +705,54 @@ func (s *server) handleReturnRental(w http.ResponseWriter, r *http.Request) {
 	custody.ResolvedBy = sql.NullString{String: subject, Valid: true}
 	custody.ReturnClientRequestID = sql.NullString{String: key, Valid: true}
 	writeJSON(w, http.StatusOK, custodyToDTO(custody))
+}
+
+// Both return paths close the parent using the same custody, condition and audit rules.
+func updateCustodyResolution(tx *sql.Tx, custody custodyRow, outcome string, cutoff time.Time, subject, key string) (int64, error) {
+	retAt := sql.NullTime{Time: cutoff, Valid: outcome != "lost"}
+	retBy := sql.NullString{String: subject, Valid: outcome != "lost"}
+	res, err := tx.Exec(
+		`UPDATE rental_custody SET status = $2, returned_at = $3, returned_by = $4, resolved_at = $5, resolved_by = $6, return_client_request_id = $7
+		 WHERE workspace_id = $1 AND rental_contract_id = $8 AND status = 'out'`,
+		custody.WorkspaceID, outcome, retAt, retBy, cutoff, subject, key, custody.RentalContractID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+func recordCustodyResolution(w http.ResponseWriter, tx *sql.Tx, custody custodyRow, subject, outcome string, cutoff time.Time) bool {
+	// Hanya damaged/lost yang memutasi kondisi aset (ready ->
+	// kondisi itu, satu baris, updated_at = cutoff). Return utuh
+	// TIDAK menyentuh aset sama sekali. Baris yang tidak terduga
+	// non-ready (0 baris) adalah inkonsistensi -> 500 dan rollback.
+	if outcome != "returned" {
+		res2, err := tx.Exec(
+			`UPDATE physical_assets SET condition = $2, updated_at = $3
+			 WHERE workspace_id = $1 AND id = $4 AND condition = 'ready'`,
+			custody.WorkspaceID, outcome, cutoff, custody.AssetID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "transaksi gagal")
+			return false
+		}
+		n2, _ := res2.RowsAffected()
+		if n2 != 1 {
+			writeError(w, http.StatusInternalServerError, "transaksi gagal")
+			return false
+		}
+	}
+	auditAction := "rental_returned"
+	if outcome == "damaged" {
+		auditAction = "rental_returned_damaged"
+	} else if outcome == "lost" {
+		auditAction = "rental_loss_declared"
+	}
+	details, _ := json.Marshal(map[string]string{"rental_contract_id": custody.RentalContractID, "asset_id": custody.AssetID})
+	if err := writeBusinessAudit(tx, custody.WorkspaceID, subject, auditAction, "rental_custody", custody.ID, string(details)); err != nil {
+		writeError(w, http.StatusInternalServerError, "audit gagal ditulis")
+		return false
+	}
+	return true
 }
 
 // handleGetCustody membaca histori custody satu draft: hanya

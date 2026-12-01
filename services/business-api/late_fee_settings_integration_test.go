@@ -276,6 +276,26 @@ func TestRentalLateFeeSettingsLegacySaveRetainsCourierBasis(t *testing.T) {
 		assertLateFeeReply(t, reply, env.wsA, 2, policy)
 	}
 	assertLateFeeCounts(t, env, env.wsA, 2)
+
+	// A running pre-017 binary also omits the column from its SQL INSERT.
+	tx, err := beginTenant(env.db, env.ownerID, env.wsA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`INSERT INTO rental_late_fee_settings
+		(workspace_id, revision, method, rate_value, set_rule, rounding_enabled)
+		VALUES ($1, 3, 'fixed', 19000, 'cost_share', false)`, env.wsA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	policy.RateValue = 19000
+	reply = lateFeeRequest(t, env, env.wsA, env.ownerToken, "GET", nil, 200)
+	assertLateFeeReply(t, reply, env.wsA, 3, policy)
+	assertLateFeeCounts(t, env, env.wsA, 3)
 }
 
 func checkConcurrentLateFeeEditors(t *testing.T, witness lateFeeWitness, revision int64) {

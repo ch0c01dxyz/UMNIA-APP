@@ -32,6 +32,8 @@ const ALLOWLIST: Route[] = [
   { method: 'POST', segments: ['workspaces', 'uuid', 'catalog', 'items'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'assets'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'assets'] },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'assets', 'uuid', 'components'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'assets', 'uuid', 'components'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'inventory', 'stock'], query: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'inventory', 'movements'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'inventory', 'movements'] },
@@ -48,6 +50,8 @@ const ALLOWLIST: Route[] = [
   // Serah terima (F2-UI-06): baca custody + hold/handover/return; daftar
   // holds boleh query paginasi, empat lainnya tanpa query.
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'custody'] },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'component-returns'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'component-returns'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'holds'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'holds'] },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'handover'] },

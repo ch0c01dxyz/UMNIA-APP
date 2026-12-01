@@ -7787,3 +7787,88 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
     }
   }
 })
+
+test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ page }) => {
+  const { ws, email, token, asset, draft } = await seedCustodyReady(page, 'components')
+  const headers = { Authorization: `Bearer ${token}` }
+  const settings = `/api/workspaces/${ws}/rental/late-fee-settings`
+  const configured = await page.request.post(settings, { headers, data: {
+    expected_revision: 0, method: 'fixed', rate_value: 10000, set_rule: 'cost_share', rounding_enabled: false,
+    courier_date_basis: 'dispatched'
+  } })
+  expect(configured.status()).toBe(200)
+  await gotoAuthed(page, `/workspaces/${ws}/assets`, email)
+  await page.getByRole('button', { name: `Isi set ${asset.serial}` }).click()
+  const roster = page.getByRole('region', { name: 'Isi set', exact: true })
+  const seed = [
+    { code: 'AKS', name: 'Bros', cost: '200000' },
+    { code: 'TUN', name: 'Tunik', cost: '800000' },
+    { code: 'TOP', name: 'Topi', cost: '250000' }
+  ]
+  for (const [index, item] of seed.entries()) {
+    await roster.getByRole('button', { name: 'Tambah barang ke set' }).click()
+    await roster.getByLabel(`Kode barang ${index+1}`).fill(item.code)
+    await roster.getByLabel(`Nama barang ${index+1}`).fill(item.name)
+    await roster.getByLabel(`Modal barang ${index+1} (Rp)`).fill(item.cost)
+  }
+  await roster.getByRole('button', { name: 'Simpan isi set' }).click()
+  await expect(roster.getByRole('status')).toHaveText('Isi set tersimpan.')
+
+  async function capture(name: string) {
+    const directory = process.env.E2E_COMPONENT_RETURNS_SCREENSHOTS
+    if (!directory) return
+    mkdirSync(directory, { recursive: true })
+    for (const width of [360, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await page.screenshot({ path: path.join(directory, `${name}-${width}.png`), fullPage: true })
+    }
+  }
+  await capture('isi-set')
+  const hold = await createHold(page, ws, draft.id, email, randomUUID(), asset.id)
+  expect(hold.status).toBe(201)
+  const hand = await handoverCustody(page, ws, draft.id, email, randomUUID(), asset.id, hold.body.id)
+  expect(hand.status).toBe(201)
+  const wibDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date(hand.body.handed_out_at))
+  await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
+  const list = page.getByRole('region', { name: 'Pengembalian barang dalam set' })
+  await expect(list.getByText('0 dari 3 barang selesai diperiksa.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Kembalikan unit' })).toHaveCount(0)
+  await list.getByRole('checkbox', { name: 'Bros (AKS)' }).check()
+  await list.getByLabel('Cara pengembalian').selectOption('shipping')
+  const review = list.getByRole('button', { name: 'Periksa pilihan' })
+  await expect(review).toBeDisabled()
+  await list.getByLabel('Tanggal diserahkan ke kurir (WIB)').fill(wibDate)
+  await review.click()
+  const keys: string[] = []
+  await page.route(`**/api/workspaces/${ws}/rental/contracts/${draft.id}/component-returns`, async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    keys.push(route.request().headers()['idempotency-key'])
+    if (keys.length !== 1) return route.continue()
+    const first = await route.fetch()
+    expect(first.status()).toBe(200)
+    await route.fulfill({ status: 502, json: { error: 'Simulated response loss' } })
+  })
+  await list.getByRole('button', { name: 'Simpan hasil pemeriksaan' }).click()
+  await list.getByRole('button', { name: 'Kirim ulang catatan yang sama' }).click()
+  await expect(list.getByText('1 dari 3 barang selesai diperiksa.')).toBeVisible()
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBeTruthy()
+  expect(keys[0]).toBe(keys[1])
+  await expect(list.getByRole('listitem').filter({ hasText: 'Bros' })).toContainText(wibDate)
+  await expect(page.getByText('Unit sedang dipinjam')).toBeVisible()
+  await capture('penerimaan-sebagian')
+
+  await list.getByRole('button', { name: 'Pilih semua barang tersisa' }).click()
+  await expect(list.getByRole('checkbox', { name: 'Topi (TOP)' })).toBeChecked()
+  await expect(list.getByRole('checkbox', { name: 'Tunik (TUN)' })).toBeChecked()
+  await list.getByLabel('Kondisi barang pilihan').selectOption('lost')
+  await expect(list.getByLabel('Cara pengembalian')).toHaveCount(0)
+  await review.click()
+  await list.getByRole('button', { name: 'Simpan hasil pemeriksaan' }).click()
+  await expect(page.getByText('Dinyatakan hilang', { exact: true })).toBeVisible()
+  await expect(list.getByText('3 dari 3 barang selesai diperiksa.')).toBeVisible()
+  await expect(list.getByRole('listitem').filter({ hasText: 'Tunik' })).toContainText('Hilang')
+  await expect(list.getByRole('listitem').filter({ hasText: 'Topi' })).toContainText('Hilang')
+  await expect(list.getByRole('checkbox')).toHaveCount(0)
+})

@@ -2230,7 +2230,10 @@ async function resendRet() {
             </div>
           </template>
 
-          <template v-if="custody && custody.status === 'out'">
+          <RentalComponentReturns v-if="custody" :key="custody.id" :workspace="wsId.toLowerCase()"
+                                  :draft="draftId.toLowerCase()" :custody-status="custody.status"
+                                  @resolved="refreshReads('Data serah terima belum dapat dimuat ulang.')">
+          <template v-if="custody.status === 'out'">
             <fieldset>
               <legend>Hasil pengembalian</legend>
               <p>
@@ -2307,6 +2310,7 @@ async function resendRet() {
               </p>
             </div>
           </template>
+          </RentalComponentReturns>
         </section>
       </template>
     </template>

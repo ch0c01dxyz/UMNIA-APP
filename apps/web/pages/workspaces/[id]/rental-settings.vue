@@ -25,6 +25,7 @@ const active = computed(() => mounted.value && router.currentRoute.value.path ==
 const saved = shallowRef<LateFeeSettings | null>(null)
 const method = ref<LateFeePolicy['method']>('fixed')
 const rates = reactive({ fixed: '', asset_percent: '', rent_percent: '' })
+const courierBasis = ref<LateFeePolicy['courier_date_basis']>('received')
 const setRule = ref<LateFeePolicy['set_rule']>('cost_share')
 const rounded = ref(false)
 const saving = ref(false)
@@ -36,7 +37,8 @@ const success = ref('')
 const policy = computed<LateFeePolicy | null>(() => {
   const rate = readDailyRate(method.value, rates[method.value])
   return rate === null ? null : {
-    method: method.value, rate_value: rate, set_rule: setRule.value, rounding_enabled: rounded.value
+    method: method.value, rate_value: rate, set_rule: setRule.value, rounding_enabled: rounded.value,
+    courier_date_basis: courierBasis.value
   }
 })
 const example = computed(() => policy.value && broochExample(policy.value))
@@ -55,7 +57,8 @@ const canSave = computed(() => saved.value && policy.value && !saving.value && !
 
 function samePolicy(a: LateFeePolicy, b: LateFeePolicy) {
   return a.method === b.method && a.rate_value === b.rate_value &&
-    a.set_rule === b.set_rule && a.rounding_enabled === b.rounding_enabled
+    a.set_rule === b.set_rule && a.rounding_enabled === b.rounding_enabled &&
+    a.courier_date_basis === b.courier_date_basis
 }
 
 function showSettings(row: LateFeeSettings) {
@@ -65,6 +68,7 @@ function showSettings(row: LateFeeSettings) {
   rates[row.method] = formatDailyRate(row.method, row.rate_value)
   setRule.value = row.set_rule
   rounded.value = row.rounding_enabled
+  courierBasis.value = row.courier_date_basis
 }
 
 let generation = 0
@@ -204,6 +208,15 @@ onBeforeUnmount(() => { mounted.value = false })
             <option value="whole_set">Set tetap dihitung utuh</option>
           </select>
           <p v-if="setRule === 'whole_set'" class="hint">Satu set dihitung sekali per hari selama masih ada barang yang terlambat.</p>
+        </div>
+        <div class="field">
+          <label for="courier-basis">Batas hitung denda untuk pengembalian lewat kurir</label>
+          <select id="courier-basis" v-model="courierBasis" aria-describedby="courier-example">
+            <option value="received">Saat usaha menerima barang</option>
+            <option value="dispatched">Saat pelanggan mengirim barang</option>
+          </select>
+          <p id="courier-example" class="hint">Misalnya, barang jatuh tempo 1 Desember, dikirim 2 Desember, dan diterima 4 Desember.
+            Dengan pilihan ini, keterlambatannya {{ courierBasis === 'received' ? '3 hari' : '1 hari' }}.</p>
         </div>
         <label class="rounding">
           <input v-model="rounded" type="checkbox"> Bulatkan denda

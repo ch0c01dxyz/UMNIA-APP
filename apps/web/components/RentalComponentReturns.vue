@@ -8,6 +8,7 @@ const outcome = ref<Outcome>('returned')
 const method = ref<'pickup' | 'shipping'>('pickup')
 const dispatchDate = ref('')
 const notice = ref('')
+const receiptDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' })
 const unknown = ref(false)
 const refreshRequested = ref(false)
 type Batch = { item_codes: string[], outcome: Outcome, method?: 'pickup' | 'shipping', courier_handover_date?: string }
@@ -146,7 +147,8 @@ watch([refreshRequested, pending], ([refresh, busy]) => {
     <ul v-if="doneItems.length" class="plain">
       <li v-for="item in doneItems" :key="item.code">
         <strong>{{ item.name }}</strong> ({{ item.code }}) · {{ outcomes[item.outcome!] }}
-        <span v-if="item.effective_date"> · Tanggal pengembalian {{ item.effective_date }} (WIB)</span>
+        <span v-if="item.received_at"> · Diterima {{ receiptDate.format(new Date(item.received_at)) }} (WIB)</span>
+        <span v-if="item.effective_date"> · Tanggal untuk hitung denda {{ item.effective_date }} (WIB)</span>
       </li>
     </ul>
   </section>

@@ -146,8 +146,11 @@ async function checkStandalone(page: Page): Promise<void> {
 async function checkDates(page: Page): Promise<void> {
   const { method, fixed, round, example, knight } = form(page), main = page.getByRole('main'), sentences = new Intl.Segmenter('id', { granularity: 'sentence' })
   const due = /jatuh tempo|batas pengembalian/i, total = /\b(?:total|jumlah|keseluruhan)/i, dates = [1, 2, 3].map(day => new RegExp(`\\b(?:0?${day}\\s+Des(?:ember)?|0?${day}/12|12-0${day})\\b`, 'i'))
-  const worked = async (hint: RegExp): Promise<Locator> => { await expect(main).toContainText(hint, RENDERED); const inside = (selector: string): Locator => { const match = page.locator(selector).filter({ hasText: hint, visible: true }); return main.locator(match).filter({ hasNot: match }) }
-    const group = inside('section, article, figure, fieldset, [role=region], [role=group]'), list = inside('table, dl, ul, ol, [role=table], [role=list]'); return await group.count() ? group : await list.count() ? list : inside('p') }
+  const worked = async (hint: RegExp): Promise<Locator> => {
+    const article = example.getByRole('article').filter({ hasText: hint })
+    await expect(article).toBeVisible()
+    return article
+  }
   const entriesOf = async (scope: Locator): Promise<string[]> => { const rows = scope.locator('li, tr, dt + dd, [role=listitem], [role=row]').filter({ visible: true })
     return [...await rows.evaluateAll(nodes => nodes.map(node => `${node.matches('dd') ? (node.previousElementSibling as HTMLElement).innerText : ''} ${(node as HTMLElement).innerText}`)), ...Array.from(sentences.segment((await scope.innerText()).replace(/\bRp\.(?=\s*\d)/gi, 'Rp')), part => part.segment)] }
   await expect(main).toContainText(/\b(?:Jakarta|WIB)\b/i, RENDERED); const entries = await entriesOf(await worked(due)), returns = dates.slice(1), onTime = entries.filter(text => !returns.some(date => date.test(text)))

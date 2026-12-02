@@ -1,9 +1,11 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-01. The integration branch includes per-business rental late-fee settings, per-draft payments and reversals, the workspace payment summary, Finance Basic activation, the Inventory Basic pilot, and the Admin API health and readiness endpoints.
+Snapshot: 2026-12-02. The integration branch includes per-business rental late-fee settings, per-draft payments and reversals, the workspace payment summary, Finance Basic activation, the Inventory Basic pilot, and the Admin API health and readiness endpoints.
 
 ## Current integration
 
+- Staff can record a full or partial return against the component roster saved at handover. The set stays out until staff resolve every component. The business chooses which courier date counts for lateness. Recording a receipt leaves payments unchanged. [PR #21](https://github.com/ch0c01dxyz/UMNIA-APP/pull/21)
+- On integration commit [53021e9](https://github.com/ch0c01dxyz/UMNIA-APP/commit/53021e9a39d8e0b0bcdccc33208de415b42165d2), the Business API checks, web build, 268 Playwright tests and Admin API smoke test passed. [Application CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46841391692) | [Admin API smoke](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46841392310)
 - Repository: `ch0c01dxyz/UMNIA-APP`.
 - [PR #19](https://github.com/ch0c01dxyz/UMNIA-APP/pull/19) added owner-managed daily late-fee settings and simulated previews. [PR #20](https://github.com/ch0c01dxyz/UMNIA-APP/pull/20) made the partial-set option readable on a 360 px screen. [Integration CI at `22ccb6e`](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46549362579) passed 203 top-level Go tests with zero skips, the web build and 266 browser tests.
 - [PR #15](https://github.com/ch0c01dxyz/UMNIA-APP/pull/15) added the operational Admin API to `f1-03-identity` at [`3422ea9`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/3422ea92eddb889a7e4abb233a740bc60a4fded1). The [post-merge Admin API smoke test](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46251304239) passed both Compose database outage/recovery and native systemd startup/restart. During the outage, liveness remained available and readiness returned HTTP 503. The systemd test used a containerized PostgreSQL instance.
@@ -48,8 +50,6 @@ Snapshot: 2026-12-01. The integration branch includes per-business rental late-f
 The [UI07 screenshot manifest](../../design/screenshots/f2-ui-07/manifest.json) distinguishes live states from injected responses. Controlled browser responses and races test UI behavior, not database isolation; backend evidence comes from the Go integration suite. This checkpoint records no deployment, release, pilot or final F2 certification and does not establish production readiness.
 
 ## Remaining F2 scope
-
-**Item-level returns.** The Business API records one asset and one return outcome per rental draft. The [Surabaya fixture](../../examples/fixtures/surabaya-cosplay-rentals.json) provides two acceptance examples for the next implementation. Five Knight items come back on 1 December and the brooch on 2 December, one calendar day late in Surabaya. All four Mage items arrive together on 1 December. Each `return_receipts` entry records a simulated physical receipt. Financial totals in the fixture cover the original rental and mock PPN only.
 
 The Windows and Linux rental walkthroughs used temporary business services and synthetic data. [PR #14](https://github.com/ch0c01dxyz/UMNIA-APP/pull/14) and [PR #11](https://github.com/ch0c01dxyz/UMNIA-APP/pull/11) merged in that order. The resulting [integration commit](https://github.com/ch0c01dxyz/UMNIA-APP/commit/dd2fbb7a9698a9745597d8f39e840817215e948a) includes the migration 015 provisioning checks, Business/Admin database connection checks, and loopback bindings for the RustFS S3 and console listeners. The [post-merge workflow](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46226957569) records the Business API, web, and owner-flow checks for this commit.
 

@@ -6,7 +6,7 @@ Keep concise contracts, decisions and acceptance summaries here. Keep new raw lo
 
 ## Current proposals
 
-- [F2 Inventory Basic](f2-inventory-basic-contract.md) proposes counted stock movements, balances, and corrections for the MVP.
+- [F2 Inventory Basic](f2-inventory-basic-contract.md) records the shipped counted-stock pilot, its acceptance evidence and remaining verification.
 
 ## Historical evidence packages
 

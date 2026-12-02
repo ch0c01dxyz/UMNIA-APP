@@ -82,8 +82,8 @@ func checkDatabase(db *sql.DB) string {
 	var count int
 	// Operator-only markers are checked by their grant routines.
 	err := db.QueryRowContext(ctx,
-		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings')`).Scan(&count)
-	if err != nil || count != 14 {
+		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns')`).Scan(&count)
+	if err != nil || count != 15 {
 		return "error"
 	}
 	return "ok"
@@ -137,6 +137,8 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts", srv.authMiddleware(srv.handleListRentalContracts))
 	mux.HandleFunc("POST /workspaces/{id}/assets", srv.authMiddleware(srv.handleCreateAsset))
 	mux.HandleFunc("GET /workspaces/{id}/assets", srv.authMiddleware(srv.handleListAssets))
+	mux.HandleFunc("GET /workspaces/{id}/assets/{asset_id}/components", srv.authMiddleware(srv.handleAssetComponents))
+	mux.HandleFunc("POST /workspaces/{id}/assets/{asset_id}/components", srv.authMiddleware(srv.handleAssetComponents))
 	mux.HandleFunc("GET /workspaces/{id}/inventory/stock", srv.authMiddleware(srv.handleListInventory))
 	mux.HandleFunc("GET /workspaces/{id}/inventory/movements", srv.authMiddleware(srv.handleListInventory))
 	mux.HandleFunc("POST /workspaces/{id}/inventory/movements", srv.authMiddleware(srv.handlePostInventory))
@@ -152,6 +154,8 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/handover", srv.authMiddleware(srv.handleHandoverRental))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/return", srv.authMiddleware(srv.handleReturnRental))
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/custody", srv.authMiddleware(srv.handleGetCustody))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/component-returns", srv.authMiddleware(srv.handleComponentReturns))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/component-returns", srv.authMiddleware(srv.handleComponentReturns))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payment-proposals", srv.authMiddleware(srv.handleProposePayment))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals", srv.authMiddleware(srv.handleApprovePayment))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals", srv.authMiddleware(srv.handleProposeReversal))

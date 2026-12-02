@@ -20,12 +20,13 @@ interface Policy {
   rate_value: number
   set_rule: 'cost_share' | 'whole_set'
   rounding_enabled: boolean
+  courier_date_basis: 'received' | 'dispatched'
 }
 type Verb = 'GET' | 'POST'
 type Navigate = () => Promise<unknown>
-const DEFAULT: Policy = { method: 'fixed', rate_value: 10000, set_rule: 'cost_share', rounding_enabled: false }
-const ASSET: Policy = { method: 'asset_percent', rate_value: 300, set_rule: 'whole_set', rounding_enabled: true }
-const RENT: Policy = { method: 'rent_percent', rate_value: 250, set_rule: 'cost_share', rounding_enabled: false }
+const DEFAULT: Policy = { method: 'fixed', rate_value: 10000, set_rule: 'cost_share', rounding_enabled: false, courier_date_basis: 'received' }
+const ASSET: Policy = { method: 'asset_percent', rate_value: 300, set_rule: 'whole_set', rounding_enabled: true, courier_date_basis: 'dispatched' }
+const RENT: Policy = { method: 'rent_percent', rate_value: 250, set_rule: 'cost_share', rounding_enabled: false, courier_date_basis: 'received' }
 const SAVED = 'Pengaturan denda tersimpan.'
 const AUDIT = 'rental_late_fee_settings_saved'
 const WIDTHS = [360, 768, 1440] as const
@@ -38,11 +39,12 @@ const row = (id: string, revision: number, policy: Policy): Policy & { workspace
 const headers = (token: string): Record<string, string> => ({ Authorization: `Bearer ${token}` })
 const paint = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())))
 
-type Form = Record<'method' | 'fixed' | 'percent' | 'rule' | 'round' | 'save' | 'retry' | 'back' | 'link' | 'example' | 'knight', Locator>
+type Form = Record<'method' | 'fixed' | 'percent' | 'rule' | 'basis' | 'round' | 'save' | 'retry' | 'back' | 'link' | 'example' | 'knight', Locator>
 function form(page: Page): Form {
   const example = page.getByRole('region', { name: 'Simulasi denda', exact: true })
   return { method: page.getByLabel('Metode denda'), fixed: page.getByLabel('Tarif per barang per hari (Rp)'),
     percent: page.getByLabel('Persentase per hari (%)'), rule: page.getByLabel('Jika sebagian set terlambat'),
+    basis: page.getByLabel('Batas hitung denda untuk pengembalian lewat kurir'),
     round: page.getByLabel('Bulatkan denda'), save: page.getByRole('button', { name: 'Simpan pengaturan', exact: true }),
     retry: page.getByRole('button', { name: 'Muat ulang', exact: true }),
     back: page.getByRole('link', { name: 'Kembali ke Draf sewa' }), link: page.getByRole('link', { name: 'Pengaturan denda', exact: true }),
@@ -58,6 +60,8 @@ async function expectPolicy(page: Page, policy: Policy): Promise<void> {
     await expect(percent).toHaveValue(String(policy.rate_value / 100).replace('.', ','))
     await expect(rule).toHaveValue(policy.set_rule)
   }
+  await expect(form(page).basis).toHaveValue(policy.courier_date_basis)
+  await expect(page.locator('#courier-example')).toContainText(policy.courier_date_basis === 'received' ? '3 hari' : '1 hari')
   await expect(round).toBeChecked({ checked: policy.rounding_enabled })
 }
 async function exchange(page: Page, id: string, verb: Verb, action: Navigate, revision: number, policy: Policy): Promise<void> {
@@ -142,8 +146,11 @@ async function checkStandalone(page: Page): Promise<void> {
 async function checkDates(page: Page): Promise<void> {
   const { method, fixed, round, example, knight } = form(page), main = page.getByRole('main'), sentences = new Intl.Segmenter('id', { granularity: 'sentence' })
   const due = /jatuh tempo|batas pengembalian/i, total = /\b(?:total|jumlah|keseluruhan)/i, dates = [1, 2, 3].map(day => new RegExp(`\\b(?:0?${day}\\s+Des(?:ember)?|0?${day}/12|12-0${day})\\b`, 'i'))
-  const worked = async (hint: RegExp): Promise<Locator> => { await expect(main).toContainText(hint, RENDERED); const inside = (selector: string): Locator => { const match = page.locator(selector).filter({ hasText: hint, visible: true }); return main.locator(match).filter({ hasNot: match }) }
-    const group = inside('section, article, figure, fieldset, [role=region], [role=group]'), list = inside('table, dl, ul, ol, [role=table], [role=list]'); return await group.count() ? group : await list.count() ? list : inside('p') }
+  const worked = async (hint: RegExp): Promise<Locator> => {
+    const article = example.getByRole('article').filter({ hasText: hint })
+    await expect(article).toBeVisible()
+    return article
+  }
   const entriesOf = async (scope: Locator): Promise<string[]> => { const rows = scope.locator('li, tr, dt + dd, [role=listitem], [role=row]').filter({ visible: true })
     return [...await rows.evaluateAll(nodes => nodes.map(node => `${node.matches('dd') ? (node.previousElementSibling as HTMLElement).innerText : ''} ${(node as HTMLElement).innerText}`)), ...Array.from(sentences.segment((await scope.innerText()).replace(/\bRp\.(?=\s*\d)/gi, 'Rp')), part => part.segment)] }
   await expect(main).toContainText(/\b(?:Jakarta|WIB)\b/i, RENDERED); const entries = await entriesOf(await worked(due)), returns = dates.slice(1), onTime = entries.filter(text => !returns.some(date => date.test(text)))
@@ -179,7 +186,7 @@ async function checkLayout(page: Page): Promise<void> {
     })
     expect(ruleWidths.required, `Full partial-set label at ${width}px`).toBeLessThanOrEqual(ruleWidths.available)
     await method.focus(); await page.keyboard.press('Shift+Tab')
-    for (const target of [back, method, percent, rule, round, save]) {
+    for (const target of [back, method, percent, rule, form(page).basis, round, save]) {
       if (target !== back) await page.keyboard.press('Tab')
       await expect(target).toBeFocused()
       const usable = await target.evaluate(el => {
@@ -200,6 +207,7 @@ async function choose(page: Page, policy: Policy): Promise<void> {
   await previewOnly(page, async () => {
     await method.selectOption(policy.method)
     await percent.fill(String(policy.rate_value / 100).replace('.', ','))
+    await form(page).basis.selectOption(policy.courier_date_basis)
     await rule.selectOption(policy.set_rule); await round.setChecked(policy.rounding_enabled)
   })
 }
@@ -362,8 +370,9 @@ async function wrongRead(page: Page): Promise<void> {
   expect(calls).toEqual(['GET'])
   await form(page).retry.click(); await expectPolicy(page, DEFAULT); expect(calls).toEqual(['GET', 'GET'])
 }
-type Fault = 'wrong workspace' | 'default ack rev0' | 'lost' | 'malformed' | '409'
+type Fault = 'wrong basis' | 'wrong workspace' | 'default ack rev0' | 'lost' | 'malformed' | '409'
 function uncertainReply(route: Route, fault: Fault, state: Controlled, policy: Policy): Promise<void> {
+  if (fault === 'wrong basis') return route.fulfill({ json: row(state.first, 1, { ...policy, courier_date_basis: 'received' }) })
   if (fault === 'lost') return route.abort('failed')
   if (fault === '409') return route.fulfill(failure(409))
   if (fault === 'malformed') return route.fulfill({ contentType: 'application/json', body: `{"${RAW}":` })
@@ -497,7 +506,7 @@ export function registerRentalLateFeeCases(helpers: Helpers): void {
   })
   test.describe('pengaturan denda · controlled responses', () => {
     test('wrong-workspace GET hides the foreign policy', async ({ page }) => wrongRead(page))
-    for (const [fault, revision] of [['default ack rev0', 0], ['default ack rev0', 1], ['wrong workspace', 0],
+    for (const [fault, revision] of [['default ack rev0', 0], ['default ack rev0', 1], ['wrong workspace', 0], ['wrong basis', 1],
       ['lost', 1], ['malformed', 0], ['409', 1]] as const) {
       test(`POST ${fault}: manual GET revision ${revision}, no retry`, async ({ page }) => checkRecovery(page, fault, revision))
     }

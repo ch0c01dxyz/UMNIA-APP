@@ -111,6 +111,16 @@
       "fulfillment": {
         "method": "pickup"
       },
+      "return_receipts": [
+        {
+          "received_at": "2026-12-01T10:00:00+07:00",
+          "item_ids": ["SIM-ITEM-001", "SIM-ITEM-003", "SIM-ITEM-006", "SIM-ITEM-007", "SIM-ITEM-008"]
+        },
+        {
+          "received_at": "2026-12-02T09:00:00+07:00",
+          "item_ids": ["SIM-ITEM-002"]
+        }
+      ],
       "ppn_idr": 44000,
       "rental_total_idr": 444000,
       "outstanding_idr": 344000
@@ -133,6 +143,12 @@
         "method": "shipping",
         "carrier": "JNE"
       },
+      "return_receipts": [
+        {
+          "received_at": "2026-12-01T14:00:00+07:00",
+          "item_ids": ["SIM-ITEM-004", "SIM-ITEM-005", "SIM-ITEM-009", "SIM-ITEM-010"]
+        }
+      ],
       "ppn_idr": 5500,
       "rental_total_idr": 55500,
       "outstanding_idr": 0

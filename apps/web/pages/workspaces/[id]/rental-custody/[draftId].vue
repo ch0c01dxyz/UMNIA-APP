@@ -340,6 +340,7 @@ const factError = ref<string | null>(null)
 const factMissing = ref(false)
 
 const custody = ref<CustodyRow | null>(null)
+const componentRecoveryDraft = ref('')
 const custodyLoading = ref(false)
 const custodyError = ref<string | null>(null)
 const custodyMissing = ref(false)
@@ -2230,7 +2231,11 @@ async function resendRet() {
             </div>
           </template>
 
-          <template v-if="custody && custody.status === 'out'">
+          <RentalComponentReturns v-if="custody || componentRecoveryDraft === draftId" :key="draftId" :workspace="wsId.toLowerCase()"
+                                  :draft="draftId.toLowerCase()" :custody="custody"
+                                  @recovering="componentRecoveryDraft = $event ? draftId : ''"
+                                  @resolved="refreshReads('Data serah terima belum dapat dimuat ulang.')">
+          <template v-if="custody?.status === 'out'">
             <fieldset>
               <legend>Hasil pengembalian</legend>
               <p>
@@ -2307,6 +2312,7 @@ async function resendRet() {
               </p>
             </div>
           </template>
+          </RentalComponentReturns>
         </section>
       </template>
     </template>

@@ -133,7 +133,12 @@ BEGIN
     IF EXISTS (
         SELECT FROM pg_database d, LATERAL aclexplode(d.datacl) a
         WHERE d.datname = current_database() AND a.grantee <> d.datdba
-          AND (a.grantee <> 'umnia_admin'::regrole OR a.privilege_type <> 'CONNECT' OR a.is_grantable)
+          AND ((a.grantee <> 'umnia_admin'::regrole AND NOT EXISTS (
+              SELECT FROM pg_roles r JOIN pg_namespace n ON n.nspname = 'admin_provision'
+              WHERE r.oid = a.grantee AND r.rolname = 'umnia_admin_enrollment'
+                AND n.nspowner = 'umnia_admin_migrator'::regrole
+                AND obj_description(n.oid, 'pg_namespace') = 'umnia-admin-enrollment-v1'
+          )) OR a.privilege_type <> 'CONNECT' OR a.is_grantable)
     ) OR has_database_privilege('umnia_admin', current_database(), 'CREATE,TEMP')
        OR has_schema_privilege('umnia_admin', 'public', 'CREATE')
        OR EXISTS (

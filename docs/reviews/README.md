@@ -6,7 +6,7 @@ Keep concise contracts, decisions and acceptance summaries here. Keep new raw lo
 
 ## Current proposals
 
-- [F2 Inventory Basic](f2-inventory-basic-contract.md) records the shipped counted-stock pilot, its acceptance evidence and remaining verification.
+- [F2 Inventory Basic](f2-inventory-basic-contract.md) records the shipped counted-stock pilot, its acceptance evidence and the follow-up regression tests.
 
 ## Historical evidence packages
 

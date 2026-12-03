@@ -31,6 +31,13 @@ jobs:
           echo "::add-mask::$password"
           export UMNIA_ADMIN_DB_PASSWORD="$password"
           docker compose up --build -d --wait admin-api
+          runtime_sql=(docker compose exec -T postgres-admin psql -X -v ON_ERROR_STOP=1 -U umnia_admin -d umnia_admin)
+          "${runtime_sql[@]}" < services/admin-api/tests/schema_privileges.sql
+          bootstrap_sql=(docker compose exec -T postgres-admin psql -X -v ON_ERROR_STOP=1 -U umnia_admin_bootstrap -d umnia_admin)
+          principal_id=$("${bootstrap_sql[@]}" -Atq -c "INSERT INTO admin_auth.principals (user_handle, display_label, platform_role) VALUES (decode(repeat('01', 32), 'hex'), 'CI fixture', 'PLATFORM_OWNER') RETURNING id")
+          docker compose run --rm migrate-admin
+          test "$("${bootstrap_sql[@]}" -At -c "SELECT id FROM admin_auth.principals WHERE display_label = 'CI fixture'")" = "$principal_id"
+          "${runtime_sql[@]}" < services/admin-api/tests/schema_privileges.sql
           curl -fsS http://127.0.0.1:8081/readyz
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8081/readyz)" = 405
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/workspaces)" = 404
@@ -51,7 +58,13 @@ jobs:
           export UMNIA_BUSINESS_DB_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$UMNIA_ADMIN_DB_PASSWORD"
           echo "::add-mask::$UMNIA_BUSINESS_DB_PASSWORD"
+          # The probes-only installer created the Admin database with the runtime login as owner.
+          sudo -u postgres createuser umnia_admin
+          sudo -u postgres createdb --owner=umnia_admin umnia_admin
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin -c "COMMENT ON DATABASE umnia_admin IS 'retained admin smoke fixture'"
           bash deploy/linux/configure-postgres.sh
+          PGPASSWORD="$UMNIA_ADMIN_DB_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U umnia_admin -d umnia_admin < services/admin-api/tests/schema_privileges.sql
+          test "$(sudo -u postgres psql -XAt -d umnia_admin -c "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")" = 'retained admin smoke fixture'
           sudo install -d -m 0755 /etc/umnia
           printf 'PGPASSWORD=%s\n' "$UMNIA_ADMIN_DB_PASSWORD" | sudo install -m 0600 /dev/stdin /etc/umnia/admin-api.env
       - name: Verify native systemd startup and restart

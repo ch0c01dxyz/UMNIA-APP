@@ -6,6 +6,8 @@ Keep concise contracts, decisions and acceptance summaries here. Keep new raw lo
 
 ## Current proposals
 
+- [Independent Admin authentication](admin-authentication-design.md) proposes staff enrollment, sign-in, recovery and acceptance tests.
+
 - [F2 Inventory Basic](f2-inventory-basic-contract.md) records the shipped counted-stock pilot, its acceptance evidence and the follow-up regression tests.
 
 ## Historical evidence packages

@@ -1078,27 +1078,10 @@ func TestConfigurePostgresOperatorNoPasswordArgv(t *testing.T) {
 	if _, err := os.Stat(script); err != nil {
 		t.Fatalf("skrip tidak ada: %v", err)
 	}
-	root := t.TempDir()
-	migLink := filepath.Join(root, "services", "business-api", "migrations")
-	if err := os.MkdirAll(filepath.Dir(migLink), 0755); err != nil {
-		t.Fatalf("mkdir tiruan: %v", err)
-	}
-	realMig, err := filepath.Abs("migrations")
-	if err != nil {
-		t.Fatalf("path migrasi: %v", err)
-	}
-	if err := os.Symlink(realMig, migLink); err != nil {
-		t.Fatalf("symlink migrasi: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "deploy"), 0755); err != nil {
-		t.Fatalf("mkdir deploy tiruan: %v", err)
-	}
 	sentinelOp := "SENTINEL-op-argv-987654321"
 	sentinelBisnis := "SENTINEL-bisnis-argv-987654321"
 	sentinelAdmin := "SENTINEL-admin-argv-987654321"
-	if err := os.WriteFile(filepath.Join(root, "deploy", "operator-roster.env"), []byte("UMNIA_OP_SENTINEL="+sentinelOp+"\n"), 0600); err != nil {
-		t.Fatalf("tulis roster sentinel: %v", err)
-	}
+	root := mimicRepoRoot(t, "UMNIA_OP_SENTINEL="+sentinelOp+"\n")
 	fakeBin := filepath.Join(root, "bin")
 	if err := os.MkdirAll(fakeBin, 0755); err != nil {
 		t.Fatalf("mkdir fake bin: %v", err)
@@ -1556,16 +1539,18 @@ func runRealScript(t *testing.T, script, dir string, env []string) (int, string)
 func mimicRepoRoot(t *testing.T, rosterContent string) string {
 	t.Helper()
 	root := t.TempDir()
-	migLink := filepath.Join(root, "services", "business-api", "migrations")
-	if err := os.MkdirAll(filepath.Dir(migLink), 0755); err != nil {
-		t.Fatalf("mkdir tiruan: %v", err)
-	}
-	realMig, err := filepath.Abs("migrations")
-	if err != nil {
-		t.Fatalf("path migrasi: %v", err)
-	}
-	if err := os.Symlink(realMig, migLink); err != nil {
-		t.Fatalf("symlink migrasi: %v", err)
+	for _, service := range []string{"business-api", "admin-api"} {
+		migLink := filepath.Join(root, "services", service, "migrations")
+		if err := os.MkdirAll(filepath.Dir(migLink), 0755); err != nil {
+			t.Fatal(err)
+		}
+		realMig, err := filepath.Abs(filepath.Join("..", service, "migrations"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(realMig, migLink); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.MkdirAll(filepath.Join(root, "deploy"), 0755); err != nil {
 		t.Fatalf("mkdir deploy tiruan: %v", err)

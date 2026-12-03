@@ -362,7 +362,7 @@ preflight_operator
 ensure_role umnia_business "$UMNIA_BUSINESS_DB_PASSWORD"
 ensure_role umnia_admin "$UMNIA_ADMIN_DB_PASSWORD"
 ensure_db umnia_business umnia_business
-ensure_db umnia_admin umnia_admin
+ensure_db umnia_admin postgres
 
 ensure_nologin_role() {
   # $1 = role. Buat bila belum ada. Bila SUDAH ada, TIDAK diubah:
@@ -444,12 +444,14 @@ SQL
 stage_dir="$(mktemp -d /tmp/umnia-migrations.XXXXXX)"
 chmod 755 "$stage_dir"
 trap 'rm -rf "$stage_dir"' EXIT
-for migration in services/business-api/migrations/*.sql; do
-  echo "Menerapkan $migration ..."
-  staged="$stage_dir/$(basename "$migration")"
-  cp "$migration" "$staged"
-  chmod 644 "$staged"
-  sudo -u postgres psql -v ON_ERROR_STOP=1 -1 -d umnia_business -f "$staged"
+for plane in business admin; do
+  for migration in "services/${plane}-api/migrations/"*.sql; do
+    echo "Menerapkan $migration ..."
+    staged="$stage_dir/$(basename "$migration")"
+    cp "$migration" "$staged"
+    chmod 644 "$staged"
+    sudo -u postgres psql -X -v ON_ERROR_STOP=1 -1 -d "umnia_$plane" -f "$staged"
+  done
 done
 
 echo "PostgreSQL siap: umnia_business + umnia_admin (terpisah)."

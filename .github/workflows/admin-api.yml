@@ -30,6 +30,7 @@ jobs:
           password=$(openssl rand -hex 24)
           echo "::add-mask::$password"
           export UMNIA_ADMIN_DB_PASSWORD="$password"
+          bash services/admin-api/tests/check_retained_migration.sh
           docker compose up --build -d --wait admin-api
           runtime_sql=(docker compose exec -T postgres-admin psql -X -v ON_ERROR_STOP=1 -U umnia_admin -d umnia_admin)
           "${runtime_sql[@]}" < services/admin-api/tests/schema_privileges.sql

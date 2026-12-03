@@ -12,6 +12,13 @@ BEGIN
 
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'umnia_admin_migrator') THEN
         CREATE ROLE umnia_admin_migrator NOLOGIN;
+    ELSIF NOT EXISTS (
+        SELECT FROM pg_database d JOIN pg_namespace n ON n.nspowner = d.datdba
+        WHERE d.datname = current_database() AND n.nspname = 'admin_auth'
+          AND d.datdba = 'umnia_admin_migrator'::regrole
+          AND obj_description(n.oid, 'pg_namespace') LIKE 'umnia-admin-auth-v1:%'
+    ) THEN
+        RAISE EXCEPTION 'Unrecognized existing Admin migration role; refusing ownership transfer';
     END IF;
 
     IF NOT EXISTS (
@@ -123,7 +130,11 @@ DECLARE
     rel name;
     rel_oid oid;
 BEGIN
-    IF has_database_privilege('umnia_admin', current_database(), 'CREATE,TEMP')
+    IF EXISTS (
+        SELECT FROM pg_database d, LATERAL aclexplode(d.datacl) a
+        WHERE d.datname = current_database() AND a.grantee <> d.datdba
+          AND (a.grantee <> 'umnia_admin'::regrole OR a.privilege_type <> 'CONNECT' OR a.is_grantable)
+    ) OR has_database_privilege('umnia_admin', current_database(), 'CREATE,TEMP')
        OR has_schema_privilege('umnia_admin', 'public', 'CREATE')
        OR EXISTS (
            SELECT FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a
@@ -149,3 +160,34 @@ BEGIN
     END LOOP;
 END;
 $verify$;
+
+-- The bootstrap creates these definitions in one transaction. On replay,
+-- check the same columns, defaults and constraints without rewriting any row.
+WITH definitions AS (
+    SELECT c.relname, 'column' AS kind, a.attname AS name,
+           jsonb_build_array(format_type(a.atttypid, a.atttypmod), a.attnotnull,
+                             pg_get_expr(d.adbin, d.adrelid)) AS definition
+    FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+    LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+    WHERE c.relnamespace = 'admin_auth'::regnamespace AND c.relkind = 'r'
+      AND a.attnum > 0 AND NOT a.attisdropped
+    UNION ALL
+    SELECT c.relname, 'constraint', k.conname,
+           jsonb_build_array(pg_get_constraintdef(k.oid), k.convalidated)
+    FROM pg_class c JOIN pg_constraint k ON k.conrelid = c.oid
+    WHERE c.relnamespace = 'admin_auth'::regnamespace AND c.relkind = 'r'
+)
+SELECT 'umnia-admin-auth-v1:' || md5(jsonb_agg(jsonb_build_array(relname, kind, name, definition)
+       ORDER BY relname COLLATE "C", kind COLLATE "C", name COLLATE "C")::text) AS schema_marker
+FROM definitions
+\gset
+\if :install_admin_auth
+COMMENT ON SCHEMA admin_auth IS :'schema_marker';
+\else
+SELECT obj_description('admin_auth'::regnamespace, 'pg_namespace') = :'schema_marker' AS matches_definition
+\gset
+\if :matches_definition
+\else
+DO $$ BEGIN RAISE EXCEPTION 'Admin authentication schema definition has changed'; END $$;
+\endif
+\endif

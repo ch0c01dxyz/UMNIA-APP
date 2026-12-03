@@ -15,4 +15,29 @@ Install `deploy/linux/umnia-admin-api.service` under `/etc/systemd/system/`, run
 
 ## Authentication storage
 
-Both deployment paths apply [the Admin migration](migrations/001_admin_auth.sql) inside a transaction. The restricted login `umnia_admin` can connect and run the probes. The non-login role `umnia_admin_migrator` owns the database and the private `admin_auth` schema. Bootstrap applies migrations on fresh and retained databases. The migration rejects unexpected owners, role memberships or grants. Replay verifies the v1 column and constraint definitions against the installation marker. A future schema-changing migration must account for that marker when the installer replays earlier files. Resolve any reported discrepancy before retrying. Credentials, sessions and grants are initially empty; staff enrollment, local login and the host-side restore gate are subsequent implementation tickets.
+Both deployment paths apply [the Admin migration](migrations/001_admin_auth.sql) inside a transaction. The restricted login `umnia_admin` can connect and run the probes. The non-login role `umnia_admin_migrator` owns the database and the private `admin_auth` schema. Bootstrap applies migrations on fresh and retained databases. The migration rejects unexpected owners, role memberships or grants. Replay verifies the v1 column and constraint definitions against the installation marker. A future schema-changing migration must account for that marker when the installer replays earlier files. Resolve any reported discrepancy before retrying. Credentials, sessions and grants are initially empty. Staff registration creates only a pending principal. Local login and the host-side restore gate are subsequent tickets.
+
+## Local initial enrollment
+
+The enrollment operator registers a pending staff identity. The recovery operator is a different named person, authorized separately to approve loss-of-all-keys cases. Record both assignments in the deployment's operator roster. Keep the recovery operator out of the enrollment database group. This command has no permission to issue codes, activate identities, replace keys, create sessions or recover accounts.
+
+A database administrator provisions a **dedicated login per enrollment operator** on the Admin database. For example, after verifying the named operator, create a fresh login using the local database administration console:
+
+~~~sql
+CREATE ROLE umnia_enroll_ari LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT umnia_admin_enrollment TO umnia_enroll_ari;
+~~~
+
+Replace the example account with the designated operator's unique login. Keep it free of other memberships. On native Linux, use a matching local OS user with peer authentication on the PostgreSQL Unix socket. On Windows, use password authentication on the published Admin database loopback port; set a password privately with psql's interactive password prompt and use an access-restricted local PostgreSQL passfile. Do not use the Admin API or bootstrap login for enrollment. To withdraw authority, revoke membership in `umnia_admin_enrollment` and disable the dedicated login.
+
+Build from `services/admin-api` with `go build -o admin-enroll ./cmd/admin-enroll` on Linux or `go build -o admin-enroll.exe ./cmd/admin-enroll` for the Windows host. Run on the physical Linux foreground text VT, or a classic visible foreground Windows console in the active physical session. Redirected streams, pseudo-terminals, remote administration and background consoles are unsupported. The host must prohibit remote viewing and console recording. The default database targets are the Linux socket at `/var/run/postgresql` port 5432 and Windows loopback at port 5433.
+
+Use one stable UUID per person and a case reference. Retry with the same UUID and label if the result is uncertain.
+
+~~~text
+admin-enroll --operator umnia_enroll_ari --principal 8cd01b65-6379-4de1-8b15-a64467902ccf --label "Example staff" --reason "STAFF-123"
+~~~
+
+An authorized database operator can also register a pending identity directly. The routine only records status and audit; a pending record cannot authenticate. Issuing and displaying a usable grant requires a separate service that enforces the local console boundary even if the operator can connect directly to PostgreSQL. That service, WebAuthn and restore-time credential invalidation are subsequent tickets.
+
+Operator recovery guides: [Windows Compose](../../docs/operations/admin-recovery-windows.md) and [native Linux](../../docs/operations/admin-recovery-linux.md).

@@ -72,6 +72,22 @@ services:
       timeout: 3s
       retries: 10
 
+  migrate-admin:
+    image: postgres:16-bookworm
+    networks: [admin]
+    environment:
+      PGHOST: postgres-admin
+      PGUSER: umnia_admin_bootstrap
+      PGDATABASE: umnia_admin
+      PGPASSWORD: ${UMNIA_ADMIN_BOOTSTRAP_PASSWORD:-umnia-dev-only}
+    volumes:
+      - ../../services/admin-api/migrations:/migrations:ro
+    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-1", "-f", "/migrations/001_admin_auth.sql"]
+    depends_on:
+      postgres-admin:
+        condition: service_healthy
+    restart: "no"
+
   admin-api:
     build: ../../services/admin-api
     networks: [admin]
@@ -83,8 +99,8 @@ services:
       PGSSLMODE: disable
       PGPASSWORD: ${UMNIA_ADMIN_DB_PASSWORD:-umnia-dev-only}
     depends_on:
-      postgres-admin:
-        condition: service_healthy
+      migrate-admin:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/readyz"]
       interval: 5s

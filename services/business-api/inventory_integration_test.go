@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,28 +139,30 @@ func TestInventoryBasicLedger(t *testing.T) {
 	deniedPost(env.ownerID, "issue", 11, nil, nil, "U15CF")
 	deniedPost(env.mgrID, "reversal", nil, first["id"], "DIRECT", "U15AC")
 
-	waitForWriter := func(holder *sql.Tx) {
+	backendPID := func(holder *sql.Tx) int {
 		t.Helper()
 		var pid int
-		if err := holder.QueryRow(`SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		if err := holder.QueryRow("SELECT pg_backend_pid()").Scan(&pid); err != nil {
 			t.Fatal(err)
 		}
+		return pid
+	}
+	waitForWriter := func(blocker int) int {
+		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			var waiting bool
-			err := env.boot.QueryRow(`SELECT EXISTS (
-				SELECT 1 FROM pg_stat_activity WHERE pid <> $1 AND $1 = ANY(pg_blocking_pids(pid))
-			)`, pid).Scan(&waiting)
-			if err != nil {
-				t.Fatal(err)
+			var pid int
+			err := env.boot.QueryRow(`SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) LIMIT 1`, blocker).Scan(&pid)
+			if err == nil {
+				return pid
 			}
-			if waiting {
-				return
+			if err != sql.ErrNoRows {
+				t.Fatal(err)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		holder.Rollback()
-		t.Fatal("request did not queue behind the workspace lock")
+		t.Fatalf("no writer blocked by backend %d", blocker)
+		return 0
 	}
 
 	type outcome struct {
@@ -204,6 +207,31 @@ func TestInventoryBasicLedger(t *testing.T) {
 	post(env.ownerToken, newKey(), reversal, 409)
 	stock(item, "10")
 
+	t.Run("history pages order tied timestamps by descending ID", func(t *testing.T) {
+		// Only the fixture owner can assign an exact timestamp to all three movements.
+		if _, err := env.boot.Exec("UPDATE inventory_movements SET recorded_at = now() WHERE workspace_id = $1", env.wsA); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{first["id"].(string), yes.result["id"].(string), reversed["id"].(string)}
+		slices.Sort(want)
+		slices.Reverse(want)
+		for offset := 0; offset < len(want); offset += 2 {
+			path := fmt.Sprintf("%s?limit=2&offset=%d", postPath, offset)
+			code, body := doJSON(t, env.srv, "GET", path, env.cashToken, nil)
+			if code != 200 {
+				t.Fatalf("history offset %d: %d %v", offset, code, body)
+			}
+			var ids []string
+			for _, row := range body["items"].([]any) {
+				ids = append(ids, row.(map[string]any)["id"].(string))
+			}
+			page := want[offset:min(offset+2, len(want))]
+			if !slices.Equal(ids, page) {
+				t.Fatalf("offset %d: got %v, want %v", offset, ids, page)
+			}
+		}
+	})
+
 	assetBody := func(itemID string) map[string]string {
 		return map[string]string{"catalog_item_id": itemID, "serial": "AS-" + itemID}
 	}
@@ -229,6 +257,7 @@ func TestInventoryBasicLedger(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer tx.Rollback()
 		if err := lockWorkspace(tx, env.wsA); err != nil {
 			tx.Rollback()
 			t.Fatal(err)
@@ -254,7 +283,7 @@ func TestInventoryBasicLedger(t *testing.T) {
 			tx.Rollback()
 			t.Fatal(err)
 		}
-		waitForWriter(tx)
+		waitForWriter(backendPID(tx))
 		if err := tx.Commit(); err != nil {
 			t.Fatal(err)
 		}
@@ -298,13 +327,45 @@ func TestInventoryBasicLedger(t *testing.T) {
 		WHERE a.workspace_id = $1 AND a.action = 'inventory_movement_posted'`, env.wsA).Scan(&count, &countMatching); err != nil || count != 5 || countMatching != 5 {
 		t.Fatalf("business audit count = %d, matching movements and actors = %d, err = %v", count, countMatching, err)
 	}
-	if code, body := deactivateModule(t, env.srv, env.wsA, inventoryModuleID, env.ownerToken); code != 200 {
-		t.Fatalf("deactivate: %d %v", code, body)
+	// Stall deactivation on the installation row after it acquires the workspace
+	// lock. Release it only when the stock request is queued behind deactivation.
+	holder, err := env.boot.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback()
+	if _, err := holder.Exec("SELECT 1 FROM module_installations WHERE workspace_id=$1 AND module_id=$2 FOR UPDATE", env.wsA, inventoryModuleID); err != nil {
+		t.Fatal(err)
+	}
+	deactivation := make(chan outcome, 1)
+	go func() {
+		code, body, err := callModuleAPI(env.srv, "POST", base+"/modules/"+inventoryModuleID+"/deactivate", env.ownerToken, nil)
+		deactivation <- outcome{code, body, err}
+	}()
+	deactivatorPID := waitForWriter(backendPID(holder))
+	queued := make(chan outcome, 1)
+	issueKey := newKey()
+	go func() {
+		body := map[string]string{"catalog_item_id": item, "kind": "issue", "quantity": "1", "source_reference": "DEACTIVATE"}
+		code, result, err := callDraftAPI(env.srv, "POST", postPath, env.ownerToken, []string{issueKey}, body)
+		queued <- outcome{code, result, err}
+	}()
+	waitForWriter(deactivatorPID)
+	if err := holder.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-deactivation; got.err != nil || got.code != 200 {
+		t.Fatalf("deactivate: %+v", got)
+	}
+	if got := <-queued; got.err != nil || got.code != 403 {
+		t.Fatalf("queued stock issue after deactivation: %+v", got)
 	}
 	post(env.ownerToken, reversalKey, reversal, 403)
 	if code, body := activateModule(t, env.srv, env.wsA, inventoryModuleID, env.ownerToken, inventoryModuleVersion); code != 200 {
 		t.Fatalf("reactivate: %d %v", code, body)
 	}
+
+	stock(item, "10")
 
 	// Revoke first while a POST is queued behind the same workspace lock.
 	tx, err := env.boot.Begin()
@@ -326,7 +387,7 @@ func TestInventoryBasicLedger(t *testing.T) {
 	if _, err := tx.Exec(`DELETE FROM module_entitlements WHERE workspace_id = $1 AND module_id = $2`, env.wsA, inventoryModuleID); err != nil {
 		t.Fatal(err)
 	}
-	waitForWriter(tx)
+	waitForWriter(backendPID(tx))
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}

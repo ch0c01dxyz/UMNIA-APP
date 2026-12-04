@@ -6,12 +6,43 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+const stateDirectory = "/etc/umnia/admin-state"
+
+// Only a provisioned normal state permits Admin traffic. Never initialize host state here.
+func normalState(dir string) bool {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "normal" {
+		return false
+	}
+	info, err = os.Lstat(filepath.Join(dir, "normal"))
+	return err == nil && info.Mode().IsRegular() && info.Size() == 0
+}
+
+func requireNormalState(dir string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !normalState(dir) {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func main() {
+	if !normalState(stateDirectory) {
+		log.Print("Admin host state is closed or unavailable")
+		os.Exit(78)
+	}
 	if os.Getenv("PGPASSWORD") == "" {
 		log.Fatal("missing admin database password")
 	}
@@ -43,6 +74,6 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:8081"
 	}
-	server := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+	server := &http.Server{Addr: addr, Handler: requireNormalState(stateDirectory, mux), ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }

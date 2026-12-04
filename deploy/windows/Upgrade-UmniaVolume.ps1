@@ -65,7 +65,7 @@
        role runtime umnia_business NOSUPERUSER/NOBYPASSRLS + role postgres).
     6. Salin backup ke container baru dan restore sebagai bootstrap
        (`pg_restore --no-owner --exit-on-error`).
-    7. Jalankan stack baru penuh (`up --build`): service migrate
+    7. Start the new Business stack with Admin scaled to zero. Service migrate
        menjalankan ulang 001+002 sebagai bootstrap, menormalkan
        kepemilikan tabel/fungsi dan hak EXECUTE.
     8. Verifikasi read-only: role runtime f/f, migrasi 002 tercatat,
@@ -160,6 +160,41 @@ function Test-ServiceDefined($Project, $Service) {
   $services = Invoke-ComposeCapture $Project @('config', '--services')
   return (($services -split "`n") | ForEach-Object { $_.Trim() }) -contains $Service
 }
+function Assert-AdminRestoreLocked($Project) {
+  if (-not (Test-ServiceDefined $Project 'admin-api')) { return }
+  # A path on this host cannot attest to a bind source on a remote Docker engine.
+  $endpoint = $env:DOCKER_HOST
+  if ($env:DOCKER_CONTEXT -or -not $endpoint) {
+    $endpoint = & docker context inspect --format '{{.Endpoints.docker.Host}}'
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the local Docker endpoint.' }
+  }
+  if ($endpoint -notmatch '^(npipe:////\./pipe/|unix:///)') {
+    throw 'Run recovery at the Docker host using its local socket or named pipe.'
+  }
+  $file = Get-ComposeFile $Project
+  # Compose resolves .env, relative paths and project-specific configuration.
+  # Keep its expanded service environment out of the console and error messages.
+  $json = & docker compose -f $file -p $Project config --format json admin-api
+  if ($LASTEXITCODE -ne 0) { throw "Cannot resolve the Admin restore gate for $Project." }
+  try { $service = (($json -join "`n") | ConvertFrom-Json -ErrorAction Stop).services.'admin-api' }
+  catch { throw "Invalid resolved Compose configuration for $Project." }
+  $mount = @($service.volumes | Where-Object { $_.target -ceq '/etc/umnia/admin-state' })
+  if ($mount.Count -ne 1 -or $mount[0].type -ne 'bind' -or $mount[0].read_only -ne $true) {
+    throw "A read-only host bind for the Admin restore gate is required for $Project."
+  }
+  $state = Get-Item -LiteralPath $mount[0].source -Force -ErrorAction Stop
+  if (-not $state.PSIsContainer -or ($state.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Unexpected Admin restore gate directory for $Project."
+  }
+  $entries = @(Get-ChildItem -LiteralPath $state.FullName -Force -ErrorAction Stop)
+  if ($entries.Count -ne 1 -or $entries[0].Name -cne 'restore.lock' -or $entries[0].PSIsContainer -or
+      ($entries[0].Attributes -band [IO.FileAttributes]::ReparsePoint) -or $entries[0].Length -ne 0) {
+    throw "Close the Admin host gate for $Project using the Windows Admin recovery guide before restore."
+  }
+  if (Get-ServiceContainerOrNull $Project 'admin-api') {
+    throw "Stop admin-api for $Project before starting recovery."
+  }
+}
 function Test-PostgresReady($Project, $User, $Db) {
   # pg_isready via file compose project itu (routing lewat helper).
   # Mengembalikan $true bila server menerima koneksi (ingat: ini hanya
@@ -200,7 +235,8 @@ JALUR PEMULIHAN: volume lama masih utuh (tidak pernah dihapus).
      hentikan dulu (tanpa -v):
        docker compose -f "$ComposeFile" -p $NewProject down
   2. Jalankan kembali stack LAMA LENGKAP (termasuk business-api, supaya
-     penulis bisa menulis lagi) dengan file compose ASLI volume lama:
+     penulis bisa menulis lagi) dengan file compose ASLI volume lama.
+     If it defines admin-api, append --scale admin-api=0 and keep the host gate locked:
        docker compose -f "$LegacyComposeFile" -p $OldProject up -d
   3. Perbaiki penyebab kegagalan, lalu ulangi skrip ini (file backup
      baru akan dibuat dengan timestamp baru; file lama tidak ditimpa).
@@ -219,7 +255,8 @@ function Invoke-Compose($Project, $Arguments) {
 }
 function Invoke-ComposeCapture($Project, $Arguments) {
   $file = Get-ComposeFile $Project
-  $out = & docker compose -f $file -p $Project @Arguments 2>&1
+  # Parse only stdout. Compose can warn on stderr even when no container is running.
+  $out = & docker compose -f $file -p $Project @Arguments 2>$null
   if ($LASTEXITCODE -ne 0) {
     throw "Perintah gagal (exit $LASTEXITCODE): docker compose -f $file -p $Project $($Arguments -join ' ')"
   }
@@ -300,6 +337,9 @@ try {
     throw "Sumber tidak ditemukan: volume ${OldProject}_postgres-business-data tidak ada. Periksa -OldProject (default 'umnia-legacy' bukan bukti nama project asli Anda)."
   }
   Write-Host "  sumber: volume ${OldProject}_postgres-business-data ada"
+
+  Assert-AdminRestoreLocked $OldProject
+  Assert-AdminRestoreLocked $NewProject
 
   $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
   if (-not (Test-Path $BackupDir)) { New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null }
@@ -415,11 +455,15 @@ try {
   Write-Step "6. Restore backup ke database baru"
   $newCid = Get-ServiceContainer $NewProject 'postgres-business'
   Invoke-DockerCp $backupFull "${newCid}:/tmp/umnia-backup.dump"
+  Assert-AdminRestoreLocked $OldProject
+  Assert-AdminRestoreLocked $NewProject
   Invoke-Compose $NewProject @('exec', '-T', 'postgres-business', 'pg_restore', '-U', 'umnia_bootstrap', '-d', 'umnia_business', '--no-owner', '--exit-on-error', '/tmp/umnia-backup.dump')
   Invoke-Compose $NewProject @('exec', '-T', 'postgres-business', 'rm', '-f', '/tmp/umnia-backup.dump')
 
-  Write-Step "7. Jalankan stack baru penuh (migrate menormalkan kepemilikan)"
-  Invoke-Compose $NewProject @('up', '--build', '-d')
+  Write-Step "7. Start Business services and keep Admin stopped"
+  $upArgs = @('up', '--build', '-d')
+  if (Test-ServiceDefined $NewProject 'admin-api') { $upArgs += @('--scale', 'admin-api=0') }
+  Invoke-Compose $NewProject $upArgs
 
   Write-Step "8a. Verifikasi database"
   $roleCheck = Invoke-ComposeCapture $NewProject @('exec', '-T', 'postgres-business', 'psql', '-U', 'umnia_bootstrap', '-d', 'umnia_business', '-tAc', "SELECT rolsuper::text || '/' || rolbypassrls::text FROM pg_roles WHERE rolname = 'umnia_business';")

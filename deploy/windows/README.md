@@ -2,6 +2,8 @@
 
 ## Startup volume baru (fresh)
 
+Before starting Admin, provision its host gate using the [Admin API setup instructions](../../services/admin-api/README.md).
+
 ```powershell
 Copy-Item .env.example .env
 # Isi password dev di .env (jangan commit .env)
@@ -141,6 +143,8 @@ lama vs baru, sehingga volume lama tidak pernah tersentuh):
 .\deploy\windows\Upgrade-UmniaVolume.ps1 -OldProject umnia-legacy -NewProject umnia -ConfirmMaintenance -LegacyComposeFile deploy/windows/compose.yml
 ```
 
+Before a scripted or manual Business restore, follow the [Windows Admin recovery guide](../../docs/operations/admin-recovery-windows.md) on the physical Docker host. Lock the gate, stop Admin for each deployment and keep it closed through retries, cutover and rollback. Run the script against the host's local Docker Desktop engine. For each Compose project that defines Admin, the script verifies its read-only bind and the sole empty `restore.lock` marker before starting and immediately before restoring. A deployment whose Admin service predates the gate needs the gate installed before this procedure. Record a fresh case UUID outside the backup and invalidate prior Admin access after restoring.
+
 **File compose lama (`-LegacyComposeFile`, WAJIB):** beri file compose
 ASLI yang membuat volume lama. SEMUA operasi project lama (inspeksi,
 start, readiness, query SQL, stop penulis, dump, shutdown, pemulihan)
@@ -191,7 +195,7 @@ dicetak bila gagal):
    **sebelum** stack lama dihentikan, `down` **tanpa `-v`**, jalankan
    postgres project baru (volume kosong -> initdb membuat role runtime
    `umnia_business` NOSUPERUSER/NOBYPASSRLS dan role `postgres`),
-   restore sebagai bootstrap, `up --build` penuh (service `migrate`
+   restore sebagai bootstrap, `up --build` dengan Admin tetap berhenti (service `migrate`
    menjalankan ulang 001+002), lalu verifikasi **read-only**: role /
    migrasi / hak EXECUTE / `/readyz` / hitung workspaces hasil restore.
    Skrip TIDAK membuat akun atau workspace tes di database yang
@@ -249,13 +253,14 @@ docker compose -f deploy/windows/compose.yml -p umnia up -d postgres-business
 # 4. Restore sebagai bootstrap, lalu jalankan stack baru penuh:
 docker cp .\backups\umnia-backup.dump <cid-baru>:/tmp/umnia-backup.dump
 docker compose -f deploy/windows/compose.yml -p umnia exec -T postgres-business pg_restore -U umnia_bootstrap -d umnia_business --no-owner --exit-on-error /tmp/umnia-backup.dump
-docker compose -f deploy/windows/compose.yml -p umnia up --build
+docker compose -f deploy/windows/compose.yml -p umnia up --build --scale admin-api=0
 # (service migrate menjalankan ulang 001+002 sebagai bootstrap, yang
 #  menormalkan kepemilikan tabel/fungsi dan hak EXECUTE.)
 # Pemulihan bila gagal sesudah langkah 3: hentikan dulu project baru
 # (docker compose -f deploy/windows/compose.yml -p umnia down, tanpa -v),
 # lalu jalankan kembali stack LAMA LENGKAP dengan file compose ASLI
 # volume lama (docker compose -f <file-compose-asli> -p umnia-legacy up -d).
+# Append --scale admin-api=0 when the legacy file defines Admin. Keep its gate locked.
 ```
 
 Efeknya: data dan kepemilikan tabel dinormalkan (tabel milik

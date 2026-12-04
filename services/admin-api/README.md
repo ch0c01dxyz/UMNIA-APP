@@ -2,6 +2,8 @@
 
 `GET /healthz` returns 204 while HTTP is serving. `GET /readyz` returns 204 when a live query confirms the expected Admin database and runtime role, or 503 on failure. The service exposes only these operational probes.
 
+The host restore gate is checked before binding and on every request. A missing, malformed or locked state prevents startup (exit 78). Closing the gate on a running service returns HTTP 503. The service never creates or clears the host marker. Provision it once before starting the service. See [Windows host setup](../../docs/operations/admin-recovery-windows.md#provision-host-state-before-first-startup) or [Linux host setup](../../docs/operations/admin-recovery-linux.md#provision-host-state-before-first-startup).
+
 ## Windows Compose
 
 Run `docker compose -f deploy/windows/compose.yml up --build -d --wait admin-api` from the repository root. Set `UMNIA_ADMIN_DB_PASSWORD` to the password provisioned for the Admin runtime role. Probe `http://127.0.0.1:8081/readyz`. The one-shot `migrate-admin` service applies the Admin SQL migration on the isolated admin network before the API starts.

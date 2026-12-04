@@ -255,7 +255,8 @@ function Invoke-Compose($Project, $Arguments) {
 }
 function Invoke-ComposeCapture($Project, $Arguments) {
   $file = Get-ComposeFile $Project
-  $out = & docker compose -f $file -p $Project @Arguments 2>&1
+  # Parse only stdout. Compose can warn on stderr even when no container is running.
+  $out = & docker compose -f $file -p $Project @Arguments 2>$null
   if ($LASTEXITCODE -ne 0) {
     throw "Perintah gagal (exit $LASTEXITCODE): docker compose -f $file -p $Project $($Arguments -join ' ')"
   }

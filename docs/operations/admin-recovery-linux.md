@@ -2,6 +2,14 @@
 
 Work at the physical Linux console. The enrollment operator records pending staff before initial grant issuance. A different named recovery operator verifies identity, approves recovery and records its reason. Keep a case record outside database backups. Do not record enrollment codes, PINs, private keys or connection secrets.
 
+## Provision host state before first startup
+
+Keep `/etc/umnia/admin-state` on persistent host storage outside database backups. On a verified new installation or a reviewed upgrade with known clean restore history, ensure `/etc/umnia` and its parents are root-owned and writable only by trusted administrators. From the physical console, initialize the directory once. The following command stops if the directory already exists. Preserve existing state on upgrades. If restore history is uncertain, keep Admin stopped.
+
+~~~sh
+sudo mkdir -m 0755 /etc/umnia/admin-state && sudo install -m 0644 /dev/null /etc/umnia/admin-state/normal
+~~~
+
 ## Select the incident
 
 | Event | Operator action |
@@ -18,6 +26,11 @@ Work at the physical Linux console. The enrollment operator records pending staf
    ~~~sh
    systemctl show umnia-admin-api.service -p FragmentPath -p ActiveState -p UnitFileState
    sudo systemctl disable --now umnia-admin-api.service
+   if sudo test -f /etc/umnia/admin-state/normal; then
+       sudo mv -Tn /etc/umnia/admin-state/normal /etc/umnia/admin-state/restore.lock
+   fi
+   sudo sync -f /etc/umnia/admin-state
+   sudo test -f /etc/umnia/admin-state/restore.lock && sudo test ! -e /etc/umnia/admin-state/normal
    systemctl is-active umnia-admin-api.service
    systemctl is-enabled umnia-admin-api.service
    ~~~
@@ -49,7 +62,7 @@ Record success only after the statement commits. An error leaves the case open. 
 
 ## Before releasing the service
 
-The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. The host-side gate, replacement-key registration and login verification are still pending. Keep Admin closed until these controls are available.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Replacement-key registration and login verification are pending. Leave Admin stopped after invalidation.
 
 When the recovery workflow becomes available, require evidence that pre-restore keys, sessions, grants and challenges are rejected. Re-enroll verified operators at the physical console with two new device-generated key pairs each. Only the local one-use grant may be displayed. Keep shell recording, SSH, screen sharing and redirection out of the ceremony. Record operator identities and outcomes without the grant.
 

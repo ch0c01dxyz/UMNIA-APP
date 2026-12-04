@@ -4,6 +4,8 @@ on:
     paths: &paths
       - 'services/admin-api/**'
       - 'deploy/windows/compose.yml'
+      - 'deploy/windows/Upgrade-UmniaVolume.ps1'
+      - 'deploy/windows/tests/test-admin-restore-preflight.ps1'
       - 'deploy/windows/initdb/**'
       - 'deploy/linux/umnia-admin-api.service'
       - 'deploy/linux/configure-postgres.sh'
@@ -29,16 +31,24 @@ jobs:
         with:
           go-version-file: services/admin-api/go.mod
           cache-dependency-path: services/admin-api/go.sum
-      - name: Verify local enrollment command
+      - name: Verify Windows upgrade restore preflight
+        shell: pwsh
+        run: ./deploy/windows/tests/test-admin-restore-preflight.ps1
+      - name: Verify Admin host gate and local enrollment command
         working-directory: services/admin-api
         run: |
-          go test ./cmd/admin-enroll
+          go test ./...
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll
       - name: Verify Compose probes and database recovery
         run: |
           password=$(openssl rand -hex 24)
           echo "::add-mask::$password"
           export UMNIA_ADMIN_DB_PASSWORD="$password"
+          export UMNIA_ADMIN_STATE_DIR="$RUNNER_TEMP/admin-state"
+          mkdir "$UMNIA_ADMIN_STATE_DIR"
+          touch "$UMNIA_ADMIN_STATE_DIR/normal"
+          # The unprivileged container can traverse this disposable host directory.
+          chmod 0755 "$UMNIA_ADMIN_STATE_DIR"
           bash services/admin-api/tests/check_retained_migration.sh
           docker compose up --build -d --wait admin-api
           runtime_sql=(docker compose exec -T postgres-admin psql -X -v ON_ERROR_STOP=1 -U umnia_admin -d umnia_admin)
@@ -59,6 +69,10 @@ jobs:
           docker compose start postgres-admin
           curl --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
           docker compose cp admin-api:/usr/local/bin/admin-api "$RUNNER_TEMP/admin-api"
+          mv "$UMNIA_ADMIN_STATE_DIR/normal" "$UMNIA_ADMIN_STATE_DIR/restore.lock"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/healthz)" = 503
+          docker compose restart admin-api
+          test "$(timeout 20 docker wait "$(docker compose ps -aq admin-api)")" = 78
           docker compose down -v
           sudo install -m 0755 "$RUNNER_TEMP/admin-api" /usr/local/bin/admin-api
       - name: Provision native PostgreSQL for the systemd test
@@ -79,7 +93,8 @@ jobs:
           test "$(sudo -u postgres psql -XAt -d umnia_admin -c "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")" = 'retained admin smoke fixture'
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin < services/admin-api/tests/pending_registration.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin < services/admin-api/tests/restore_revocation.sql
-          sudo install -d -m 0755 /etc/umnia
+          sudo install -d -m 0755 /etc/umnia/admin-state
+          sudo touch /etc/umnia/admin-state/normal
           printf 'PGPASSWORD=%s\n' "$UMNIA_ADMIN_DB_PASSWORD" | sudo install -m 0600 /dev/stdin /etc/umnia/admin-api.env
       - name: Verify native systemd startup and restart
         run: |
@@ -97,6 +112,15 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/readyz)" = 503
           sudo systemctl start postgresql@16-main
           curl --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
+          sudo mv /etc/umnia/admin-state/{normal,restore.lock}
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/healthz)" = 503
+          sudo systemctl restart umnia-admin-api || true
+          for attempt in {1..10}; do
+            systemctl is-failed --quiet umnia-admin-api && break
+            sleep 1
+          done
+          test "$(systemctl show umnia-admin-api -p ExecMainStatus --value)" = 78
+          systemctl is-failed --quiet umnia-admin-api
       - name: Clean up runner fixture
         if: always()
         run: |

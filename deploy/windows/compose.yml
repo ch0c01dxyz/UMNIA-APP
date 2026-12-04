@@ -91,6 +91,13 @@ services:
   admin-api:
     build: ../../services/admin-api
     networks: [admin]
+    volumes:
+      - type: bind
+        source: "${UMNIA_ADMIN_STATE_DIR:-C:/Program Files/UMNIA-Admin-State}"
+        target: /etc/umnia/admin-state
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:8081:8081"
     environment:

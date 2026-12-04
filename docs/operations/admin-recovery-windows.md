@@ -4,6 +4,33 @@ Use this guide at the physical Windows host that runs UMNIA. Keep the incident r
 
 **Roles.** The designated enrollment operator records pending staff before initial grant issuance. A different named recovery operator verifies the person, authorizes recovery and records the case. Assign these duties to different people. A business owner account grants neither authority.
 
+## Provision host state before first startup
+
+Use an elevated local PowerShell console. The default Compose bind source is `C:\Program Files\UMNIA-Admin-State`. If the deployment sets `UMNIA_ADMIN_STATE_DIR`, use that exact absolute path in every command below. Keep it on persistent local storage outside backups, volumes and the repository. Verify that only trusted host administrators and SYSTEM can modify the directory or replace it through its parent. Docker needs read access. Use the same directory across upgrades.
+
+Run the following only on a verified new installation or a reviewed upgrade with a known clean restore history. If the state directory already exists, preserve it and investigate. If the host or its restore history is uncertain, keep Admin stopped.
+
+~~~powershell
+$config = docker compose -f deploy/windows/compose.yml config --format json | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Cannot resolve the deployed Compose configuration' }
+$mount = @($config.services.'admin-api'.volumes | Where-Object { $_.target -eq '/etc/umnia/admin-state' })
+if ($mount.Count -ne 1 -or $mount[0].type -ne 'bind' -or !$mount[0].read_only) { throw 'Verify Admin state bind' }
+$state = $mount[0].source
+~~~
+
+For approved initial provisioning only, create the directory. During an incident use the resolved path above and proceed to containment.
+
+~~~powershell
+New-Item -ItemType Directory -Path $state -ErrorAction Stop | Out-Null
+icacls $state
+~~~
+
+After verifying the ACLs and the parent directory, initialize the empty directory once.
+
+~~~powershell
+New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Out-Null
+~~~
+
 ## Choose the procedure
 
 - **One key lost, one available.** The recovery operator records the loss and arranges revocation of the missing credential and existing sessions before a replacement is registered. The affected administrator keeps the spare and verifies it personally. Key management is a planned feature.
@@ -18,9 +45,13 @@ Use this guide at the physical Windows host that runs UMNIA. Keep the incident r
    docker compose -f deploy/windows/compose.yml ps -a
    ~~~
 
-2. Before any restore, stop the Admin API and verify it is stopped. Preserve the case record outside the database backup.
+2. Before any restore, close the host gate and stop the Admin API. Set `$state` to the verified bind source above. Rename the empty marker in place. For a repeated restore, retain the existing `restore.lock` and record a fresh case. On a missing or ambiguous state, stop Admin and resolve the discrepancy before restoring.
 
    ~~~powershell
+   if (Test-Path -LiteralPath (Join-Path $state 'normal')) {
+       Rename-Item -LiteralPath (Join-Path $state 'normal') -NewName 'restore.lock' -ErrorAction Stop
+   }
+   if (!(Test-Path -LiteralPath (Join-Path $state 'restore.lock') -PathType Leaf)) { throw 'Verify host restore lock' }
    docker compose -f deploy/windows/compose.yml stop admin-api
    docker compose -f deploy/windows/compose.yml ps -a admin-api
    ~~~
@@ -49,7 +80,7 @@ Record success only after the statement commits. An error leaves the case open. 
 
 ## Release criteria
 
-The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. The automatic host gate, replacement-key registration and login verification are still pending. Keep Admin closed until these controls are available.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Replacement-key registration and login verification are pending. Leave Admin stopped after invalidation.
 
 Once that workflow ships, the recovery operator must verify invalidation and identify each returning person locally. Each person must register and verify two freshly generated credential pairs. Old keys, cookies and unused grants must fail. Interrupting or repeating recovery must keep the gate closed and a second restore must invalidate the newly issued credentials again. Record results, not secret values.
 

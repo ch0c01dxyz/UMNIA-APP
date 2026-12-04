@@ -5,6 +5,7 @@ on:
       - 'services/admin-api/**'
       - 'deploy/windows/compose.yml'
       - 'deploy/windows/Upgrade-UmniaVolume.ps1'
+      - 'deploy/windows/Set-UmniaRestoreCase.ps1'
       - 'deploy/windows/tests/test-admin-restore-preflight.ps1'
       - 'deploy/windows/initdb/**'
       - 'deploy/linux/umnia-admin-api.service'
@@ -39,6 +40,7 @@ jobs:
         run: |
           go test ./...
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-recovery.exe" ./cmd/admin-issue-recovery
       - name: Verify Compose probes and database recovery
         run: |
           password=$(openssl rand -hex 24)

@@ -4,6 +4,10 @@ Use this guide at the physical Windows host that runs UMNIA. Keep the incident r
 
 **Roles.** The designated enrollment operator records pending staff before initial grant issuance. A different named recovery operator verifies the person, authorizes recovery and records the case. Assign these duties to different people. A business owner account grants neither authority.
 
+## Verify the operator console
+
+Build the [host command](../../services/admin-api/README.md#local-initial-enrollment) and run `.\admin-enroll.exe --check-console` from its directory at a classic foreground Windows console in the active physical session. Keep remote viewing and recording off. Expect `Physical console check passed.` and exit code zero. If the check fails, stop the ceremony and verify the terminal and all three standard streams. This check can run with Admin stopped and the database offline. It does not issue a code or change the restore lock.
+
 ## Provision host state before first startup
 
 Use an elevated local PowerShell console. The default Compose bind source is `C:\Program Files\UMNIA-Admin-State`. If the deployment sets `UMNIA_ADMIN_STATE_DIR`, use that exact absolute path in every command below. Keep it on persistent local storage outside backups, volumes and the repository. Verify that only trusted host administrators and SYSTEM can modify the directory or replace it through its parent. Docker needs read access. Use the same directory across upgrades.
@@ -57,13 +61,17 @@ New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Ou
    ~~~
 
 3. Suspend any automation that can start Admin, including scheduled Compose startup. Keep the service stopped across restarts and repeat restores. If closure cannot be assured, pause the restore and escalate to the recovery operator. Leave public Business ingress free of Admin routes, credentials and recovery instructions.
-4. Perform the authorized database-specific restore under the deployment's backup procedure. Record which backup was used. Never treat starting PostgreSQL, rerunning migrations or a healthy probe as a completed identity recovery.
+4. For a manual restore, run the following from the repository root before each actual restore. Record its UUID and the backup identifier. The Windows volume upgrade script performs this step itself immediately before restoring. Keep the protected sibling file `<state-directory>.case` outside every database backup. Continue only after the host record was written successfully. Leave Admin stopped.
+
+   ~~~powershell
+   .\deploy\windows\Set-UmniaRestoreCase.ps1 -StateDirectory $state
+   ~~~
 
 ## Invalidate restored access
 
 Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
 
-Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 003 are installed, run the following at the physical host. Use a fresh case UUID for each restore and keep it in the incident record outside the backup. On interruption, retry the same case with the same operator. Use the host's psql client and the deployment's Admin loopback port (default 5433). Replace the example login and enter its password at the private prompt.
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 004 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. On interruption, retry the same case with the same operator. Use the host's psql client and the deployment's Admin loopback port (default 5433). Replace the example login and enter its password at the private prompt.
 
 ~~~powershell
 psql -X -h 127.0.0.1 -p 5433 -U umnia_recover_ari -W -d umnia_admin -v ON_ERROR_STOP=1
@@ -77,6 +85,34 @@ SELECT admin_recovery.invalidate_after_restore(:'restore_case'::uuid);
 ~~~
 
 Record success only after the statement commits. An error leaves the case open. Keep Admin stopped.
+
+## Approve one returning administrator
+
+At the local console, the named recovery operator checks the returning person's identity against the staff roster. Match the case UUID to the external host record and the principal UUID to that person's disabled Admin account. In the same local psql environment used for invalidation, record approval for this person.
+
+~~~sql
+\prompt 'Host restore case UUID: ' restore_case
+\prompt 'Verified Admin principal UUID: ' principal
+SELECT admin_recovery.approve_restore_grant(:'restore_case'::uuid, :'principal'::uuid);
+~~~
+
+Give the OS administrator the two identifiers. Keep passwords and recovery codes out of the handoff. Do not use an earlier case or an initial enrollment to recover this account.
+
+## Issue the local recovery code
+
+Before an incident, a database administrator creates a dedicated `umnia_issue_NAME` login with no administrative attributes or other memberships and grants it only `umnia_admin_grant_issuer`. Use a unique password set privately through PostgreSQL's interactive password prompt. Ensure the effective host connection requires SCRAM-SHA-256. Reject connections as this role through untrusted sources, including local container sockets. Restrict Docker administration to trusted host administrators.
+
+Provision `C:\Program Files\UMNIA-Admin-Issuer` on the Admin host with inheritance disabled. Give only SYSTEM and the local Administrators group access to this directory and its files. From a trusted local editor with backup, sync and recording disabled, store the resolved state-directory path in `state-dir.txt` and the unique PostgreSQL password in `umnia_issue_NAME.secret`. Each is a single UTF-8 line without a BOM. Verify the owner and access rules before adding the password. Exclude the credential directory from database backups.
+
+Build `./cmd/admin-issue-recovery` from `services/admin-api` for the host and install the executable in an administrator-controlled directory. At an elevated classic foreground console, the OS administrator runs:
+
+~~~powershell
+.\admin-issue-recovery.exe --operator umnia_issue_ari --case $caseId --principal $principalId
+~~~
+
+Use the current case and the approved principal UUID in the command. The issuer needs a fresh approval for each issuance. The approval and the resulting code each expire after ten minutes. Only the digest is stored in PostgreSQL. If the commit or display outcome is uncertain, have the recovery operator approve again to invalidate the earlier grant. Never redirect, photograph or copy the code into the incident record.
+
+Issuance leaves the principal disabled and the gate locked. Until the browser redemption and two-key registration workflow ships, exercise issuance on a disposable installation. Keep real recovery cases closed.
 
 ## Release criteria
 

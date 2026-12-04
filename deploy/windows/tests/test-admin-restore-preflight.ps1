@@ -41,7 +41,13 @@ try {
   $null = New-Item -ItemType File $lock
   Expect-Denied 'Close the Admin host gate'
   Remove-Item -LiteralPath $normal
-  Assert-AdminRestoreLocked $NewProject
+  $resolved = Assert-AdminRestoreLocked $NewProject -ReturnHostState
+  $recordCase = Join-Path $PSScriptRoot '../Set-UmniaRestoreCase.ps1'
+  $first = & $recordCase -StateDirectory $resolved
+  $second = & $recordCase -StateDirectory $resolved
+  if ($first -eq $second -or [guid]::Parse($second).ToString('D') -cne [IO.File]::ReadAllText("$gate.case")) {
+    throw 'Each new restore must replace the external case UUID before restoring.'
+  }
   Set-Content -LiteralPath $lock -Value 'invalid'
   Expect-Denied 'Close the Admin host gate'
   Set-Content -LiteralPath $ComposeFile -Value ($config.Replace('read_only: true','read_only: false'))
@@ -50,7 +56,7 @@ try {
   Assert-AdminRestoreLocked $NewProject
   Write-Host 'Admin restore gate preflight passed.'
 } finally {
-  foreach ($path in @($lock,$normal,$ComposeFile,$gate,$fixture)) {
+  foreach ($path in @("$gate.case",$lock,$normal,$ComposeFile,$gate,$fixture)) {
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
   }
 }

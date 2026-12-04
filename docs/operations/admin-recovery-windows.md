@@ -28,9 +28,28 @@ Use this guide at the physical Windows host that runs UMNIA. Keep the incident r
 3. Suspend any automation that can start Admin, including scheduled Compose startup. Keep the service stopped across restarts and repeat restores. If closure cannot be assured, pause the restore and escalate to the recovery operator. Leave public Business ingress free of Admin routes, credentials and recovery instructions.
 4. Perform the authorized database-specific restore under the deployment's backup procedure. Record which backup was used. Never treat starting PostgreSQL, rerunning migrations or a healthy probe as a completed identity recovery.
 
+## Invalidate restored access
+
+Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
+
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 003 are installed, run the following at the physical host. Use a fresh case UUID for each restore and keep it in the incident record outside the backup. On interruption, retry the same case with the same operator. Use the host's psql client and the deployment's Admin loopback port (default 5433). Replace the example login and enter its password at the private prompt.
+
+~~~powershell
+psql -X -h 127.0.0.1 -p 5433 -U umnia_recover_ari -W -d umnia_admin -v ON_ERROR_STOP=1
+~~~
+
+~~~sql
+SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED;
+\prompt 'Restore case UUID: ' restore_case
+SELECT admin_recovery.invalidate_after_restore(:'restore_case'::uuid);
+\q
+~~~
+
+Record success only after the statement commits. An error leaves the case open. Keep Admin stopped.
+
 ## Release criteria
 
-**Current release boundary:** the automatic restore gate, all-account invalidation, key registration and login verification are pending. Keep Admin closed after a real restore. The pending-registration tool does not complete recovery.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. The automatic host gate, replacement-key registration and login verification are still pending. Keep Admin closed until these controls are available.
 
 Once that workflow ships, the recovery operator must verify invalidation and identify each returning person locally. Each person must register and verify two freshly generated credential pairs. Old keys, cookies and unused grants must fail. Interrupting or repeating recovery must keep the gate closed and a second restore must invalidate the newly issued credentials again. Record results, not secret values.
 

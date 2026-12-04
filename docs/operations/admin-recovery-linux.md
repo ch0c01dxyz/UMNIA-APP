@@ -28,9 +28,28 @@ Work at the physical Linux console. The enrollment operator records pending staf
 
 3. If the machine restarts or the restore is repeated, verify the service is still inactive before proceeding. Treat each restore as a new recovery case.
 
+## Invalidate restored access
+
+Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
+
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 003 are installed, run the following at the physical host. Use a fresh case UUID for each restore and keep it in the incident record outside the backup. On interruption, retry the same case with the same operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
+
+~~~sh
+psql -X -h /var/run/postgresql -U umnia_recover_ari -d umnia_admin -v ON_ERROR_STOP=1
+~~~
+
+~~~sql
+SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED;
+\prompt 'Restore case UUID: ' restore_case
+SELECT admin_recovery.invalidate_after_restore(:'restore_case'::uuid);
+\q
+~~~
+
+Record success only after the statement commits. An error leaves the case open. Keep Admin disabled.
+
 ## Before releasing the service
 
-The host-side recovery gate, credential invalidation, registration and session checks are pending implementation. Until available, the supported action after a real restore is containment. The pending-registration command cannot recover an existing account. Avoid direct edits to credentials or audit records.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. The host-side gate, replacement-key registration and login verification are still pending. Keep Admin closed until these controls are available.
 
 When the recovery workflow becomes available, require evidence that pre-restore keys, sessions, grants and challenges are rejected. Re-enroll verified operators at the physical console with two new device-generated key pairs each. Only the local one-use grant may be displayed. Keep shell recording, SSH, screen sharing and redirection out of the ceremony. Record operator identities and outcomes without the grant.
 

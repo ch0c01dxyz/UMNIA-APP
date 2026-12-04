@@ -1,4 +1,4 @@
-package main
+package physicalconsole
 
 import (
 	"errors"
@@ -6,10 +6,12 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-var kernel = syscall.NewLazyDLL("kernel32.dll")
-var user32 = syscall.NewLazyDLL("user32.dll")
+var kernel = windows.NewLazySystemDLL("kernel32.dll")
+var user32 = windows.NewLazySystemDLL("user32.dll")
 
 func activeConsole() bool {
 	active, _, _ := kernel.NewProc("WTSGetActiveConsoleSessionId").Call()
@@ -41,7 +43,7 @@ func (c physicalConsole) Write(p []byte) (int, error) {
 	}
 	return c.File.Write(p)
 }
-func openLocalConsole() (io.WriteCloser, error) {
+func Open() (io.WriteCloser, error) {
 	if !activeConsole() {
 		return nil, errors.New("physical console required")
 	}

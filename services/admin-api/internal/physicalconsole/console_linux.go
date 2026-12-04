@@ -1,4 +1,4 @@
-package main
+package physicalconsole
 
 import (
 	"errors"
@@ -39,7 +39,7 @@ func (c physicalConsole) Write(p []byte) (int, error) {
 	}
 	return c.File.Write(p)
 }
-func openLocalConsole() (io.WriteCloser, error) {
+func Open() (io.WriteCloser, error) {
 	if !activeVT(os.Stdout) {
 		return nil, errors.New("physical console required")
 	}

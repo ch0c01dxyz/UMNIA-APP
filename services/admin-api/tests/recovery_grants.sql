@@ -291,6 +291,12 @@ END $$;
 SELECT encode(primary_credential,'hex') AS registered_id FROM admin_redemption.bindings
 \gset
 \connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT admin_redemption.begin_proof(:second,decode(:'winning_session','hex'),sha256('early')) IS NULL AS missing_spare
+\gset
+\if :missing_spare
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Proof accepted before both keys were registered'; END $$;
+\endif
 SELECT admin_redemption.begin_registration(:second,decode(:'winning_session','hex'),sha256('spare')) IS NOT NULL AS started
 \gset
 \if :started
@@ -321,6 +327,105 @@ SELECT NOT admin_redemption.finish_registration(:second,decode(:'winning_session
 \else
     DO $$ BEGIN RAISE EXCEPTION 'Third credential accepted'; END $$;
 \endif
+\set session_hash 'decode(' :'winning_session' ', ''hex'')'
+\set primary_id 'decode(' :'registered_id' ', ''hex'')'
+SELECT admin_redemption.begin_proof(:second,:session_hash,sha256('old')) = :primary_id AS first_key
+\gset
+\if :first_key
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Expected primary key'; END $$;
+\endif
+SELECT admin_redemption.begin_proof(:second,:session_hash,sha256('current')) = :primary_id AS replaced_proof
+\gset
+\if :replaced_proof
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Could not replace primary proof challenge'; END $$;
+\endif
+SELECT EXISTS (SELECT FROM admin_redemption.proof_key(:second,:session_hash,sha256('current'),:primary_id)
+               WHERE public_key_cose=sha256('primary key') AND user_handle=sha256('staff1'))
+   AND NOT EXISTS (SELECT FROM admin_redemption.proof_key(:second,:session_hash,sha256('old'),:primary_id))
+   AND NOT EXISTS (SELECT FROM admin_redemption.proof_key(:first,:session_hash,sha256('current'),:primary_id))
+   AND NOT EXISTS (SELECT FROM admin_redemption.proof_key(:second,sha256('other session'),sha256('current'),:primary_id))
+   AND NOT EXISTS (SELECT FROM admin_redemption.proof_key(:second,:session_hash,sha256('current'),sha256('spare id')))
+   AS proof_binding_ok
+\gset
+\if :proof_binding_ok
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Proof challenge binding or counter check failed'; END $$;
+\endif
+SELECT NOT admin_redemption.finish_proof(:second,:session_hash,sha256('current'),:primary_id,42) AS bad_counter
+\gset
+\if :bad_counter
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Counter anomaly accepted'; END $$;
+\endif
+SELECT admin_redemption.begin_proof(:second,:session_hash,sha256('expiring')) = :primary_id AS issued_after_anomaly
+\gset
+\if :issued_after_anomaly
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Could not retry primary proof'; END $$;
+\endif
+\connect umnia_admin :bootstrap_user :bootstrap_host
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM admin_redemption.bindings WHERE proof_expires_at=expires_at)
+       OR (SELECT count(*) FROM admin_auth.audit_events WHERE action='restore_credential_proof' AND outcome='failure') <> 1
+       OR has_function_privilege('umnia_admin','admin_redemption.proof_key(uuid,bytea,bytea,bytea)','EXECUTE')
+       OR has_function_privilege('umnia_admin_redeemer','admin_redemption.next_proof_credential(uuid)','EXECUTE')
+    THEN RAISE EXCEPTION 'Incorrect proof deadline or role privileges'; END IF;
+END $$;
+UPDATE admin_redemption.bindings SET proof_expires_at=clock_timestamp()-interval '1 second';
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT NOT EXISTS (SELECT FROM admin_redemption.proof_key(:second,:session_hash,sha256('expiring'),:primary_id))
+    AND NOT admin_redemption.finish_proof(:second,:session_hash,sha256('expiring'),:primary_id,43) AS expired_proof
+\gset
+\if :expired_proof
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Expired proof accepted'; END $$;
+\endif
+SELECT admin_redemption.begin_proof(:second,:session_hash,sha256('renewed')) = :primary_id AS renewed_proof
+\gset
+\if :renewed_proof
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Expected renewed primary proof'; END $$;
+\endif
+\setenv PGHOST :issuer_host
+\setenv PGUSER umnia_admin_redeemer
+\setenv PGDATABASE umnia_admin
+\setenv FIXTURE_SESSION :winning_session
+\setenv FIXTURE_CREDENTIAL :registered_id
+\! set -eu; prove() { psql -XqAt -v ON_ERROR_STOP=1 -c "BEGIN; SELECT admin_redemption.finish_proof('f98d8efc-1ed0-43fd-a104-493454a14702',decode('$FIXTURE_SESSION','hex'),sha256('renewed'),decode('$FIXTURE_CREDENTIAL','hex'),43); SELECT pg_sleep(0.3); COMMIT"; }; prove & pid=$!; prove && wait "$pid"
+\if :SHELL_ERROR
+    DO $$ BEGIN RAISE EXCEPTION 'Expected exactly one concurrent proof winner'; END $$;
+\endif
+\setenv FIXTURE_CREDENTIAL
+\setenv FIXTURE_SESSION
+\setenv PGHOST
+\setenv PGUSER
+\setenv PGDATABASE
+SELECT NOT admin_redemption.finish_proof(:second,:session_hash,sha256('renewed'),:primary_id,44) AS replay_denied
+\gset
+\if :replay_denied
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Proof replay accepted'; END $$;
+\endif
+SELECT admin_redemption.begin_proof(:second,:session_hash,sha256('spare proof')) = sha256('spare id') AS second_key
+\gset
+\if :second_key
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Expected spare key'; END $$;
+\endif
+SELECT admin_redemption.finish_proof(:second,:session_hash,sha256('spare proof'),sha256('spare id'),0) AS spare_verified
+\gset
+\if :spare_verified
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Valid zero-counter spare proof rejected'; END $$;
+\endif
+SELECT admin_redemption.begin_proof(:second,:session_hash,sha256('after both')) IS NULL AS finished
+\gset
+\if :finished
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Expected no third proof'; END $$;
+\endif
 \connect umnia_admin umnia_recover_approver :issuer_host
 SELECT admin_recovery.approve_restore_grant(:second,:staff1);
 \connect umnia_admin umnia_admin_redeemer :issuer_host
@@ -336,7 +441,9 @@ ALTER ROLE umnia_admin_redeemer NOLOGIN PASSWORD NULL;
 DO $$ BEGIN
     IF EXISTS (SELECT FROM admin_redemption.bindings WHERE registration_digest IS NOT NULL)
     THEN RAISE EXCEPTION 'Challenge survived reapproval'; END IF;
-    IF (SELECT count(*) FROM admin_auth.credentials WHERE revoked_at IS NOT NULL AND verified_at IS NULL) <> 2
+    IF (SELECT count(*) FROM admin_auth.credentials WHERE revoked_at IS NOT NULL AND verified_at IS NOT NULL) <> 2
+       OR (SELECT count(*) FROM admin_auth.credentials WHERE public_key_cose=sha256('primary key') AND sign_count=43) <> 1
+       OR (SELECT count(*) FROM admin_auth.audit_events WHERE action='restore_credential_verified') <> 2
        OR (SELECT count(*) FROM admin_auth.audit_events WHERE action='restore_credential_registered') <> 2
        OR EXISTS (SELECT FROM admin_auth.sessions) OR EXISTS (SELECT FROM admin_auth.principals WHERE status <> 'disabled')
     THEN RAISE EXCEPTION 'Reapproval lost history or left credentials active'; END IF;

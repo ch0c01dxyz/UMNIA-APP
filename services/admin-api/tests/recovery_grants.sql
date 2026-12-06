@@ -240,6 +240,87 @@ DO $$ BEGIN
        OR EXISTS (SELECT FROM admin_redemption.bindings WHERE registration_digest=sha256('primary'))
     THEN RAISE EXCEPTION 'Challenge replacement or session deadline incorrect'; END IF;
 END $$;
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT NOT admin_redemption.finish_registration(:second,decode(:'winning_session','hex'),sha256('primary'),
+    sha256('discarded id'),sha256('discarded key'),0)
+    AND NOT admin_redemption.finish_registration(:first,decode(:'winning_session','hex'),sha256('replacement'),
+        sha256('discarded id'),sha256('discarded key'),0)
+    AND NOT admin_redemption.finish_registration(:second,sha256('wrong session'),sha256('replacement'),
+        sha256('discarded id'),sha256('discarded key'),0) AS stale_denied
+\gset
+\if :stale_denied
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Stale case, session or challenge was accepted'; END $$;
+\endif
+
+\connect umnia_admin :bootstrap_user :bootstrap_host
+UPDATE admin_redemption.bindings SET registration_expires_at = clock_timestamp() - interval '1 second';
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT NOT admin_redemption.finish_registration(:second,decode(:'winning_session','hex'),sha256('replacement'),
+    sha256('discarded id'),sha256('discarded key'),0) AS expired_denied
+\gset
+\if :expired_denied
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Expired registration challenge was accepted'; END $$;
+\endif
+\connect umnia_admin :bootstrap_user :bootstrap_host
+UPDATE admin_redemption.bindings SET registration_expires_at = expires_at;
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+
+-- Each transaction uses a different credential but both presentations have the same challenge.
+\setenv PGHOST :issuer_host
+\setenv PGUSER umnia_admin_redeemer
+\setenv PGDATABASE umnia_admin
+\setenv FIXTURE_SESSION :winning_session
+\! set -eu; finish() { psql -XqAt -v ON_ERROR_STOP=1 -c "BEGIN; SELECT admin_redemption.finish_registration('f98d8efc-1ed0-43fd-a104-493454a14702',decode('$FIXTURE_SESSION','hex'),sha256('replacement'),sha256('$1'),sha256('primary key'),42); SELECT pg_sleep(0.3); COMMIT"; }; finish finish_a & pid=$!; finish finish_b && wait "$pid"
+\if :SHELL_ERROR
+    DO $$ BEGIN RAISE EXCEPTION 'Parallel registration failed'; END $$;
+\endif
+\setenv FIXTURE_SESSION
+\setenv PGHOST
+\setenv PGUSER
+\setenv PGDATABASE
+\connect umnia_admin :bootstrap_user :bootstrap_host
+DO $$ BEGIN
+    IF (SELECT count(*) FROM admin_auth.credentials WHERE public_key_cose=sha256('primary key')
+            AND sign_count=42 AND verified_at IS NULL AND revoked_at IS NULL) <> 1
+       OR EXISTS (SELECT FROM admin_redemption.bindings WHERE primary_credential IS NULL OR registration_digest IS NOT NULL)
+       OR has_function_privilege('umnia_admin','admin_redemption.finish_registration(uuid,bytea,bytea,bytea,bytea,bigint)','EXECUTE')
+    THEN RAISE EXCEPTION 'Incorrect first credential or privileges'; END IF;
+END $$;
+SELECT encode(primary_credential,'hex') AS registered_id FROM admin_redemption.bindings
+\gset
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT admin_redemption.begin_registration(:second,decode(:'winning_session','hex'),sha256('spare')) IS NOT NULL AS started
+\gset
+\if :started
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Missing spare challenge'; END $$;
+\endif
+SELECT NOT admin_redemption.finish_registration(:second,decode(:'winning_session','hex'),sha256('spare'),
+    decode(:'registered_id','hex'),sha256('different key'),0)
+    AND NOT admin_redemption.finish_registration(:second,decode(:'winning_session','hex'),sha256('spare'),
+    sha256('different id'),sha256('primary key'),0) AS duplicates_denied
+\gset
+\if :duplicates_denied
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Duplicate credential ID or public key accepted'; END $$;
+\endif
+SELECT admin_redemption.finish_registration(:second,decode(:'winning_session','hex'),sha256('spare'),
+    sha256('spare id'),sha256('spare key'),0) AS stored
+\gset
+\if :stored
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Valid spare credential was rejected'; END $$;
+\endif
+SELECT admin_redemption.begin_registration(:second,decode(:'winning_session','hex'),sha256('third'));
+SELECT NOT admin_redemption.finish_registration(:second,decode(:'winning_session','hex'),sha256('third'),
+    sha256('third id'),sha256('third key'),0) AS limit_enforced
+\gset
+\if :limit_enforced
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Third credential accepted'; END $$;
+\endif
 \connect umnia_admin umnia_recover_approver :issuer_host
 SELECT admin_recovery.approve_restore_grant(:second,:staff1);
 \connect umnia_admin umnia_admin_redeemer :issuer_host
@@ -255,10 +336,15 @@ ALTER ROLE umnia_admin_redeemer NOLOGIN PASSWORD NULL;
 DO $$ BEGIN
     IF EXISTS (SELECT FROM admin_redemption.bindings WHERE registration_digest IS NOT NULL)
     THEN RAISE EXCEPTION 'Challenge survived reapproval'; END IF;
+    IF (SELECT count(*) FROM admin_auth.credentials WHERE revoked_at IS NOT NULL AND verified_at IS NULL) <> 2
+       OR (SELECT count(*) FROM admin_auth.audit_events WHERE action='restore_credential_registered') <> 2
+       OR EXISTS (SELECT FROM admin_auth.sessions) OR EXISTS (SELECT FROM admin_auth.principals WHERE status <> 'disabled')
+    THEN RAISE EXCEPTION 'Reapproval lost history or left credentials active'; END IF;
 END $$;
 BEGIN;
 DROP FUNCTION public.fixture_issue_denied(uuid,uuid,text);
 DELETE FROM admin_auth.audit_events WHERE correlation_id IN (:first,:second);
+DELETE FROM admin_auth.credentials WHERE principal_id IN (:staff1,:staff2);
 DELETE FROM admin_auth.enrollment_grants WHERE principal_id IN (:staff1,:staff2);
 DELETE FROM admin_issuance.current_restore WHERE case_id=:second;
 DELETE FROM admin_auth.principals WHERE id IN (:staff1,:staff2);

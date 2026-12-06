@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -15,12 +16,14 @@ import (
 	"time"
 )
 
-const host = "rootumnia.localhost:8443"
+const rpID = "rootumnia.localhost"
+const host = rpID + ":8443"
 const origin = "https://" + host
 
 type recoveryStore interface {
 	redeem(context.Context, string, [32]byte, [32]byte) bool
 	valid(context.Context, string, [32]byte) bool
+	beginRegistration(context.Context, string, [32]byte, [32]byte) []byte
 }
 type handler struct {
 	current func() (string, error)
@@ -52,6 +55,15 @@ func validToken(s string) bool {
 	_, err := base64.RawURLEncoding.Strict().DecodeString(s)
 	return err == nil
 }
+
+func sessionDigest(r *http.Request) ([32]byte, bool) {
+	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || !validToken(bearer) {
+		return [32]byte{}, false
+	}
+	return sha256.Sum256([]byte(bearer)), true
+}
+
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers := w.Header()
 	headers.Set("Cache-Control", "no-store")
@@ -103,8 +115,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		headers.Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, session)
 	case r.Method == "GET" && r.URL.Path == "/session":
-		bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || !validToken(bearer) || !h.store.valid(r.Context(), c, sha256.Sum256([]byte(bearer))) {
+		session, ok := sessionDigest(r)
+		if !ok || !h.store.valid(r.Context(), c, session) {
 			http.Error(w, "Recovery denied", http.StatusForbidden)
 			return
 		}
@@ -113,6 +125,42 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case r.Method == "POST" && r.URL.Path == "/registration/options":
+		session, ok := sessionDigest(r)
+		if !ok || r.Header.Get("Origin") != origin {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+			http.Error(w, "Unexpected request body", http.StatusBadRequest)
+			return
+		}
+		var challenge [32]byte
+		rand.Read(challenge[:])
+		userHandle := h.store.beginRegistration(r.Context(), c, session, sha256.Sum256(challenge[:]))
+		if len(userHandle) != 32 {
+			http.Error(w, "Recovery denied", http.StatusForbidden)
+			return
+		}
+		if after, err := h.current(); err != nil || after != c {
+			http.Error(w, "Recovery unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		userID := base64.RawURLEncoding.EncodeToString(userHandle)
+		headers.Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"rp":               map[string]string{"id": rpID, "name": "UMNIA Admin"},
+			"user":             map[string]string{"id": userID, "name": userID, "displayName": "UMNIA Admin"},
+			"challenge":        base64.RawURLEncoding.EncodeToString(challenge[:]),
+			"pubKeyCredParams": []map[string]any{{"type": "public-key", "alg": -7}},
+			"timeout":          300000,
+			"attestation":      "none",
+			"authenticatorSelection": map[string]string{
+				"authenticatorAttachment": "cross-platform",
+				"residentKey":             "required",
+				"userVerification":        "required",
+			},
+		})
 	default:
 		http.NotFound(w, r)
 	}

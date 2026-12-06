@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ type testStore struct {
 	caseID        string
 	used          bool
 	afterCommit   func()
+	challenge     [32]byte
 }
 
 func (s *testStore) redeem(_ context.Context, c string, grant, session [32]byte) bool {
@@ -29,6 +32,18 @@ func (s *testStore) redeem(_ context.Context, c string, grant, session [32]byte)
 }
 func (s *testStore) valid(_ context.Context, c string, session [32]byte) bool {
 	return s.used && s.caseID == c && s.session == session
+}
+
+func (s *testStore) beginRegistration(ctx context.Context, c string, session, challenge [32]byte) []byte {
+	if !s.valid(ctx, c, session) {
+		return nil
+	}
+	s.challenge = challenge
+	if s.afterCommit != nil {
+		s.afterCommit()
+	}
+	handle := sha256.Sum256([]byte("fixture user"))
+	return handle[:]
 }
 
 func post(code string) *http.Request {
@@ -106,5 +121,56 @@ func TestWithholdBearerWhenCaseRotatesAtCommit(t *testing.T) {
 	h := &handler{current: func() (string, error) { return c, nil }, store: s}
 	if w := call(h, post(code)); w.Code != 503 || !s.used || validToken(w.Body.String()) {
 		t.Fatal("case changed during redemption")
+	}
+}
+
+func TestRegistrationOptions(t *testing.T) {
+	bearer := randomToken()
+	current := "case"
+	s := &testStore{used: true, caseID: current, session: sha256.Sum256([]byte(bearer))}
+	h := &handler{current: func() (string, error) { return current, nil }, store: s}
+	r := httptest.NewRequest("POST", origin+"/registration/options", nil)
+	r.RemoteAddr = "127.0.0.1:18501"
+	r.Header.Set("Origin", origin)
+	r.Header.Set("Authorization", "Bearer "+bearer)
+	var previous [32]byte
+	for range 2 {
+		w := call(h, r)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "application/json" {
+			t.Fatal("active session did not receive uncached JSON options")
+		}
+		var options struct {
+			Challenge string
+			User      struct{ ID string }
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &options); err != nil {
+			t.Fatal(err)
+		}
+		user := sha256.Sum256([]byte("fixture user"))
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(options.Challenge)
+		if err != nil || len(raw) != 32 || sha256.Sum256(raw) != s.challenge || previous == s.challenge ||
+			options.User.ID != base64.RawURLEncoding.EncodeToString(user[:]) {
+			t.Fatal("challenge or user binding is incorrect")
+		}
+		previous = s.challenge
+	}
+	for name, alter := range map[string]func(*http.Request){
+		"foreign origin":  func(r *http.Request) { r.Header.Set("Origin", "https://business.example") },
+		"missing origin":  func(r *http.Request) { r.Header.Del("Origin") },
+		"unknown session": func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+randomToken()) },
+		"missing session": func(r *http.Request) { r.Header.Del("Authorization") },
+		"unexpected body": func(r *http.Request) { r.ContentLength = 1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := r.Clone(r.Context())
+			alter(req)
+			if w := call(h, req); w.Code < 400 || previous != s.challenge {
+				t.Fatal("invalid request replaced challenge")
+			}
+		})
+	}
+	s.afterCommit = func() { current = "replacement" }
+	if w := call(h, r); w.Code != 503 || strings.Contains(w.Body.String(), "challenge") {
+		t.Fatal("case rotation failed to withhold options")
 	}
 }

@@ -36,4 +36,7 @@ for target in 'admin_auth.enrollment_grants bind_issued_grant' 'admin_issuance.a
   expect_rejection 'Missing or disabled recovery redemption trigger'
   "${bootstrap[@]}" -c "ALTER TABLE $relation ENABLE TRIGGER $trigger"
 done
+"${bootstrap[@]}" -c 'ALTER TABLE admin_redemption.bindings DISABLE TRIGGER revoke_bound_credentials'
+expect_rejection 'Missing or disabled recovery credential revocation trigger'
+"${bootstrap[@]}" -c 'ALTER TABLE admin_redemption.bindings ENABLE TRIGGER revoke_bound_credentials'
 docker compose run --rm migrate-admin

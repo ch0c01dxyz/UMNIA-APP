@@ -1,3 +1,4 @@
+import {bindKeys} from "/key-ceremony.js";
 (() => {
   const form = document.querySelector("#redeem");
   const input = form.elements.code;
@@ -5,16 +6,21 @@
   const check = document.querySelector("#check");
   const result = document.querySelector("#result");
   let token;
+  let pageGeneration = 0;
+  const keys = bindKeys(() => token, true);
 
   async function checkSession(accepted) {
+    const bearer = token;
     check.disabled = true;
     try {
       const response = await fetch("/session", {
-        headers: {Authorization: "Bearer " + token},
+        headers: {Authorization: "Bearer " + bearer},
         credentials: "omit", redirect: "error", cache: "no-store",
       });
+      if (token !== bearer) return;
       if (response.status === 403) {
         token = undefined;
+        keys.reset();
         form.hidden = false;
         check.hidden = true;
         result.textContent = "Sesi pendaftaran berakhir. Minta kode baru dari konsol lokal.";
@@ -22,6 +28,7 @@
         return;
       }
       if (response.status !== 204) throw Error();
+      keys.show();
       result.textContent = accepted
         ? "Kode diterima. Pendaftaran Admin masih menunggu penyelesaian."
         : "Sesi pendaftaran aktif. Pendaftaran Admin masih menunggu penyelesaian.";
@@ -36,6 +43,7 @@
     event.preventDefault();
     if (submit.disabled) return;
     submit.disabled = true;
+    const attempt = pageGeneration;
     const body = new URLSearchParams({code: input.value});
     input.value = "";
     try {
@@ -50,11 +58,12 @@
       if (!response.ok) throw Error();
       const bearer = await response.text();
       if (!/^[A-Za-z0-9_-]{43}$/.test(bearer)) throw Error();
+      if (pageGeneration !== attempt) return;
       token = bearer;
       form.hidden = true;
       check.hidden = false;
       await checkSession(true);
-      if (!check.hidden) check.focus();
+      if (!check.hidden && document.querySelector("#registration").hidden) check.focus();
     } catch {
       result.textContent = "Kode belum terkonfirmasi. Hubungi penerbit kode di konsol lokal.";
     } finally {
@@ -63,7 +72,9 @@
   };
   check.onclick = () => checkSession(false);
   window.addEventListener("pagehide", () => {
+    pageGeneration++;
     token = undefined;
+    keys.reset();
     input.value = "";
     form.hidden = false;
     check.hidden = true;

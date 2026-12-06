@@ -82,7 +82,7 @@ func (db database) beginProof(ctx context.Context, c string, session, challenge 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var id []byte
-	if db.pool.QueryRow(ctx, "SELECT admin_redemption.begin_proof($1::text::uuid,$2,$3)", c, session[:], challenge[:]).Scan(&id) != nil {
+	if db.keyQuery(ctx,c,"SELECT admin_redemption.begin_proof($1::text::uuid,$2,$3)","SELECT admin_initial.begin_proof($1,$2)", session[:], challenge[:]).Scan(&id) != nil {
 		return nil
 	}
 	return id
@@ -92,8 +92,8 @@ func (db database) proofKey(ctx context.Context, c string, session, challenge [3
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var key, handle []byte
-	err := db.pool.QueryRow(ctx, "SELECT public_key_cose,user_handle FROM admin_redemption.proof_key($1::text::uuid,$2,$3,$4)",
-		c, session[:], challenge[:], id).Scan(&key, &handle)
+	err := db.keyQuery(ctx,c, "SELECT public_key_cose,user_handle FROM admin_redemption.proof_key($1::text::uuid,$2,$3,$4)", "SELECT public_key_cose,user_handle FROM admin_initial.proof_key($1,$2,$3)",
+		session[:], challenge[:], id).Scan(&key, &handle)
 	if err != nil {
 		return nil, nil
 	}
@@ -104,7 +104,7 @@ func (db database) finishProof(ctx context.Context, c string, session, challenge
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var accepted bool
-	err := db.pool.QueryRow(ctx, "SELECT admin_redemption.finish_proof($1::text::uuid,$2,$3,$4,$5)",
-		c, session[:], challenge[:], id, int64(count)).Scan(&accepted)
+	err := db.keyQuery(ctx,c, "SELECT admin_redemption.finish_proof($1::text::uuid,$2,$3,$4,$5)", "SELECT admin_initial.finish_proof($1,$2,$3,$4)",
+		session[:], challenge[:], id, int64(count)).Scan(&accepted)
 	return err == nil && accepted
 }

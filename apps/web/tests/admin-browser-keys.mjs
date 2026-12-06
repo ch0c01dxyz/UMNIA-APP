@@ -49,6 +49,28 @@ export async function registerAndProvePair({ page, origin, principal, bearer, fo
     challenges.add(options.challenge)
     credentials.add(response.id)
     devices.push({ authenticatorId, id: response.id, slot })
+    if (form === 'initial' && slot === 'primary') {
+      // Only the primary device is attached. It must not create the spare.
+      const duplicate = await page.evaluate(async token => {
+        const res = await fetch('/enrollment/registration/options', {
+          method: 'POST', headers: { Authorization: 'Bearer ' + token }, credentials: 'omit'
+        })
+        if (!res.ok) return { status: res.status }
+        const options = await res.json()
+        try {
+          await navigator.credentials.create({
+            publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
+            signal: AbortSignal.timeout(5000),
+          })
+          return { created: true }
+        } catch (err) {
+          return { excluded: options.excludeCredentials.map(key => key.id), error: err.name }
+        }
+      }, bearer)
+      assert.deepEqual(duplicate.excluded, [response.id])
+      assert.ok(['InvalidStateError', 'NotAllowedError', 'TimeoutError'].includes(duplicate.error))
+      assert.equal((await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials.length, 1)
+    }
     await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false })
   }
   assert.equal(keyCount(false), '2')

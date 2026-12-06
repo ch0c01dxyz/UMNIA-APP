@@ -1,0 +1,110 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/go-webauthn/webauthn/protocol"
+)
+
+func (h *handler) proofOptions(w http.ResponseWriter, r *http.Request, c string, session, challenge [32]byte) {
+	id := h.store.beginProof(r.Context(), c, session, sha256.Sum256(challenge[:]))
+	if len(id) == 0 || len(id) > 1023 {
+		http.Error(w, "Recovery denied", http.StatusForbidden)
+		return
+	}
+	if current, err := h.current(); err != nil || current != c {
+		http.Error(w, "Recovery unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"challenge": base64.RawURLEncoding.EncodeToString(challenge[:]),
+		"rpId":      rpID, "userVerification": "required", "timeout": 300000,
+		"allowCredentials": []map[string]string{{"type": "public-key", "id": base64.RawURLEncoding.EncodeToString(id)}},
+	})
+}
+
+func (h *handler) verifyProof(w http.ResponseWriter, r *http.Request, c string) {
+	session, ok := sessionDigest(r)
+	if !ok || r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/json" || !h.store.valid(r.Context(), c, session) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil {
+		http.Error(w, "Invalid assertion", http.StatusBadRequest)
+		return
+	}
+	p, err := protocol.ParseCredentialRequestResponseBytes(body)
+	if err != nil {
+		http.Error(w, "Invalid assertion", http.StatusBadRequest)
+		return
+	}
+	client := p.Response.CollectedClientData
+	auth := p.Response.AuthenticatorData
+	challenge, err := base64.RawURLEncoding.Strict().DecodeString(client.Challenge)
+	if err != nil || len(challenge) != 32 || client.Challenge != base64.RawURLEncoding.EncodeToString(challenge) ||
+		len(p.RawID) > 1023 || p.ID != base64.RawURLEncoding.EncodeToString(p.RawID) ||
+		client.Origin != origin || client.CrossOrigin || client.TopOrigin != "" ||
+		auth.Flags&(protocol.FlagBackupEligible|protocol.FlagBackupState|protocol.FlagAttestedCredentialData) != 0 {
+		http.Error(w, "Invalid assertion", http.StatusBadRequest)
+		return
+	}
+	digest := sha256.Sum256(challenge)
+	// SQL selects the exact issued challenge, session and credential, then
+	// rechecks all three when it consumes the verified assertion.
+	key, handle := h.store.proofKey(r.Context(), c, session, digest, p.RawID)
+	if len(key) == 0 || len(handle) != 32 || (p.Response.UserHandle != nil && !bytes.Equal(handle, p.Response.UserHandle)) {
+		http.Error(w, "Recovery denied", http.StatusForbidden)
+		return
+	}
+	err = p.Verify(client.Challenge, rpID, "", []string{origin}, nil, nil,
+		protocol.TopOriginExplicitVerificationMode, false, true, true, key, protocol.SignaturePolicy{})
+	if err != nil || !h.store.finishProof(r.Context(), c, session, digest, p.RawID, auth.Counter) {
+		http.Error(w, "Recovery denied", http.StatusForbidden)
+		return
+	}
+	if current, err := h.current(); err != nil || current != c {
+		http.Error(w, "Recovery unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (db database) beginProof(ctx context.Context, c string, session, challenge [32]byte) []byte {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var id []byte
+	if db.pool.QueryRow(ctx, "SELECT admin_redemption.begin_proof($1::text::uuid,$2,$3)", c, session[:], challenge[:]).Scan(&id) != nil {
+		return nil
+	}
+	return id
+}
+
+func (db database) proofKey(ctx context.Context, c string, session, challenge [32]byte, id []byte) ([]byte, []byte) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var key, handle []byte
+	err := db.pool.QueryRow(ctx, "SELECT public_key_cose,user_handle FROM admin_redemption.proof_key($1::text::uuid,$2,$3,$4)",
+		c, session[:], challenge[:], id).Scan(&key, &handle)
+	if err != nil {
+		return nil, nil
+	}
+	return key, handle
+}
+
+func (db database) finishProof(ctx context.Context, c string, session, challenge [32]byte, id []byte, count uint32) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var accepted bool
+	err := db.pool.QueryRow(ctx, "SELECT admin_redemption.finish_proof($1::text::uuid,$2,$3,$4,$5)",
+		c, session[:], challenge[:], id, int64(count)).Scan(&accepted)
+	return err == nil && accepted
+}

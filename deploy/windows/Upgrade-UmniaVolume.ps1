@@ -456,15 +456,16 @@ try {
   Write-Step "6. Restore backup ke database baru"
   $newCid = Get-ServiceContainer $NewProject 'postgres-business'
   Invoke-DockerCp $backupFull "${newCid}:/tmp/umnia-backup.dump"
-  $caseId = [guid]::NewGuid()
   $states = @(
     Assert-AdminRestoreLocked $OldProject -ReturnHostState
     Assert-AdminRestoreLocked $NewProject -ReturnHostState
   )
-  foreach ($directory in ($states | Sort-Object -Unique)) {
-    & (Join-Path $PSScriptRoot 'Set-UmniaRestoreCase.ps1') -StateDirectory $directory -CaseId $caseId
+  $restoreBusiness = {
+    Invoke-Compose $NewProject @('exec', '-T', 'postgres-business', 'pg_restore', '-U', 'umnia_bootstrap', '-d', 'umnia_business', '--no-owner', '--exit-on-error', '/tmp/umnia-backup.dump')
   }
-  Invoke-Compose $NewProject @('exec', '-T', 'postgres-business', 'pg_restore', '-U', 'umnia_bootstrap', '-d', 'umnia_business', '--no-owner', '--exit-on-error', '/tmp/umnia-backup.dump')
+  if ($states.Count) {
+    & (Join-Path $PSScriptRoot 'Set-UmniaRestoreCase.ps1') -StateDirectory $states -Restore $restoreBusiness
+  } else { & $restoreBusiness }
   Invoke-Compose $NewProject @('exec', '-T', 'postgres-business', 'rm', '-f', '/tmp/umnia-backup.dump')
 
   Write-Step "7. Start Business services and keep Admin stopped"

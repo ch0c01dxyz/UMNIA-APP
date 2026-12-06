@@ -1,4 +1,4 @@
-package main
+package recoveryhost
 
 import "golang.org/x/sys/windows"
 

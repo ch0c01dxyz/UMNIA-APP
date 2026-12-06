@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"syscall"
 
@@ -14,6 +15,8 @@ import (
 )
 
 func StateDirectory() (string, error) { return "/etc/umnia/admin-state", nil }
+
+func EnrollmentStateDirectory() (string, error) { return StateDirectory() }
 
 func DBConfig(directory, operator string) (*pgx.ConnConfig, error) {
 	const socketDir = "/var/run/postgresql"
@@ -64,10 +67,17 @@ func DBConfig(directory, operator string) (*pgx.ConnConfig, error) {
 	return cfg, nil
 }
 
-func TLSFiles() (cert, key string, err error) {
-	const dir = "/etc/umnia/admin-recovery"
+func TLSFiles(initial bool) (cert, key string, err error) {
+	return tlsFilesUnder("/etc/umnia", initial)
+}
+
+func tlsFilesUnder(base string, initial bool) (cert, key string, err error) {
+	dir := filepath.Join(base, "admin-recovery")
+	if initial {
+		dir = filepath.Join(base, "admin-enrollment")
+	}
 	cert, key = dir+"/tls.crt", dir+"/tls.key"
-	for _, path := range []string{"/etc/umnia", dir, cert, key} {
+	for _, path := range []string{base, dir, cert, key} {
 		info, err := os.Lstat(path)
 		if err != nil {
 			return "", "", err
@@ -75,7 +85,7 @@ func TLSFiles() (cert, key string, err error) {
 		mode := info.Mode()
 		if info.Sys().(*syscall.Stat_t).Uid != 0 || mode.Perm()&0022 != 0 ||
 			((path == cert || path == key) && !mode.IsRegular()) ||
-			((path == dir || path == "/etc/umnia") && !mode.IsDir()) ||
+			((path == dir || path == base) && !mode.IsDir()) ||
 			(path == key && (mode.Perm()&0007 != 0 || (mode.Perm()&0040 != 0 && info.Sys().(*syscall.Stat_t).Gid != uint32(os.Getegid())))) {
 			return "", "", errors.New("untrusted recovery TLS configuration")
 		}

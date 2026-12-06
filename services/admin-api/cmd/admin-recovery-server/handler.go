@@ -30,10 +30,11 @@ type recoveryStore interface {
 	finishProof(context.Context, string, [32]byte, [32]byte, []byte, uint32) bool
 }
 type handler struct {
-	current func() (string, error)
-	store   recoveryStore
-	mu      sync.Mutex
-	next    time.Time
+	readNormal func() (io.Closer, error)
+	current    func() (string, error)
+	store      recoveryStore
+	mu         sync.Mutex
+	next       time.Time
 }
 
 func (h *handler) allowAttempt() bool {
@@ -79,6 +80,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
+	initial := h.readNormal != nil
+	if initial {
+		guard, err := h.readNormal()
+		if err != nil {
+			http.Error(w, "Enrollment unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		defer guard.Close()
+	}
 	c, err := h.current()
 	if err != nil {
 		http.Error(w, "Recovery unavailable", http.StatusServiceUnavailable)
@@ -87,8 +97,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "GET" && r.URL.Path == "/":
 		headers.Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(w, page)
-	case r.Method == "GET" && r.URL.Path == "/recovery.js":
+		if initial {
+			io.WriteString(w, enrollmentPage)
+		} else {
+			io.WriteString(w, page)
+		}
+	case initial && r.Method == "GET" && r.URL.Path == "/enrollment.js":
+		headers.Set("Content-Type", "text/javascript; charset=utf-8")
+		io.WriteString(w, enrollmentScript)
+	case !initial && r.Method == "GET" && r.URL.Path == "/recovery.js":
 		headers.Set("Content-Type", "text/javascript; charset=utf-8")
 		io.WriteString(w, script)
 	case r.Method == "POST" && r.URL.Path == "/redeem":
@@ -129,7 +146,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	case r.Method == "POST" && (r.URL.Path == "/registration/options" || r.URL.Path == "/proof/options"):
+	case !initial && r.Method == "POST" && (r.URL.Path == "/registration/options" || r.URL.Path == "/proof/options"):
 		session, ok := sessionDigest(r)
 		if !ok || r.Header.Get("Origin") != origin {
 			http.Error(w, "Forbidden", http.StatusForbidden)
@@ -169,9 +186,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"userVerification":        "required",
 			},
 		})
-	case r.Method == "POST" && r.URL.Path == "/registration/finish":
+	case !initial && r.Method == "POST" && r.URL.Path == "/registration/finish":
 		h.finishRegistration(w, r, c)
-	case r.Method == "POST" && r.URL.Path == "/proof/finish":
+	case !initial && r.Method == "POST" && r.URL.Path == "/proof/finish":
 		h.verifyProof(w, r, c)
 	default:
 		http.NotFound(w, r)
@@ -183,3 +200,9 @@ var page string
 
 //go:embed recovery.js
 var script string
+
+//go:embed enrollment.html
+var enrollmentPage string
+
+//go:embed enrollment.js
+var enrollmentScript string

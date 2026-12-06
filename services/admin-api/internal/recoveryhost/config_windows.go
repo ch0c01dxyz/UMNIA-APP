@@ -16,7 +16,7 @@ func trustedSID(sid *windows.SID) bool {
 }
 
 // Provision the directory and both files with only SYSTEM and Administrators as trustees.
-func privateObject(path string, directory bool) error {
+func privateObject(path string, directory bool, reader *windows.SID) error {
 	st, err := os.Lstat(path)
 	if err != nil || st.IsDir() != directory || (!directory && !st.Mode().IsRegular()) {
 		return errors.New("invalid issuer object")
@@ -46,31 +46,84 @@ func privateObject(path string, directory bool) error {
 		if err := windows.GetAce(acl, uint32(i), &ace); err != nil {
 			return err
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !trustedSID((*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !configGrantAllowed((*windows.SID)(unsafe.Pointer(&ace.SidStart)), uint32(ace.Mask), reader) {
 			return errors.New("unexpected issuer ACL trustee")
 		}
 	}
 	return nil
 }
 
+func configGrantAllowed(sid *windows.SID, mask uint32, reader *windows.SID) bool {
+	if trustedSID(sid) {
+		return true
+	}
+	const allowed = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE | windows.GENERIC_READ | windows.GENERIC_EXECUTE
+	return reader != nil && sid.Equals(reader) && mask&^uint32(allowed) == 0
+}
+
+func configReader(directory string) (*windows.SID, error) {
+	if directory != "UMNIA-Admin-Enrollment" {
+		return nil, nil
+	}
+	token := windows.GetCurrentProcessToken()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	expectedDomain, err := windows.ComputerName()
+	if err != nil {
+		return nil, err
+	}
+	account, domain, kind, err := user.User.Sid.LookupAccount("")
+	if err != nil || kind != windows.SidTypeUser || !strings.EqualFold(domain, expectedDomain) || !strings.EqualFold(account, "UmniaInitialRedeemer") || token.IsElevated() {
+		return nil, errors.New("run as the dedicated ordinary local enrollment account")
+	}
+	groups, err := token.GetTokenGroups()
+	if err != nil {
+		return nil, err
+	}
+	for _, group := range groups.AllGroups() {
+		if group.Sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
+			return nil, errors.New("enrollment account must not be an administrator")
+		}
+	}
+	return user.User.Sid, nil
+}
+
 func privateSetting(directory, name string, limit int64) (string, error) {
+	reader, err := configReader(directory)
+	if err != nil {
+		return "", err
+	}
 	programFiles, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil {
 		return "", err
 	}
 	dir := filepath.Join(programFiles, directory)
-	if err := privateObject(dir, true); err != nil {
+	if reader != nil {
+		if err := verifyParents(dir); err != nil {
+			return "", err
+		}
+	}
+	if err := privateObject(dir, true, reader); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, name)
-	if err := privateObject(path, false); err != nil {
+	if err := privateObject(path, false, reader); err != nil {
 		return "", err
 	}
 	return readLine(path, limit)
 }
 
 func StateDirectory() (string, error) {
-	dir, err := privateSetting("UMNIA-Admin-Issuer", "state-dir.txt", 32767)
+	return configuredStateDirectory("UMNIA-Admin-Issuer")
+}
+
+func EnrollmentStateDirectory() (string, error) {
+	return configuredStateDirectory("UMNIA-Admin-Enrollment")
+}
+func configuredStateDirectory(directory string) (string, error) {
+	dir, err := privateSetting(directory, "state-dir.txt", 32767)
 	if err != nil || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || len(filepath.VolumeName(dir)) != 2 ||
 		strings.Contains(dir[2:], ":") || len(dir) <= 3 {
 		return "", errors.New("expected the deployed absolute local state directory")
@@ -95,20 +148,33 @@ func DBConfig(directory, operator string) (*pgx.ConnConfig, error) {
 	return cfg, err
 }
 
-func TLSFiles() (cert, key string, err error) {
+func TLSFiles(initial bool) (cert, key string, err error) {
 	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil {
 		return "", "", err
 	}
-	dir := filepath.Join(base, "UMNIA-Admin-Recovery")
+	directory := "UMNIA-Admin-Recovery"
+	if initial {
+		directory = "UMNIA-Admin-Enrollment"
+	}
+	dir := filepath.Join(base, directory)
+	reader, err := configReader(directory)
+	if err != nil {
+		return "", "", err
+	}
+	if reader != nil {
+		if err := verifyParents(dir); err != nil {
+			return "", "", err
+		}
+	}
 	cert, key = filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
-	if err := privateObject(dir, true); err != nil {
+	if err := privateObject(dir, true, reader); err != nil {
 		return "", "", err
 	}
-	if err := privateObject(cert, false); err != nil {
+	if err := privateObject(cert, false, reader); err != nil {
 		return "", "", err
 	}
-	if err := privateObject(key, false); err != nil {
+	if err := privateObject(key, false, reader); err != nil {
 		return "", "", err
 	}
 	return cert, key, nil

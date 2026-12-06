@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pendaftaran Admin UMNIA</title>
+<main>
+  <h1>Pendaftaran Admin UMNIA</h1>
+  <p>Masukkan kode dari konsol lokal. Sesi pendaftaran hanya tersedia di tab ini.</p>
+  <form id="redeem" method="post" autocomplete="off">
+    <label for="code">Kode pendaftaran</label>
+    <input id="code" name="code" type="password" required minlength="43" maxlength="43" autocomplete="off" spellcheck="false">
+    <button>Tukar kode</button>
+  </form>
+  <button id="check" hidden>Periksa sesi pendaftaran</button>
+  <p id="result" role="status"></p>
+</main>
+<script src="/enrollment.js" defer></script>
+</html>

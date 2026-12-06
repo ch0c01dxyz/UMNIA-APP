@@ -5,13 +5,17 @@ import (
 	"os"
 )
 
-func lockExisting(path string) (*os.File, error) {
-	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+func openTransitionFile(path string, shared bool) (*os.File, error) {
+	access, mode := unix.O_RDWR, unix.LOCK_EX
+	if shared {
+		access, mode = unix.O_RDONLY, unix.LOCK_SH
+	}
+	fd, err := unix.Open(path, access|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), path)
-	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	if err := unix.Flock(fd, mode|unix.LOCK_NB); err != nil {
 		f.Close()
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypt
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
+import { registerAndProvePair } from './admin-browser-keys.mjs'
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true')
 const principal = randomUUID()
@@ -46,6 +47,14 @@ try {
   const bearer = await result.text()
   assert.equal((await checked).status(), 204)
   await page.getByRole('button', { name: 'Periksa sesi pendaftaran' }).waitFor()
+  await registerAndProvePair({
+    page, origin, principal, bearer, form: 'initial',
+    keyCount: verified => sql(`SELECT count(*) FROM admin_initial.staged_keys k
+      JOIN admin_initial.redemptions r USING (grant_digest)
+      WHERE r.principal_id='${principal}' AND k.retired_at IS NULL AND (k.verified_at IS NOT NULL) = ${verified}`)
+  })
+  await page.getByText('Kedua kunci sudah diverifikasi. Akun Admin masih menunggu aktivasi.').waitFor()
+  assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'`), '0')
   assert.deepEqual(await page.context().cookies(), [])
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
   assert.equal(sql(`SELECT status FROM admin_auth.principals WHERE id='${principal}'`), 'pending')

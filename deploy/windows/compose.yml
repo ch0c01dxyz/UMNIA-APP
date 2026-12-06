@@ -82,7 +82,7 @@ services:
       PGPASSWORD: ${UMNIA_ADMIN_BOOTSTRAP_PASSWORD:-umnia-dev-only}
     volumes:
       - ../../services/admin-api/migrations:/migrations:ro
-    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-1", "-f", "/migrations/001_admin_auth.sql", "-f", "/migrations/002_local_enrollment.sql", "-f", "/migrations/003_restore_revocation.sql", "-f", "/migrations/004_recovery_grants.sql", "-f", "/migrations/005_recovery_redemption.sql"]
+    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-1", "-f", "/migrations/001_admin_auth.sql", "-f", "/migrations/002_local_enrollment.sql", "-f", "/migrations/003_restore_revocation.sql", "-f", "/migrations/004_recovery_grants.sql", "-f", "/migrations/005_recovery_redemption.sql", "-f", "/migrations/006_registration_challenge.sql"]
     depends_on:
       postgres-admin:
         condition: service_healthy

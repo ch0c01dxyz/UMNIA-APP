@@ -183,8 +183,32 @@ SELECT count(*) = 1 AS single_winner FROM (VALUES (sha256('race_a')), (sha256('r
 \else
     DO $$ BEGIN RAISE EXCEPTION 'Expected one valid recovery session'; END $$;
 \endif
+SELECT encode(digest,'hex') AS winning_session FROM (VALUES (sha256('race_a')), (sha256('race_b'))) s(digest)
+    WHERE admin_redemption.recovery_principal(:second,digest) = :staff1
+\gset
+SELECT admin_redemption.begin_registration(:second,decode(:'winning_session','hex'),sha256('primary')) = sha256('staff1')
+    AS started
+\gset
+\if :started
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Registration did not return the principal handle'; END $$;
+\endif
+SELECT admin_redemption.begin_registration(:first,decode(:'winning_session','hex'),sha256('wrong case')) IS NULL
+   AND admin_redemption.begin_registration(:second,sha256('wrong session'),sha256('wrong bearer')) IS NULL
+   AND admin_redemption.begin_registration(:second,decode(:'winning_session','hex'),'short'::bytea) IS NULL
+   AND admin_redemption.begin_registration(:second,decode(:'winning_session','hex'),sha256('primary')) IS NULL
+   AS invalid_options_denied
+\gset
+\if :invalid_options_denied
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Accepted invalid registration request'; END $$;
+\endif
 \connect umnia_admin :bootstrap_user :bootstrap_host
 DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM admin_redemption.bindings WHERE registration_digest=sha256('primary')
+                    AND registration_expires_at BETWEEN clock_timestamp() AND clock_timestamp()+interval '5 minutes')
+       OR has_function_privilege('umnia_admin','admin_redemption.begin_registration(uuid,bytea,bytea)','EXECUTE')
+    THEN RAISE EXCEPTION 'Invalid registration state or privileges'; END IF;
     IF (SELECT count(*) FROM admin_auth.audit_events WHERE action='restore_grant_redeemed') <> 1
        OR EXISTS (SELECT FROM admin_auth.sessions)
        OR EXISTS (SELECT FROM admin_auth.principals WHERE status <> 'disabled')
@@ -193,7 +217,8 @@ END $$;
 UPDATE admin_redemption.bindings SET expires_at = clock_timestamp() - interval '1 second';
 \connect umnia_admin umnia_admin_redeemer :issuer_host
 SELECT NOT EXISTS (SELECT FROM (VALUES (sha256('race_a')), (sha256('race_b'))) cookies(digest)
-    WHERE admin_redemption.recovery_principal(:second,digest) IS NOT NULL) AS expired
+    WHERE admin_redemption.recovery_principal(:second,digest) IS NOT NULL)
+    AND admin_redemption.begin_registration(:second,decode(:'winning_session','hex'),sha256('expired')) IS NULL AS expired
 \gset
 \if :expired
 \else
@@ -201,6 +226,20 @@ SELECT NOT EXISTS (SELECT FROM (VALUES (sha256('race_a')), (sha256('race_b'))) c
 \endif
 \connect umnia_admin :bootstrap_user :bootstrap_host
 UPDATE admin_redemption.bindings SET expires_at = clock_timestamp() + interval '1 minute';
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT admin_redemption.begin_registration(:second,decode(:'winning_session','hex'),sha256('replacement')) = sha256('staff1') AS replaced
+\gset
+\if :replaced
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Could not replace registration challenge'; END $$;
+\endif
+\connect umnia_admin :bootstrap_user :bootstrap_host
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM admin_redemption.bindings WHERE registration_digest=sha256('replacement')
+                    AND registration_expires_at=expires_at)
+       OR EXISTS (SELECT FROM admin_redemption.bindings WHERE registration_digest=sha256('primary'))
+    THEN RAISE EXCEPTION 'Challenge replacement or session deadline incorrect'; END IF;
+END $$;
 \connect umnia_admin umnia_recover_approver :issuer_host
 SELECT admin_recovery.approve_restore_grant(:second,:staff1);
 \connect umnia_admin umnia_admin_redeemer :issuer_host
@@ -213,6 +252,10 @@ SELECT NOT EXISTS (SELECT FROM (VALUES (sha256('race_a')), (sha256('race_b'))) c
 \endif
 \connect umnia_admin :bootstrap_user :bootstrap_host
 ALTER ROLE umnia_admin_redeemer NOLOGIN PASSWORD NULL;
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM admin_redemption.bindings WHERE registration_digest IS NOT NULL)
+    THEN RAISE EXCEPTION 'Challenge survived reapproval'; END IF;
+END $$;
 BEGIN;
 DROP FUNCTION public.fixture_issue_denied(uuid,uuid,text);
 DELETE FROM admin_auth.audit_events WHERE correlation_id IN (:first,:second);

@@ -116,6 +116,103 @@ SELECT admin_recovery.approve_restore_grant(:second,:staff1);
 \connect umnia_admin umnia_issue_console :issuer_host
 SELECT admin_recovery.issue_restore_grant(:second,:staff1,sha256('fixture-two'));
 \connect umnia_admin :bootstrap_user :bootstrap_host
+-- Exercise the fixed service identity over a real authenticated connection.
+ALTER ROLE umnia_admin_redeemer LOGIN PASSWORD :'fixture_password';
+DO $$ BEGIN
+    IF has_table_privilege('umnia_admin_redeemer','admin_redemption.bindings','SELECT,INSERT,UPDATE,DELETE')
+       OR has_schema_privilege('umnia_admin_redeemer','admin_auth','USAGE')
+       OR has_function_privilege('umnia_admin','admin_redemption.redeem_restore_grant(uuid,bytea,bytea)','EXECUTE')
+       OR has_function_privilege('umnia_issue_console','admin_redemption.redeem_restore_grant(uuid,bytea,bytea)','EXECUTE')
+    THEN RAISE EXCEPTION 'Unexpected redemption privileges'; END IF;
+END $$;
+SET SESSION AUTHORIZATION umnia_admin_redeemer;
+DO $$ BEGIN
+    BEGIN
+        PERFORM admin_redemption.recovery_principal(NULL,NULL);
+    EXCEPTION WHEN insufficient_privilege THEN RETURN;
+    END;
+    RAISE EXCEPTION 'Impersonated redeemer was accepted';
+END $$;
+RESET SESSION AUTHORIZATION;
+UPDATE admin_auth.principals SET authorization_version = authorization_version + 1 WHERE id = :staff1;
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT admin_redemption.redeem_restore_grant(:second,sha256('fixture-two'),sha256('stale version')) IS NULL AS stale
+\gset
+\if :stale
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Stale principal version accepted'; END $$;
+\endif
+\connect umnia_admin :bootstrap_user :bootstrap_host
+UPDATE admin_auth.principals SET authorization_version = authorization_version - 1 WHERE id = :staff1;
+UPDATE admin_auth.enrollment_grants SET issued_at = now() - interval '20 minutes', expires_at = now() - interval '1 minute'
+    WHERE grant_digest = sha256('fixture-two');
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT admin_redemption.redeem_restore_grant(:second,sha256('fixture-two'),sha256('expired grant')) IS NULL AS expired_grant
+\gset
+\if :expired_grant
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Expired grant accepted'; END $$;
+\endif
+\connect umnia_admin :bootstrap_user :bootstrap_host
+UPDATE admin_auth.enrollment_grants SET issued_at = now(), expires_at = now() + interval '10 minutes'
+    WHERE grant_digest = sha256('fixture-two');
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT admin_redemption.redeem_restore_grant(:first,sha256('fixture-two'),sha256('old case')) IS NULL
+   AND admin_redemption.redeem_restore_grant(:second,sha256('fixture-one'),sha256('old grant')) IS NULL
+   AND admin_redemption.redeem_restore_grant(:second,sha256('fixture-two'),sha256('fixture-two')) IS NULL AS denied
+\gset
+\if :denied
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Accepted invalid grant'; END $$;
+\endif
+-- Two independent psql sessions race for the same grant. The winner holds its lock until COMMIT.
+\setenv PGHOST :issuer_host
+\setenv PGUSER umnia_admin_redeemer
+\setenv PGDATABASE umnia_admin
+\! set -eu; redeem() { psql -XqAt -v ON_ERROR_STOP=1 -c "BEGIN; SELECT admin_redemption.redeem_restore_grant('f98d8efc-1ed0-43fd-a104-493454a14702',sha256('fixture-two'),sha256('$1')); SELECT pg_sleep(0.3); COMMIT"; }; redeem race_a & pid=$!; redeem race_b && wait "$pid"
+\if :SHELL_ERROR
+    DO $$ BEGIN RAISE EXCEPTION 'Parallel redemption failed'; END $$;
+\endif
+\setenv PGHOST
+\setenv PGUSER
+\setenv PGDATABASE
+SELECT count(*) = 1 AS single_winner FROM (VALUES (sha256('race_a')), (sha256('race_b'))) cookies(digest)
+    WHERE admin_redemption.recovery_principal(:second,digest) = :staff1
+\gset
+\if :single_winner
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Expected one valid recovery session'; END $$;
+\endif
+\connect umnia_admin :bootstrap_user :bootstrap_host
+DO $$ BEGIN
+    IF (SELECT count(*) FROM admin_auth.audit_events WHERE action='restore_grant_redeemed') <> 1
+       OR EXISTS (SELECT FROM admin_auth.sessions)
+       OR EXISTS (SELECT FROM admin_auth.principals WHERE status <> 'disabled')
+    THEN RAISE EXCEPTION 'Incorrect recovery state or audit'; END IF;
+END $$;
+UPDATE admin_redemption.bindings SET expires_at = clock_timestamp() - interval '1 second';
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT NOT EXISTS (SELECT FROM (VALUES (sha256('race_a')), (sha256('race_b'))) cookies(digest)
+    WHERE admin_redemption.recovery_principal(:second,digest) IS NOT NULL) AS expired
+\gset
+\if :expired
+\else
+    DO $ BEGIN RAISE EXCEPTION 'Expired recovery session accepted'; END $;
+\endif
+\connect umnia_admin :bootstrap_user :bootstrap_host
+UPDATE admin_redemption.bindings SET expires_at = clock_timestamp() + interval '1 minute';
+\connect umnia_admin umnia_recover_approver :issuer_host
+SELECT admin_recovery.approve_restore_grant(:second,:staff1);
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT NOT EXISTS (SELECT FROM (VALUES (sha256('race_a')), (sha256('race_b'))) cookies(digest)
+    WHERE admin_redemption.recovery_principal(:second,digest) IS NOT NULL) AS revoked
+\gset
+\if :revoked
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Reapproval left the old session valid'; END $$;
+\endif
+\connect umnia_admin :bootstrap_user :bootstrap_host
+ALTER ROLE umnia_admin_redeemer NOLOGIN PASSWORD NULL;
 BEGIN;
 DROP FUNCTION public.fixture_issue_denied(uuid,uuid,text);
 DELETE FROM admin_auth.audit_events WHERE correlation_id IN (:first,:second);

@@ -10,60 +10,21 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/physicalconsole"
+	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/recoveryhost"
 	"github.com/jackc/pgx/v5"
 )
 
-var uuidText = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 var issuerName = regexp.MustCompile("^umnia_issue_[a-z0-9_]{1,50}$")
 
-func readLine(path string, max int64) (string, error) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("expected a regular local file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return "", errors.New("file changed during inspection")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, max+3))
-	if err != nil {
-		return "", err
-	}
-	s := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
-	if s == "" || int64(len(s)) > max || strings.ContainsAny(s, "\x00\r\n") {
-		return "", errors.New("expected one bounded line")
-	}
-	return s, nil
-}
-
 func checkCase(dir, caseID string) error {
-	closed := errors.New("verify the protected host lock and current restore case")
-	st, err := os.Lstat(dir)
-	if err != nil || !st.IsDir() {
-		return closed
-	}
-	files, err := os.ReadDir(dir)
-	if err != nil || len(files) != 1 || files[0].Name() != "restore.lock" {
-		return closed
-	}
-	st, err = os.Lstat(filepath.Join(dir, "restore.lock"))
-	if err != nil || !st.Mode().IsRegular() || st.Size() != 0 {
-		return closed
-	}
-	current, err := readLine(dir+".case", 36)
+	current, err := recoveryhost.CurrentCase(dir)
 	if err != nil || current != caseID {
-		return closed
+		return errors.New("verify the protected host lock and current restore case")
 	}
 	return nil
 }
@@ -76,7 +37,7 @@ func run() error {
 	flags.StringVar(&caseID, "case", "", "current restore case")
 	flags.StringVar(&principal, "principal", "", "approved principal")
 	if flags.Parse(os.Args[1:]) != nil || flags.NArg() != 0 || !issuerName.MatchString(operator) ||
-		!uuidText.MatchString(caseID) || !uuidText.MatchString(principal) {
+		!recoveryhost.UUID.MatchString(caseID) || !recoveryhost.UUID.MatchString(principal) {
 		return errors.New("supply --operator umnia_issue_NAME --case UUID --principal UUID (lowercase UUIDs)")
 	}
 	if !elevated() {
@@ -93,14 +54,14 @@ func run() error {
 			return errors.New("clear PostgreSQL environment overrides")
 		}
 	}
-	dir, err := stateDirectory()
+	dir, err := recoveryhost.StateDirectory()
 	if err != nil {
 		return errors.New("cannot verify the deployed host state directory")
 	}
 	if err := checkCase(dir, caseID); err != nil {
 		return err
 	}
-	cfg, err := issuerConfig(operator)
+	cfg, err := recoveryhost.DBConfig("UMNIA-Admin-Issuer", operator)
 	if err != nil {
 		return errors.New("cannot verify protected local issuer configuration")
 	}

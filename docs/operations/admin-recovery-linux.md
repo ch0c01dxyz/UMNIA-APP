@@ -60,7 +60,7 @@ sudo mkdir -m 0755 /etc/umnia/admin-state && sudo install -m 0644 /dev/null /etc
 
 Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
 
-Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 007 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 008 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
 
 ~~~sh
 psql -X -h /var/run/postgresql -U umnia_recover_ari -d umnia_admin -v ON_ERROR_STOP=1
@@ -122,11 +122,11 @@ Open `https://rootumnia.localhost:8443/` in the browser at the physical host. Ve
 
 After redemption, connect the primary security key and choose **Daftarkan kunci utama**. Complete the local browser prompt on that device. Remove it, connect a different physical device, and choose **Daftarkan kunci cadangan**. Each device generates a fresh key pair. Record the outcome only. If the tab closes or a save is uncertain, obtain fresh approval and a new code, then register both keys again.
 
-Keep the normal Admin service stopped and the restore lock in place. Both records remain unverified until the sign-in ceremony proves possession of each key. Exercise this workflow on a disposable installation while that verification step is pending.
+In the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped and the restore lock in place after verification. Activation and reopening remain pending.
 
 ## Before releasing the service
 
-The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Login verification with both replacement keys is pending. Leave Admin stopped after invalidation.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Normal Admin sign-in and release authorization are pending. Leave Admin stopped after invalidation.
 
 When the recovery workflow becomes available, require evidence that pre-restore keys, sessions, grants and challenges are rejected. Re-enroll verified operators at the physical console with two new device-generated key pairs each. Only the local one-use grant may be displayed. Keep shell recording, SSH, screen sharing and redirection out of the ceremony. Record operator identities and outcomes without the grant.
 

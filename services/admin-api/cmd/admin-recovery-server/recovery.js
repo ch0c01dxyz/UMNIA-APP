@@ -6,9 +6,11 @@
   const result = document.querySelector("#result");
   const registration = document.querySelector("#registration");
   const register = document.querySelector("#register");
+  const prove = document.querySelector("#prove");
   const step = document.querySelector("#key-step");
   let token;
   let saved = 0;
+  let primaryProved = false;
   async function post(path, credential) {
     const headers = {Authorization: "Bearer " + token};
     if (credential) headers["Content-Type"] = "application/json";
@@ -37,8 +39,9 @@
         result.textContent = "Kunci utama tersimpan.";
       } else {
         register.hidden = true;
-        step.hidden = true;
-        result.textContent = "Kedua kunci tersimpan. Akses Admin tetap terkunci sampai kedua kunci diverifikasi.";
+        step.textContent = "Lepas kunci cadangan, lalu hubungkan kembali kunci utama untuk verifikasi.";
+        result.textContent = "Kedua kunci tersimpan.";
+        prove.hidden = false;
       }
     } catch {
       if (sending) {
@@ -50,7 +53,46 @@
     } finally {
       register.disabled = false;
       check.disabled = false;
-      if (register.hidden) check.focus();
+      if (!prove.hidden) prove.focus();
+      else if (register.hidden) check.focus();
+    }
+  };
+  prove.onclick = async () => {
+    prove.disabled = true;
+    check.disabled = true;
+    let sending = false;
+    try {
+      const options = await (await post("/proof/options")).json();
+      result.textContent = "Ikuti permintaan verifikasi di browser.";
+      const assertion = await navigator.credentials.get({
+        publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+      });
+      const response = assertion.toJSON();
+      sending = true;
+      await post("/proof/finish", response);
+      if (primaryProved) {
+        prove.hidden = true;
+        step.textContent = "Kedua kunci sudah diverifikasi. Akun Admin tetap terkunci.";
+        result.textContent = "Verifikasi kunci cadangan berhasil.";
+      } else {
+        primaryProved = true;
+        step.textContent = "Lepas kunci utama, lalu hubungkan kunci cadangan untuk verifikasi.";
+        prove.textContent = "Verifikasi kunci cadangan";
+        result.textContent = "Verifikasi kunci utama berhasil.";
+      }
+    } catch {
+      if (sending) {
+        prove.hidden = true;
+        step.hidden = true;
+        result.textContent = "Hasil verifikasi belum terkonfirmasi. Minta persetujuan dan kode baru sebelum mengulang pemulihan.";
+      } else {
+        result.textContent = "Verifikasi belum selesai. Periksa kunci yang terhubung dan sesi pemulihan, lalu coba lagi.";
+      }
+    } finally {
+      check.disabled = false;
+      prove.disabled = false;
+      if (prove.hidden) check.focus();
+      else prove.focus();
     }
   };
   async function verify() {

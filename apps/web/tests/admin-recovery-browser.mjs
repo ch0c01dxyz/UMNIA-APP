@@ -54,6 +54,7 @@ try {
   await cdp.send('WebAuthn.enable')
   const challenges = new Set()
   const credentials = new Set()
+  const devices = []
   for (const slot of ['primary', 'spare']) {
     const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
       protocol: 'ctap2', transport: 'usb', hasResidentKey: true, hasUserVerification: true,
@@ -90,10 +91,48 @@ try {
     assert.equal(replayStatus, 403)
     challenges.add(options.challenge)
     credentials.add(response.id)
-    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+    devices.push({ authenticatorId, id: response.id, slot })
+    await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false })
   }
   assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'
     AND verified_at IS NULL AND revoked_at IS NULL`), '2')
+  for (const { authenticatorId, id, slot } of devices) {
+    await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: true })
+    const optionsResponse = page.waitForResponse(res => res.url() === origin + '/proof/options')
+    const finishResponse = page.waitForResponse(res => res.url() === origin + '/proof/finish')
+    const label = slot === 'primary' ? 'Verifikasi kunci utama' : 'Verifikasi kunci cadangan'
+    const button = page.getByRole('button', { name: label })
+    if (slot === 'primary') {
+      await button.waitFor()
+      for (const width of [360, 768, 1440]) {
+        await page.setViewportSize({ width, height: 800 })
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        await page.screenshot({ path: join(process.env.RUNNER_TEMP, `recovery-form-proof-${width}.png`) })
+      }
+    }
+    await button.click()
+    const options = await (await optionsResponse).json()
+    assert.deepEqual(options.allowCredentials.map(key => key.id), [id])
+    const finish = await finishResponse
+    assert.equal(finish.status(), 204)
+    const assertion = finish.request().postDataJSON()
+    assert.equal(assertion.id, id)
+    const client = JSON.parse(Buffer.from(assertion.response.clientDataJSON, 'base64url').toString())
+    assert.equal(client.type, 'webauthn.get')
+    assert.equal(client.challenge, options.challenge)
+    assert.ok(!challenges.has(options.challenge))
+    challenges.add(options.challenge)
+    assert.equal(await page.evaluate(async ({ token, assertion }) => {
+      const res = await fetch('/proof/finish', {method: 'POST',
+        headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+        credentials: 'omit', redirect: 'error', body: JSON.stringify(assertion)})
+      return res.status
+    }, { token: bearer, assertion }), 403)
+    assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'
+      AND verified_at IS NOT NULL AND revoked_at IS NULL`), slot === 'primary' ? '1' : '2')
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+  }
+  assert.equal(sql('SELECT count(*) FROM admin_auth.sessions'), '0')
   await page.reload()
   let replay = await submit()
   if (replay === 429) {

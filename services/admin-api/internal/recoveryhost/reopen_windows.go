@@ -5,12 +5,16 @@ import (
 	"os"
 )
 
-func lockExisting(path string) (*os.File, error) {
+func openTransitionFile(path string, shared bool) (*os.File, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}
-	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	access, share := uint32(windows.GENERIC_READ|windows.GENERIC_WRITE), uint32(0)
+	if shared {
+		access, share = windows.GENERIC_READ, windows.FILE_SHARE_READ
+	}
+	h, err := windows.CreateFile(p, access, share, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
 		return nil, err
 	}

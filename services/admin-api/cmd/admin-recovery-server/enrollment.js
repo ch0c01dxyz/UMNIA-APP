@@ -1,0 +1,72 @@
+(() => {
+  const form = document.querySelector("#redeem");
+  const input = form.elements.code;
+  const submit = form.querySelector("button");
+  const check = document.querySelector("#check");
+  const result = document.querySelector("#result");
+  let token;
+
+  async function checkSession(accepted) {
+    check.disabled = true;
+    try {
+      const response = await fetch("/session", {
+        headers: {Authorization: "Bearer " + token},
+        credentials: "omit", redirect: "error", cache: "no-store",
+      });
+      if (response.status === 403) {
+        token = undefined;
+        form.hidden = false;
+        check.hidden = true;
+        result.textContent = "Sesi pendaftaran berakhir. Minta kode baru dari konsol lokal.";
+        input.focus();
+        return;
+      }
+      if (response.status !== 204) throw Error();
+      result.textContent = accepted
+        ? "Kode diterima. Pendaftaran Admin masih menunggu penyelesaian."
+        : "Sesi pendaftaran aktif. Pendaftaran Admin masih menunggu penyelesaian.";
+    } catch {
+      result.textContent = "Sesi pendaftaran belum terkonfirmasi. Periksa kembali sesi di tab ini.";
+    } finally {
+      check.disabled = false;
+    }
+  }
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    const body = new URLSearchParams({code: input.value});
+    input.value = "";
+    try {
+      const response = await fetch("/redeem", {
+        method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"},
+        body, credentials: "omit", redirect: "error", cache: "no-store",
+      });
+      if (response.status === 429) {
+        result.textContent = "Tunggu sebentar, lalu masukkan kembali kode pendaftaran.";
+        return;
+      }
+      if (!response.ok) throw Error();
+      const bearer = await response.text();
+      if (!/^[A-Za-z0-9_-]{43}$/.test(bearer)) throw Error();
+      token = bearer;
+      form.hidden = true;
+      check.hidden = false;
+      await checkSession(true);
+      if (!check.hidden) check.focus();
+    } catch {
+      result.textContent = "Kode belum terkonfirmasi. Hubungi penerbit kode di konsol lokal.";
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  check.onclick = () => checkSession(false);
+  window.addEventListener("pagehide", () => {
+    token = undefined;
+    input.value = "";
+    form.hidden = false;
+    check.hidden = true;
+    result.textContent = "";
+  });
+})();

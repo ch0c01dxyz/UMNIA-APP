@@ -37,7 +37,7 @@ After verifying the ACLs and the parent directory, initialize the empty director
 New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Out-Null
 ~~~
 
-Before enabling reopening, provision a permanent sibling file `$state.transition` on the verified local volume. Create it once with `New-Item -ItemType File -Path "$state.transition" -ErrorAction Stop`. Set ownership and ACLs to SYSTEM or local Administrators as for issuer secrets. Protect its parent against replacement. Preserve this file across upgrades, and exclude it from backups. Restore and reopening use an exclusive handle on the same file.
+Before enabling reopening, provision a permanent sibling file `$state.transition` on the verified local volume. Create it once with `New-Item -ItemType File -Path "$state.transition" -ErrorAction Stop`. Assign ownership to SYSTEM or local Administrators and restrict write access to these trustees. Grant the dedicated first-enrollment listener read-only access when provisioning it below. Protect its parent against replacement. Preserve this file across upgrades, and exclude it from backups. Restore and reopening use an exclusive handle on the same file.
 
 ## Issue a first-enrollment code
 
@@ -49,7 +49,19 @@ With the host in normal mode, run the following at the elevated physical console
 .\admin-issue-enrollment.exe --operator umnia_issue_ari --principal $principalId
 ~~~
 
-The code expires in ten minutes. If display is interrupted, verify the pending identity again and reissue to supersede the unused code. Browser redemption for first enrollment is still pending. Use the restore procedure for a disabled or previously enrolled identity.
+The code expires in ten minutes. If display is interrupted, verify the pending identity again and reissue to supersede the unused code. Redeem the code in the local browser as described below. Use the restore procedure for a disabled or previously enrolled identity.
+
+## Redeem a first-enrollment code
+
+Apply Admin migrations through 011. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role, require SCRAM over the local Admin database connection, and set its unique password privately. Under `C:\Program Files\UMNIA-Admin-Enrollment`, store the locally trusted certificate chain as `tls.crt`, its private key as `tls.key`, and the role password as `umnia_admin_initial_redeemer.secret` (single UTF-8 line without a BOM). Create a dedicated standard **local** Windows account named `UmniaInitialRedeemer`. Verify that its group memberships exclude Administrators. Use the existing issuer `state-dir.txt` as the single source of the state path. Before changing the Compose bind source or selector, stop the initial and recovery listeners and the normal Admin service. Compare the canonical selector with the resolved bind source before starting the services for the intended mode. On the issuer directory, give the dedicated account traverse, read attributes, read permissions, and synchronize (`X,RA,RC,S`) on this folder only. On that single selector file, grant read (`R`). Use explicit permissions without inheritance to issuer secrets. Protect the separate enrollment directory and its three files against inheritance and assign ownership to SYSTEM or local Administrators. Grant full control only to SYSTEM and local Administrators. Grant the dedicated account read/execute on the directory and read on its files. Give it read/traverse access to the deployed state directory and marker, and read-only access to the sibling `.transition` file. Keep the issuer password files and recovery credentials private to their existing operators.
+
+Sign in locally as `UmniaInitialRedeemer` and run the trusted executable in a standard console. An elevated token or membership in Administrators prevents startup.
+
+~~~powershell
+.\admin-recovery-server.exe --initial-enrollment
+~~~
+
+On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. If interrupted before registering any key, verify the person's pending identity again and issue a fresh code. Reissuance invalidates the previous session. The account stays pending until the two-key registration and activation steps are implemented. Stop this listener before starting a restore.
 
 ## Choose the procedure
 
@@ -117,7 +129,7 @@ Give the OS administrator the two identifiers. Keep passwords and recovery codes
 
 Before an incident, a database administrator creates a dedicated `umnia_issue_NAME` login with no administrative attributes or other memberships and grants it only `umnia_admin_grant_issuer`. Use a unique password set privately through PostgreSQL's interactive password prompt. Ensure the effective host connection requires SCRAM-SHA-256. Reject connections as this role through untrusted sources, including local container sockets. Restrict Docker administration to trusted host administrators.
 
-Provision `C:\Program Files\UMNIA-Admin-Issuer` on the Admin host with inheritance disabled. Give only SYSTEM and the local Administrators group access to this directory and its files. From a trusted local editor with backup, sync and recording disabled, store the resolved state-directory path in `state-dir.txt` and the unique PostgreSQL password in `umnia_issue_NAME.secret`. Each is a single UTF-8 line without a BOM. Set the owner of the directory and each file to SYSTEM or the built-in Administrators group. Verify ownership and access rules before adding the password. Exclude the credential directory from database backups.
+Provision `C:\Program Files\UMNIA-Admin-Issuer` on the Admin host with inheritance disabled. Give SYSTEM and local Administrators full control. For deployments with a first-enrollment listener, apply only the read and traverse exceptions described in [Redeem a first-enrollment code](#redeem-a-first-enrollment-code). Keep issuer password files private to SYSTEM and local Administrators. From a trusted local editor with backup, sync and recording disabled, store the resolved state-directory path in `state-dir.txt` and the unique PostgreSQL password in `umnia_issue_NAME.secret`. Each is a single UTF-8 line without a BOM. Set the owner of the directory and each file to SYSTEM or the built-in Administrators group. Verify ownership and access rules before adding the password. Exclude the credential directory from database backups.
 
 Build `./cmd/admin-issue-recovery` from `services/admin-api` for the host and install the executable in an administrator-controlled directory. At an elevated classic foreground console, the OS administrator runs:
 

@@ -26,7 +26,17 @@ With the host in normal mode, run the following at the elevated physical console
 /usr/local/sbin/admin-issue-enrollment --operator umnia_issue_ari --principal "$principal_id"
 ~~~
 
-The code expires in ten minutes. If display is interrupted, verify the pending identity again and reissue to supersede the unused code. Browser redemption for first enrollment is still pending. Use the restore procedure for a disabled or previously enrolled identity.
+The code expires in ten minutes. If display is interrupted, verify the pending identity again and reissue to supersede the unused code. Redeem the code in the local browser as described below. Use the restore procedure for a disabled or previously enrolled identity.
+
+## Redeem a first-enrollment code
+
+Apply Admin migrations through 011. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role. Provision its matching local service account and require PostgreSQL peer authentication on the Admin socket. Keep that role separate from the recovery listener and issuer logins. Set the permanent transition file to owner `root:umnia_admin_initial_redeemer` and mode `0640`. Grant the service read/traverse access to the state directory. Under `/etc/umnia/admin-enrollment`, install a locally trusted certificate as `tls.crt` and its private key as `tls.key`. Set the directory and key to `root:umnia_admin_initial_redeemer`, with modes `0750` and `0640`, respectively. Install the binary root-owned and run it under the dedicated service account.
+
+~~~sh
+sudo -u umnia_admin_initial_redeemer /usr/local/sbin/admin-recovery-server --initial-enrollment
+~~~
+
+On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. If interrupted before registering any key, verify the person's pending identity again and issue a fresh code. Reissuance invalidates the previous session. The account stays pending until the two-key registration and activation steps are implemented. Stop this listener before starting a restore.
 
 ## Select the incident
 
@@ -39,7 +49,7 @@ The code expires in ten minutes. If display is interrupted, verify the pending i
 
 ## Close Admin for a restore
 
-1. Provision the permanent transition file once in the protected host directory, as root, before enabling reopening. Use `sudo sh -ec 'umask 077; set -C; : > /etc/umnia/admin-state.transition'` for first creation. Verify a regular root-owned file with mode 0600. Preserve the same file across upgrades and exclude it from backups. Restore and reopening lock this file for the duration of each transition.
+1. Provision the permanent transition file once in the protected host directory, as root, before enabling reopening. Use `sudo sh -ec 'umask 077; set -C; : > /etc/umnia/admin-state.transition'` for first creation. Verify a regular root-owned file with mode 0600, or 0640 with the dedicated initial listener as its read-only group. Preserve the same file across upgrades and exclude it from backups. Restore and reopening lock this file for the duration of each transition.
 
 2. Suspend all automatic Admin startup, stop the recovery listener and disable the normal service. Verify that the service is inactive and disabled. Keep the public Business service separate.
 

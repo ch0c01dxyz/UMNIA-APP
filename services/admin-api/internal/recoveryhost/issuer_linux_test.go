@@ -39,7 +39,7 @@ func TestInitialCodeProtectedGate(t *testing.T) {
 	write(marker, "")
 	checkLock := func() {
 		t.Helper()
-		if f, err := lockExisting(lock); err == nil {
+		if f, err := openTransitionFile(lock, false); err == nil {
 			f.Close()
 			t.Fatal("restore was not excluded")
 		}
@@ -66,7 +66,7 @@ func TestInitialCodeProtectedGate(t *testing.T) {
 	if err := IssueInitialCode(dir, &output, func([]byte) error { return errors.New("denied") }); err == nil || output.Len() != 0 {
 		t.Fatal("displayed uncommitted code")
 	}
-	other, err := lockExisting(lock)
+	other, err := openTransitionFile(lock, false)
 	if err != nil {
 		t.Fatal(err)
 	}

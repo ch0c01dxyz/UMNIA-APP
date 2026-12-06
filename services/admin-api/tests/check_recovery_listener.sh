@@ -5,8 +5,7 @@ test "${GITHUB_ACTIONS:-}" = true
 test -f /etc/umnia/admin-state/restore.lock
 test ! -e /etc/umnia/admin-state.case
 test ! -e /etc/umnia/admin-recovery
-test ! -e /etc/umnia/admin-state.transition
-sudo install -m 0600 /dev/null /etc/umnia/admin-state.transition
+test -f /etc/umnia/admin-state.transition
 # A restore failure must keep Admin closed. A competing transition cannot
 # acquire the stable lock until the foreground restore command exits.
 if sudo sh deploy/linux/with-admin-restore-lock.sh /bin/false; then exit 1; fi

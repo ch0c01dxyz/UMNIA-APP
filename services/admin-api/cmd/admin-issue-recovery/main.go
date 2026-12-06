@@ -2,17 +2,12 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"time"
 
 	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/recoveryhost"
-	"github.com/jackc/pgx/v5"
 )
 
 func checkCase(dir, caseID string) error {
@@ -37,42 +32,17 @@ func run() error {
 	if err := checkCase(dir, caseID); err != nil {
 		return err
 	}
-	cfg, err := recoveryhost.DBConfig("UMNIA-Admin-Issuer", operator)
-	if err != nil {
-		return errors.New("cannot verify protected local issuer configuration")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, err := pgx.ConnectConfig(ctx, cfg)
+	conn, err := recoveryhost.ConnectIssuer(ctx, operator)
 	if err != nil {
-		return errors.New("could not authenticate the local issuer")
+		return err
 	}
 	defer conn.Close(ctx)
-	return issueCode(dir, caseID, console, func(digest []byte) error {
+	return recoveryhost.IssueCode(console, func() error { return checkCase(dir, caseID) }, func(digest []byte) error {
 		_, err := conn.Exec(ctx, "SELECT admin_recovery.issue_restore_grant($1::text::uuid,$2::text::uuid,$3)", caseID, principal, digest)
 		return err
 	})
-}
-
-func issueCode(dir, caseID string, console io.Writer, commit func(digest []byte) error) error {
-	if err := checkCase(dir, caseID); err != nil {
-		return err
-	}
-	var raw [32]byte
-	rand.Read(raw[:])
-	code := base64.RawURLEncoding.EncodeToString(raw[:])
-	digest := sha256.Sum256([]byte(code))
-	if err := commit(digest[:]); err != nil {
-		return errors.New("issuance was not confirmed; verify the current case and obtain fresh approval before retrying")
-	}
-	if err := checkCase(dir, caseID); err != nil {
-		return errors.New("issuance committed but host state changed; withhold use and obtain fresh approval")
-	}
-	line := []byte(code + "\n")
-	if n, err := console.Write(line); err != nil || n != len(line) {
-		return errors.New("issuance committed but local display failed; obtain fresh approval")
-	}
-	return nil
 }
 
 func main() {

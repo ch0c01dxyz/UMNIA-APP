@@ -6,20 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
-	"regexp"
-	"strings"
 	"time"
 
-	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/physicalconsole"
 	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/recoveryhost"
 	"github.com/jackc/pgx/v5"
 )
-
-var issuerName = regexp.MustCompile("^umnia_issue_[a-z0-9_]{1,50}$")
 
 func checkCase(dir, caseID string) error {
 	current, err := recoveryhost.CurrentCase(dir)
@@ -30,30 +24,12 @@ func checkCase(dir, caseID string) error {
 }
 
 func run() error {
-	var operator, caseID, principal string
-	flags := flag.NewFlagSet("admin-issue-recovery", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.StringVar(&operator, "operator", "", "dedicated issuer login")
-	flags.StringVar(&caseID, "case", "", "current restore case")
-	flags.StringVar(&principal, "principal", "", "approved principal")
-	if flags.Parse(os.Args[1:]) != nil || flags.NArg() != 0 || !issuerName.MatchString(operator) ||
-		!recoveryhost.UUID.MatchString(caseID) || !recoveryhost.UUID.MatchString(principal) {
-		return errors.New("supply --operator umnia_issue_NAME --case UUID --principal UUID (lowercase UUIDs)")
-	}
-	if !elevated() {
-		return errors.New("an OS administrator at the physical console is required")
-	}
-	console, err := physicalconsole.Open()
+	req, console, err := recoveryhost.OpenIssuerConsole("admin-issue-recovery", os.Args[1:])
 	if err != nil {
-		return errors.New("physical console unavailable")
+		return err
 	}
 	defer console.Close()
-	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(strings.ToUpper(name), "PG") {
-			return errors.New("clear PostgreSQL environment overrides")
-		}
-	}
+	operator, caseID, principal := req.Operator, req.CaseID, req.Principal
 	dir, err := recoveryhost.StateDirectory()
 	if err != nil {
 		return errors.New("cannot verify the deployed host state directory")

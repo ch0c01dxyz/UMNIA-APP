@@ -49,7 +49,17 @@ With the host in normal mode, run the following at the elevated physical console
 .\admin-issue-enrollment.exe --operator umnia_issue_ari --principal $principalId
 ~~~
 
-The code expires in ten minutes. If display is interrupted, verify the pending identity again and reissue to supersede the unused code. Browser redemption for first enrollment is still pending. Use the restore procedure for a disabled or previously enrolled identity.
+The code expires in ten minutes. If display is interrupted, verify the pending identity again and reissue to supersede the unused code. Redeem the code in the local browser as described below. Use the restore procedure for a disabled or previously enrolled identity.
+
+## Redeem a first-enrollment code
+
+Apply Admin migrations through 011. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role, require SCRAM over the local Admin database connection, and set its unique password privately. Under `C:\Program Files\UMNIA-Admin-Enrollment`, store the locally trusted certificate chain as `tls.crt`, its private key as `tls.key`, and the role password as `umnia_admin_initial_redeemer.secret` (single UTF-8 line without a BOM). Protect the directory and files with the same SYSTEM and local Administrators ownership and ACL procedure as the issuer directory. Use the state-directory path already provisioned for the issuer. Start the trusted host binary from the elevated local console.
+
+~~~powershell
+.\admin-recovery-server.exe --initial-enrollment
+~~~
+
+On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. If interrupted before registering any key, verify the person's pending identity again and issue a fresh code. Reissuance invalidates the previous session. The account stays pending until the two-key registration and activation steps are implemented. Stop this listener before starting a restore.
 
 ## Choose the procedure
 

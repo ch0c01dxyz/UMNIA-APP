@@ -9,7 +9,10 @@ state=/etc/umnia/admin-state
 guard=$state.transition
 test -d "$state" && test ! -L "$state" || exit 1
 test -f "$guard" && test ! -L "$guard" || exit 1
-test "$(stat -c '%u:%a' "$guard")" = 0:600
+case "$(stat -c '%u:%a' "$guard")" in
+    0:600|0:640) ;;
+    *) exit 1 ;;
+esac
 exec 9<>"$guard"
 flock -nx 9 || { echo 'Another host transition is in progress.' >&2; exit 1; }
 test "$(find "$state" -mindepth 1 -maxdepth 1 -printf x)" = x

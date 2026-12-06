@@ -23,7 +23,7 @@ const origin = "https://" + host
 type recoveryStore interface {
 	redeem(context.Context, string, [32]byte, [32]byte) bool
 	valid(context.Context, string, [32]byte) bool
-	beginRegistration(context.Context, string, [32]byte, [32]byte) ([]byte,[]byte)
+	beginRegistration(context.Context, string, [32]byte, [32]byte) ([]byte, []byte)
 	finishRegistration(context.Context, string, [32]byte, *registration) bool
 	beginProof(context.Context, string, [32]byte, [32]byte) []byte
 	proofKey(context.Context, string, [32]byte, [32]byte, []byte) ([]byte, []byte)
@@ -80,11 +80,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
-	keyPrefix:=""
- initial := h.readNormal != nil
+	keyPrefix := ""
+	initial := h.readNormal != nil
 	if initial {
-		keyPrefix="/enrollment"
- guard, err := h.readNormal()
+		keyPrefix = "/enrollment"
+		guard, err := h.readNormal()
 		if err != nil {
 			http.Error(w, "Enrollment unavailable", http.StatusServiceUnavailable)
 			return
@@ -104,10 +104,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			io.WriteString(w, page)
 		}
-	case r.Method=="GET" && r.URL.Path=="/key-ceremony.js":
- headers.Set("Content-Type","text/javascript; charset=utf-8")
- io.WriteString(w,keyCeremonyScript)
- case initial && r.Method == "GET" && r.URL.Path == "/enrollment.js":
+	case r.Method == "GET" && r.URL.Path == "/key-ceremony.js":
+		headers.Set("Content-Type", "text/javascript; charset=utf-8")
+		io.WriteString(w, keyCeremonyScript)
+	case initial && r.Method == "GET" && r.URL.Path == "/enrollment.js":
 		headers.Set("Content-Type", "text/javascript; charset=utf-8")
 		io.WriteString(w, enrollmentScript)
 	case !initial && r.Method == "GET" && r.URL.Path == "/recovery.js":
@@ -167,7 +167,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.proofOptions(w, r, c, session, challenge)
 			return
 		}
-		userHandle,excludeID := h.store.beginRegistration(r.Context(), c, session, sha256.Sum256(challenge[:]))
+		userHandle, excludeID := h.store.beginRegistration(r.Context(), c, session, sha256.Sum256(challenge[:]))
 		if len(userHandle) != 32 {
 			http.Error(w, "Recovery denied", http.StatusForbidden)
 			return
@@ -178,7 +178,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		userID := base64.RawURLEncoding.EncodeToString(userHandle)
 		headers.Set("Content-Type", "application/json")
-		options:=map[string]any{
+		options := map[string]any{
 			"rp":               map[string]string{"id": rpID, "name": "UMNIA Admin"},
 			"user":             map[string]string{"id": userID, "name": userID, "displayName": "UMNIA Admin"},
 			"challenge":        base64.RawURLEncoding.EncodeToString(challenge[:]),
@@ -190,12 +190,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"residentKey":             "required",
 				"userVerification":        "required",
 			},
-  }
-  if len(excludeID)>0 {
-   options["excludeCredentials"]=[]map[string]string{{"type":"public-key","id":base64.RawURLEncoding.EncodeToString(excludeID)}}
-  }
-  json.NewEncoder(w).Encode(options)
- case r.Method == "POST" && r.URL.Path == keyPrefix+"/registration/finish":
+		}
+		if len(excludeID) > 0 {
+			options["excludeCredentials"] = []map[string]string{{"type": "public-key", "id": base64.RawURLEncoding.EncodeToString(excludeID)}}
+		}
+		json.NewEncoder(w).Encode(options)
+	case r.Method == "POST" && r.URL.Path == keyPrefix+"/registration/finish":
 		h.finishRegistration(w, r, c)
 	case r.Method == "POST" && r.URL.Path == keyPrefix+"/proof/finish":
 		h.verifyProof(w, r, c)

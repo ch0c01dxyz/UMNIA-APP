@@ -2,8 +2,8 @@ package main
 
 import (
 	"crypto/sha256"
- "encoding/json"
- "encoding/base64"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -67,22 +67,37 @@ func TestInitialRoutesAndGate(t *testing.T) {
 	if w.Code != 200 || !validToken(token) || locked {
 		t.Fatal("redemption failed or lock leaked")
 	}
-	for _,primary:=range [][]byte{nil,[]byte("primary-id")} {
- s.excludeID=primary
- r:=get("/enrollment/registration/options")
- r.Method="POST";r.Header.Set("Origin",origin);r.Header.Set("Authorization","Bearer "+token)
- w=call(h,r)
- var opts struct{Exclude []struct{Type,ID string} `json:"excludeCredentials"`}
- if w.Code!=200 || json.Unmarshal(w.Body.Bytes(),&opts)!=nil {t.Fatal("initial creation options unavailable")}
- if len(primary)==0 && len(opts.Exclude)!=0{t.Fatal("unexpected exclusion on primary registration")}
- if len(primary)>0 && (len(opts.Exclude)!=1 || opts.Exclude[0].ID!=base64.RawURLEncoding.EncodeToString(primary) || opts.Exclude[0].Type!="public-key"){t.Fatal("missing exact primary exclusion on spare registration")}
- }
- for _,path:=range []string{"/enrollment/registration/options","/enrollment/proof/options","/enrollment/proof/finish","/enrollment/registration/finish"} {
- r:=get(path);r.Method="POST"
- if w:=call(h,r);w.Code!=http.StatusForbidden{t.Fatalf("unguarded initial route %s: %d",path,w.Code)}
- recovery:=&handler{store:s,current:func()(string,error){return "case",nil}}
- if w:=call(recovery,r);w.Code!=http.StatusNotFound{t.Fatalf("recovery exposed initial route %s",path)}
- }
+	for _, primary := range [][]byte{nil, []byte("primary-id")} {
+		s.excludeID = primary
+		r := get("/enrollment/registration/options")
+		r.Method = "POST"
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w = call(h, r)
+		var opts struct {
+			Exclude []struct{ Type, ID string } `json:"excludeCredentials"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &opts) != nil {
+			t.Fatal("initial creation options unavailable")
+		}
+		if len(primary) == 0 && len(opts.Exclude) != 0 {
+			t.Fatal("unexpected exclusion on primary registration")
+		}
+		if len(primary) > 0 && (len(opts.Exclude) != 1 || opts.Exclude[0].ID != base64.RawURLEncoding.EncodeToString(primary) || opts.Exclude[0].Type != "public-key") {
+			t.Fatal("missing exact primary exclusion on spare registration")
+		}
+	}
+	for _, path := range []string{"/enrollment/registration/options", "/enrollment/proof/options", "/enrollment/proof/finish", "/enrollment/registration/finish"} {
+		r := get(path)
+		r.Method = "POST"
+		if w := call(h, r); w.Code != http.StatusForbidden {
+			t.Fatalf("unguarded initial route %s: %d", path, w.Code)
+		}
+		recovery := &handler{store: s, current: func() (string, error) { return "case", nil }}
+		if w := call(recovery, r); w.Code != http.StatusNotFound {
+			t.Fatalf("recovery exposed initial route %s", path)
+		}
+	}
 	request := get("/session")
 	request.Header.Set("Authorization", "Bearer "+token)
 	if w := call(h, request); w.Code != 204 || locked {

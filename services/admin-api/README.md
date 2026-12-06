@@ -42,6 +42,12 @@ admin-enroll --operator umnia_enroll_ari --principal 8cd01b65-6379-4de1-8b15-a64
 
 An authorized enrollment operator can also register a pending identity directly. A pending record cannot authenticate. Run `admin-enroll --check-console` by itself for a local console check without database access.
 
+### Issue a first-enrollment code
+
+After confirming the staff identity and pending registration, the OS administrator uses the dedicated host issuer at the physical console. The host must have its sole `normal` marker and the protected transition lock. Migration 010 stores the code digest with a ten-minute expiry. Reissuing replaces the previous unused code for this principal. The account stays pending. Browser redemption for initial enrollment and normal Admin sign-in are still pending.
+
+Use the platform instructions for [Windows](../../docs/operations/admin-recovery-windows.md#issue-a-first-enrollment-code) or [Linux](../../docs/operations/admin-recovery-linux.md#issue-a-first-enrollment-code).
+
 ## Recovery grant issuance
 
 Before deployment, a DBA creates a named issuer login after checking the OS administrator's assignment. For example:
@@ -53,7 +59,7 @@ GRANT umnia_admin_grant_issuer TO umnia_issue_ari WITH INHERIT TRUE, SET FALSE;
 
 Keep this login out of all other groups. Provision authentication according to the host guide. The recovery operator and Admin API must have no access to its credentials. Use a trusted, administrator-installed binary built from `services/admin-api` with `go build -o admin-issue-recovery ./cmd/admin-issue-recovery` (use `-o admin-issue-recovery.exe` on Windows).
 
-After a restore, the recovery operator confirms the case and disabled principal and records a ten-minute approval. A separate OS administrator runs `admin-issue-recovery` at the physical console. Its dedicated database login can issue only after approval. The issuer checks the locked host gate and the external case file, commits the digest, and displays the grant at the console. Reapproval invalidates a previous unused grant for that principal. Browser redemption opens a ten-minute restricted session on the locked host. Registration stores two unverified replacement credentials. Activation and release of the host gate remain pending. See the deployment-specific guides below. PostgreSQL must authenticate the named recovery approver with peer authentication as the matching OS user or with SCRAM. For issuance, PostgreSQL must authenticate OS root over peer or the dedicated issuer login over SCRAM. A trust-only connection cannot authorize either step.
+After a restore, the recovery operator confirms the case and disabled principal and records a ten-minute approval. A separate OS administrator runs `admin-issue-recovery` at the physical console. Its dedicated database login can issue only after approval. The issuer checks the locked host gate and the external case file, commits the digest, and displays the grant at the console. Reapproval invalidates a previous unused grant for that principal. Browser redemption opens a ten-minute restricted session on the locked host. Registration stores two unverified replacement credentials. After proof of both keys, a recovery operator activates the principal and the OS administrator reopens the host gate at the physical console. See the deployment-specific guides below. PostgreSQL must authenticate the named recovery approver with peer authentication as the matching OS user or with SCRAM. For issuance, PostgreSQL must authenticate OS root over peer or the dedicated issuer login over SCRAM. A trust-only connection cannot authorize either step.
 
 Operator recovery guides: [Windows Compose](../../docs/operations/admin-recovery-windows.md) and [native Linux](../../docs/operations/admin-recovery-linux.md).
 

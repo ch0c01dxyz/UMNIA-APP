@@ -160,7 +160,7 @@ function Test-ServiceDefined($Project, $Service) {
   $services = Invoke-ComposeCapture $Project @('config', '--services')
   return (($services -split "`n") | ForEach-Object { $_.Trim() }) -contains $Service
 }
-function Assert-AdminRestoreLocked($Project) {
+function Assert-AdminRestoreLocked($Project, [switch]$ReturnHostState) {
   if (-not (Test-ServiceDefined $Project 'admin-api')) { return }
   # A path on this host cannot attest to a bind source on a remote Docker engine.
   $endpoint = $env:DOCKER_HOST
@@ -194,6 +194,7 @@ function Assert-AdminRestoreLocked($Project) {
   if (Get-ServiceContainerOrNull $Project 'admin-api') {
     throw "Stop admin-api for $Project before starting recovery."
   }
+  if ($ReturnHostState) { return $state.FullName }
 }
 function Test-PostgresReady($Project, $User, $Db) {
   # pg_isready via file compose project itu (routing lewat helper).
@@ -455,8 +456,14 @@ try {
   Write-Step "6. Restore backup ke database baru"
   $newCid = Get-ServiceContainer $NewProject 'postgres-business'
   Invoke-DockerCp $backupFull "${newCid}:/tmp/umnia-backup.dump"
-  Assert-AdminRestoreLocked $OldProject
-  Assert-AdminRestoreLocked $NewProject
+  $caseId = [guid]::NewGuid()
+  $states = @(
+    Assert-AdminRestoreLocked $OldProject -ReturnHostState
+    Assert-AdminRestoreLocked $NewProject -ReturnHostState
+  )
+  foreach ($directory in ($states | Sort-Object -Unique)) {
+    & (Join-Path $PSScriptRoot 'Set-UmniaRestoreCase.ps1') -StateDirectory $directory -CaseId $caseId
+  }
   Invoke-Compose $NewProject @('exec', '-T', 'postgres-business', 'pg_restore', '-U', 'umnia_bootstrap', '-d', 'umnia_business', '--no-owner', '--exit-on-error', '/tmp/umnia-backup.dump')
   Invoke-Compose $NewProject @('exec', '-T', 'postgres-business', 'rm', '-f', '/tmp/umnia-backup.dump')
 

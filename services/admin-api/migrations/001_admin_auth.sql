@@ -143,6 +143,11 @@ BEGIN
               WHERE r.oid = a.grantee AND r.rolname = 'umnia_admin_recovery'
                 AND n.nspowner = 'umnia_admin_migrator'::regrole
                 AND obj_description(n.oid, 'pg_namespace') = 'umnia-admin-recovery-v1'
+          ) AND NOT EXISTS (
+              SELECT FROM pg_roles r JOIN pg_namespace n ON n.nspname = 'admin_issuance'
+              WHERE r.oid = a.grantee AND r.rolname = 'umnia_admin_grant_issuer'
+                AND n.nspowner = 'umnia_admin_migrator'::regrole
+                AND obj_description(n.oid, 'pg_namespace') = 'umnia-admin-issuance-v1'
           )) OR a.privilege_type <> 'CONNECT' OR a.is_grantable)
     ) OR has_database_privilege('umnia_admin', current_database(), 'CREATE,TEMP')
        OR has_schema_privilege('umnia_admin', 'public', 'CREATE')

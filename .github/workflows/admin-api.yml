@@ -5,6 +5,7 @@ on:
       - 'services/admin-api/**'
       - 'deploy/windows/compose.yml'
       - 'deploy/windows/Upgrade-UmniaVolume.ps1'
+      - 'deploy/windows/Set-UmniaRestoreCase.ps1'
       - 'deploy/windows/tests/test-admin-restore-preflight.ps1'
       - 'deploy/windows/initdb/**'
       - 'deploy/linux/umnia-admin-api.service'
@@ -39,6 +40,7 @@ jobs:
         run: |
           go test ./...
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-recovery.exe" ./cmd/admin-issue-recovery
       - name: Verify Compose probes and database recovery
         run: |
           password=$(openssl rand -hex 24)
@@ -56,6 +58,7 @@ jobs:
           bootstrap_sql=(docker compose exec -T postgres-admin psql -X -v ON_ERROR_STOP=1 -U umnia_admin_bootstrap -d umnia_admin)
           "${bootstrap_sql[@]}" < services/admin-api/tests/pending_registration.sql
           "${bootstrap_sql[@]}" < services/admin-api/tests/restore_revocation.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/recovery_grants.sql
           principal_id=$("${bootstrap_sql[@]}" -Atq -c "INSERT INTO admin_auth.principals (user_handle, display_label, platform_role) VALUES (decode(repeat('01', 32), 'hex'), 'CI fixture', 'PLATFORM_OWNER') RETURNING id")
           docker compose run --rm migrate-admin
           test "$("${bootstrap_sql[@]}" -At -c "SELECT id FROM admin_auth.principals WHERE display_label = 'CI fixture'")" = "$principal_id"
@@ -93,6 +96,7 @@ jobs:
           test "$(sudo -u postgres psql -XAt -d umnia_admin -c "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")" = 'retained admin smoke fixture'
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin < services/admin-api/tests/pending_registration.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin < services/admin-api/tests/restore_revocation.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/recovery_grants.sql
           sudo install -d -m 0755 /etc/umnia/admin-state
           sudo touch /etc/umnia/admin-state/normal
           printf 'PGPASSWORD=%s\n' "$UMNIA_ADMIN_DB_PASSWORD" | sudo install -m 0600 /dev/stdin /etc/umnia/admin-api.env

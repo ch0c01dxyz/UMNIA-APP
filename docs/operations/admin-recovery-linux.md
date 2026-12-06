@@ -2,6 +2,10 @@
 
 Work at the physical Linux console. The enrollment operator records pending staff before initial grant issuance. A different named recovery operator verifies identity, approves recovery and records its reason. Keep a case record outside database backups. Do not record enrollment codes, PINs, private keys or connection secrets.
 
+## Verify the operator console
+
+Build the [host command](../../services/admin-api/README.md#local-initial-enrollment) and run `./admin-enroll --check-console` from its directory at a foreground Linux text VT on the host. Keep remote viewing and recording off. Expect `Physical console check passed.` and exit code zero. If the check fails, stop the ceremony and verify the terminal and all three standard streams. This check can run with Admin stopped and the database offline. It does not issue a code or change the restore lock.
+
 ## Provision host state before first startup
 
 Keep `/etc/umnia/admin-state` on persistent host storage outside database backups. On a verified new installation or a reviewed upgrade with known clean restore history, ensure `/etc/umnia` and its parents are root-owned and writable only by trusted administrators. From the physical console, initialize the directory once. The following command stops if the directory already exists. Preserve existing state on upgrades. If restore history is uncertain, keep Admin stopped.
@@ -37,7 +41,16 @@ sudo mkdir -m 0755 /etc/umnia/admin-state && sudo install -m 0644 /dev/null /etc
 
    Expect inactive and disabled. These status commands return nonzero for those expected states. Disabling a unit prevents normal automatic startup; manual starts and deployment automation are still possible. Suspend any other startup mechanism and keep the Admin listener closed. If closure cannot be maintained throughout the restore, stop and escalate. Keep the public Business service separate.
 
-2. Record the backup identifier and restore scope. Perform the separately authorized PostgreSQL restore procedure. Leave Admin disabled. A restored login row or a successful migration is not evidence of valid current access.
+2. Before each actual restore, including a Business-only restore, generate a fresh host case UUID and replace the external case file. Keep the protected parent directory and this file outside every database backup. Stop if any command fails. Record the UUID and backup identifier in the incident record, then perform the authorized restore with Admin stopped.
+
+   ~~~sh
+   sudo sh -ec 'umask 077
+     tmp=$(mktemp /etc/umnia/.restore-case.XXXXXX)
+     cat /proc/sys/kernel/random/uuid > "$tmp"
+     mv -Tf "$tmp" /etc/umnia/admin-state.case
+     sync -f /etc/umnia
+     cat /etc/umnia/admin-state.case'
+   ~~~
 
 3. If the machine restarts or the restore is repeated, verify the service is still inactive before proceeding. Treat each restore as a new recovery case.
 
@@ -45,7 +58,7 @@ sudo mkdir -m 0755 /etc/umnia/admin-state && sudo install -m 0644 /dev/null /etc
 
 Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
 
-Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 003 are installed, run the following at the physical host. Use a fresh case UUID for each restore and keep it in the incident record outside the backup. On interruption, retry the same case with the same operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 004 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. On interruption, retry the same case with the same operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
 
 ~~~sh
 psql -X -h /var/run/postgresql -U umnia_recover_ari -d umnia_admin -v ON_ERROR_STOP=1
@@ -59,6 +72,41 @@ SELECT admin_recovery.invalidate_after_restore(:'restore_case'::uuid);
 ~~~
 
 Record success only after the statement commits. An error leaves the case open. Keep Admin disabled.
+
+## Approve one returning administrator
+
+At the local console, the named recovery operator checks the returning person's identity against the staff roster. Match the case UUID to the external host record and the principal UUID to that person's disabled Admin account. In the same local psql environment used for invalidation, record approval for this person.
+
+~~~sql
+\prompt 'Host restore case UUID: ' restore_case
+\prompt 'Verified Admin principal UUID: ' principal
+SELECT admin_recovery.approve_restore_grant(:'restore_case'::uuid, :'principal'::uuid);
+~~~
+
+Give the OS administrator the two identifiers. Keep passwords and recovery codes out of the handoff. Do not use an earlier case or an initial enrollment to recover this account.
+
+## Issue the local recovery code
+
+Before an incident, a database administrator creates a dedicated `umnia_issue_NAME` login with no password, administrative attributes or other memberships and grants it only `umnia_admin_grant_issuer`. Configure PostgreSQL's first matching local HBA rule for this login to require peer authentication with an explicit mapping from OS user `root` to the login. Reject TCP for this login and all other local identities. For example, for the login `umnia_issue_ari` use these rules before broader rules:
+
+~~~text
+# pg_hba.conf
+local  umnia_admin  umnia_issue_ari                 peer map=umnia_issuer
+host   all          umnia_issue_ari  0.0.0.0/0      reject
+host   all          umnia_issue_ari  ::/0           reject
+# pg_ident.conf
+umnia_issuer  root  umnia_issue_ari
+~~~
+
+Review the effective rules, reload PostgreSQL, and verify the root-owned host configuration and PostgreSQL socket directory before use. Build `./cmd/admin-issue-recovery` from `services/admin-api` and install the resulting binary root-owned under `/usr/local/sbin`. Use an approved root shell retaining the foreground physical text VT. Check the console in that same execution context first. A sudo configuration that allocates a pseudo-terminal will be rejected. Keep existing sudo policy intact.
+
+~~~sh
+/usr/local/sbin/admin-issue-recovery --operator umnia_issue_ari --case "$case_id" --principal "$principal_id"
+~~~
+
+Use the current case and the approved principal UUID in the command. The issuer needs a fresh approval for each issuance. The approval and the resulting code each expire after ten minutes. Only the digest is stored in PostgreSQL. If the commit or display outcome is uncertain, have the recovery operator approve again to invalidate the earlier grant. Never redirect, photograph or copy the code into the incident record.
+
+Issuance leaves the principal disabled and the gate locked. Until the browser redemption and two-key registration workflow ships, exercise issuance on a disposable installation. Keep real recovery cases closed.
 
 ## Before releasing the service
 

@@ -17,7 +17,7 @@ Install `deploy/linux/umnia-admin-api.service` under `/etc/systemd/system/`, run
 
 ## Authentication storage
 
-Both deployment paths apply [the Admin migration](migrations/001_admin_auth.sql) inside a transaction. The restricted login `umnia_admin` can connect and run the probes. The non-login role `umnia_admin_migrator` owns the database and the private `admin_auth` schema. Bootstrap applies migrations on fresh and retained databases. The migration rejects unexpected owners, role memberships or grants. Replay verifies the v1 column and constraint definitions against the installation marker. A future schema-changing migration must account for that marker when the installer replays earlier files. Resolve any reported discrepancy before retrying. Credentials, sessions and grants are initially empty. Staff registration creates only a pending principal. Local login and the host-side restore gate are subsequent tickets.
+Both deployment paths apply [the Admin migration](migrations/001_admin_auth.sql) inside a transaction. The restricted login `umnia_admin` can connect and run the probes. The non-login role `umnia_admin_migrator` owns the database and the private `admin_auth` schema. Bootstrap applies migrations on fresh and retained databases. The migration rejects unexpected owners, role memberships or grants. Replay verifies the v1 column and constraint definitions against the installation marker. A future schema-changing migration must account for that marker when the installer replays earlier files. Resolve any reported discrepancy before retrying. Credentials, sessions and grants are initially empty. Staff registration creates only a pending principal. The host gate remains closed throughout recovery. Local sign-in and grant redemption are pending.
 
 ## Local initial enrollment
 
@@ -40,6 +40,19 @@ Use one stable UUID per person and a case reference. Retry with the same UUID an
 admin-enroll --operator umnia_enroll_ari --principal 8cd01b65-6379-4de1-8b15-a64467902ccf --label "Example staff" --reason "STAFF-123"
 ~~~
 
-An authorized database operator can also register a pending identity directly. The routine only records status and audit; a pending record cannot authenticate. Issuing and displaying a usable grant requires a separate service that enforces the local console boundary even if the operator can connect directly to PostgreSQL. That service, WebAuthn and restore-time credential invalidation are subsequent tickets.
+An authorized enrollment operator can also register a pending identity directly. A pending record cannot authenticate. Run `admin-enroll --check-console` by itself for a local console check without database access.
+
+## Recovery grant issuance
+
+Before deployment, a DBA creates a named issuer login after checking the OS administrator's assignment. For example:
+
+~~~sql
+CREATE ROLE umnia_issue_ari LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT umnia_admin_grant_issuer TO umnia_issue_ari WITH INHERIT TRUE, SET FALSE;
+~~~
+
+Keep this login out of all other groups. Provision authentication according to the host guide. The recovery operator and Admin API must have no access to its credentials. Use a trusted, administrator-installed binary built from `services/admin-api` with `go build -o admin-issue-recovery ./cmd/admin-issue-recovery` (use `-o admin-issue-recovery.exe` on Windows).
+
+After a restore, the recovery operator confirms the case and disabled principal and records a ten-minute approval. A separate OS administrator runs `admin-issue-recovery` at the physical console. Its dedicated database login can issue only after approval. The issuer checks the locked host gate and the external case file, commits the digest, and displays the grant at the console. Reapproval invalidates a previous unused grant for that principal. Browser redemption, fresh two-key registration and release of the host gate remain pending. See the deployment-specific guides below. PostgreSQL must authenticate the named recovery approver with peer authentication as the matching OS user or with SCRAM. For issuance, PostgreSQL must authenticate OS root over peer or the dedicated issuer login over SCRAM. A trust-only connection cannot authorize either step.
 
 Operator recovery guides: [Windows Compose](../../docs/operations/admin-recovery-windows.md) and [native Linux](../../docs/operations/admin-recovery-linux.md).

@@ -16,11 +16,24 @@ import (
 )
 
 func run() error {
+	checkConsole := flag.Bool("check-console", false, "check the physical console without connecting to PostgreSQL")
 	operator := flag.String("operator", "", "dedicated local PostgreSQL enrollment login")
 	principal := flag.String("principal", "", "stable UUID assigned to this staff enrollment")
 	label := flag.String("label", "", "staff display label")
 	reason := flag.String("reason", "", "case reference (no secrets)")
 	flag.Parse()
+	if *checkConsole {
+		if flag.NArg() != 0 || flag.NFlag() != 1 {
+			return errors.New("use --check-console by itself")
+		}
+		console, err := openLocalConsole()
+		if err != nil {
+			return errors.New("an active physical console with direct input and output is required")
+		}
+		defer console.Close()
+		_, err = console.Write([]byte("Physical console check passed.\n"))
+		return err
+	}
 	if flag.NArg() != 0 || !regexp.MustCompile("^umnia_enroll_[a-z0-9_]{1,50}$").MatchString(*operator) || *principal == "" || *label == "" || *reason == "" {
 		return errors.New("supply --operator umnia_enroll_NAME, --principal UUID, --label and --reason")
 	}

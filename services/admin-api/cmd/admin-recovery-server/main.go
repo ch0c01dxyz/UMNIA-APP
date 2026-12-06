@@ -85,7 +85,13 @@ func run() error {
 	directory, role := "UMNIA-Admin-Recovery", "umnia_admin_redeemer"
 	if initial {
 		directory, role = "UMNIA-Admin-Enrollment", "umnia_admin_initial_redeemer"
-		h.current = func() (string, error) { return "", recoveryhost.VerifiedNormal(dir) }
+		h.current = func() (string, error) {
+			active, err := recoveryhost.EnrollmentStateDirectory()
+			if err != nil || active != dir {
+				return "", errors.New("enrollment host state directory changed")
+			}
+			return "", recoveryhost.VerifiedNormal(dir)
+		}
 		h.readNormal = func() (io.Closer, error) { return recoveryhost.ReadTransition(dir) }
 		guard, err := h.readNormal()
 		if err != nil {

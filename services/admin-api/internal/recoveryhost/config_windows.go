@@ -15,8 +15,20 @@ func trustedSID(sid *windows.SID) bool {
 	return sid != nil && (sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid))
 }
 
-// Provision the directory and both files with only SYSTEM and Administrators as trustees.
-func privateObject(path string, directory bool, reader *windows.SID) error {
+const (
+	enrollmentAccount = "UmniaInitialRedeemer"
+	readAccess        = windows.FILE_GENERIC_READ | windows.GENERIC_READ
+	readExecuteAccess = readAccess | windows.FILE_GENERIC_EXECUTE | windows.GENERIC_EXECUTE
+	traverseAccess    = windows.FILE_TRAVERSE | windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL | windows.SYNCHRONIZE
+)
+
+type configAccess struct {
+	reader      *windows.SID
+	mask        uint32
+	inheritable bool
+}
+
+func privateObject(path string, directory bool, access configAccess) error {
 	st, err := os.Lstat(path)
 	if err != nil || st.IsDir() != directory || (!directory && !st.Mode().IsRegular()) {
 		return errors.New("invalid issuer object")
@@ -46,21 +58,38 @@ func privateObject(path string, directory bool, reader *windows.SID) error {
 		if err := windows.GetAce(acl, uint32(i), &ace); err != nil {
 			return err
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !configGrantAllowed((*windows.SID)(unsafe.Pointer(&ace.SidStart)), uint32(ace.Mask), reader) {
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !access.permits((*windows.SID)(unsafe.Pointer(&ace.SidStart)), uint32(ace.Mask), ace.Header.AceFlags) {
 			return errors.New("unexpected issuer ACL trustee")
 		}
 	}
 	return nil
 }
 
-func configGrantAllowed(sid *windows.SID, mask uint32, reader *windows.SID) bool {
+func (access configAccess) permits(sid *windows.SID, mask uint32, flags byte) bool {
 	if trustedSID(sid) {
 		return true
 	}
-	const allowed = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE | windows.GENERIC_READ | windows.GENERIC_EXECUTE
-	return reader != nil && sid.Equals(reader) && mask&^uint32(allowed) == 0
+	const inheritance = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE | windows.INHERIT_ONLY_ACE
+	return access.reader != nil && sid.Equals(access.reader) && mask&^access.mask == 0 && (access.inheritable || flags&inheritance == 0)
 }
 
+func enrollmentReaderSID() (*windows.SID, error) {
+	machine, err := windows.ComputerName()
+	if err != nil {
+		return nil, err
+	}
+	sid, domain, kind, err := windows.LookupSID("", machine+"\\"+enrollmentAccount)
+	if errors.Is(err, windows.ERROR_NONE_MAPPED) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if kind != windows.SidTypeUser || !strings.EqualFold(machine, domain) {
+		return nil, errors.New("unexpected enrollment account")
+	}
+	return sid, nil
+}
 func configReader(directory string) (*windows.SID, error) {
 	if directory != "UMNIA-Admin-Enrollment" {
 		return nil, nil
@@ -75,7 +104,7 @@ func configReader(directory string) (*windows.SID, error) {
 		return nil, err
 	}
 	account, domain, kind, err := user.User.Sid.LookupAccount("")
-	if err != nil || kind != windows.SidTypeUser || !strings.EqualFold(domain, expectedDomain) || !strings.EqualFold(account, "UmniaInitialRedeemer") || token.IsElevated() {
+	if err != nil || kind != windows.SidTypeUser || !strings.EqualFold(domain, expectedDomain) || !strings.EqualFold(account, enrollmentAccount) || token.IsElevated() {
 		return nil, errors.New("run as the dedicated ordinary local enrollment account")
 	}
 	groups, err := token.GetTokenGroups()
@@ -100,30 +129,35 @@ func privateSetting(directory, name string, limit int64) (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(programFiles, directory)
-	if reader != nil {
+	dirAccess := configAccess{reader: reader, mask: readExecuteAccess, inheritable: true}
+	fileAccess := dirAccess
+	if directory == "UMNIA-Admin-Issuer" {
+		sid, err := enrollmentReaderSID()
+		if err != nil {
+			return "", err
+		}
+		dirAccess = configAccess{reader: sid, mask: traverseAccess}
+		if name == "state-dir.txt" {
+			fileAccess = configAccess{reader: sid, mask: readAccess}
+		}
+	}
+	if dirAccess.reader != nil {
 		if err := verifyParents(dir); err != nil {
 			return "", err
 		}
 	}
-	if err := privateObject(dir, true, reader); err != nil {
+	if err := privateObject(dir, true, dirAccess); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, name)
-	if err := privateObject(path, false, reader); err != nil {
+	if err := privateObject(path, false, fileAccess); err != nil {
 		return "", err
 	}
 	return readLine(path, limit)
 }
 
 func StateDirectory() (string, error) {
-	return configuredStateDirectory("UMNIA-Admin-Issuer")
-}
-
-func EnrollmentStateDirectory() (string, error) {
-	return configuredStateDirectory("UMNIA-Admin-Enrollment")
-}
-func configuredStateDirectory(directory string) (string, error) {
-	dir, err := privateSetting(directory, "state-dir.txt", 32767)
+	dir, err := privateSetting("UMNIA-Admin-Issuer", "state-dir.txt", 32767)
 	if err != nil || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || len(filepath.VolumeName(dir)) != 2 ||
 		strings.Contains(dir[2:], ":") || len(dir) <= 3 {
 		return "", errors.New("expected the deployed absolute local state directory")
@@ -133,6 +167,13 @@ func configuredStateDirectory(directory string) (string, error) {
 		return "", errors.New("expected a fixed local drive")
 	}
 	return dir, nil
+}
+
+func EnrollmentStateDirectory() (string, error) {
+	if _, err := configReader("UMNIA-Admin-Enrollment"); err != nil {
+		return "", err
+	}
+	return StateDirectory()
 }
 
 func DBConfig(directory, operator string) (*pgx.ConnConfig, error) {
@@ -167,14 +208,15 @@ func TLSFiles(initial bool) (cert, key string, err error) {
 			return "", "", err
 		}
 	}
+	access := configAccess{reader: reader, mask: readExecuteAccess, inheritable: true}
 	cert, key = filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
-	if err := privateObject(dir, true, reader); err != nil {
+	if err := privateObject(dir, true, access); err != nil {
 		return "", "", err
 	}
-	if err := privateObject(cert, false, reader); err != nil {
+	if err := privateObject(cert, false, access); err != nil {
 		return "", "", err
 	}
-	if err := privateObject(key, false, reader); err != nil {
+	if err := privateObject(key, false, access); err != nil {
 		return "", "", err
 	}
 	return cert, key, nil

@@ -9,19 +9,22 @@ import (
 // LockTransition serializes cooperating host case writers, database restores and
 // reopening. The protected sibling lock file is provisioned once and never replaced.
 func LockTransition(dir string) (*os.File, error) {
-	for parent := filepath.Dir(dir); ; parent = filepath.Dir(parent) {
-		if err := stateObject(parent, true, true); err != nil {
-			return nil, err
-		}
-		if filepath.Dir(parent) == parent {
-			break
-		}
+	return lockTransition(dir, false)
+}
+
+func ReadTransition(dir string) (*os.File, error) {
+	return lockTransition(dir, true)
+}
+
+func lockTransition(dir string, shared bool) (*os.File, error) {
+	if err := verifyParents(dir); err != nil {
+		return nil, err
 	}
 	path := dir + ".transition"
 	if err := stateObject(path, false, false); err != nil {
 		return nil, err
 	}
-	f, err := lockExisting(path)
+	f, err := openTransitionFile(path, shared)
 	if err != nil {
 		return nil, err
 	}
@@ -92,4 +95,16 @@ func verifiedMarker(dir string, verify func(string, bool, bool) error) (string, 
 		return "", errors.New("invalid host marker")
 	}
 	return marker, nil
+}
+
+func verifyParents(dir string) error {
+	for parent := filepath.Dir(dir); ; parent = filepath.Dir(parent) {
+		if err := stateObject(parent, true, true); err != nil {
+			return err
+		}
+		if filepath.Dir(parent) == parent {
+			break
+		}
+	}
+	return nil
 }

@@ -24,3 +24,35 @@ func TestWritableAncestorRejected(t *testing.T) {
 		t.Fatal("accepted shared writable ancestor")
 	}
 }
+
+func TestInitialTLSDirectoryAndKeyProtection(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "admin-enrollment")
+	if err := os.Mkdir(dir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tls.crt", "tls.key"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cert, key, err := tlsFilesUnder(base, true)
+	if os.Geteuid() != 0 {
+		if err == nil {
+			t.Fatal("accepted non-root TLS owner")
+		}
+		return
+	}
+	if err != nil || cert != filepath.Join(dir, "tls.crt") || key != filepath.Join(dir, "tls.key") {
+		t.Fatal("initial TLS directory rejected")
+	}
+	if _, _, err := tlsFilesUnder(base, false); err == nil {
+		t.Fatal("recovery read initial enrollment config")
+	}
+	if err := os.Chmod(key, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tlsFilesUnder(base, true); err == nil {
+		t.Fatal("accepted publicly readable private key")
+	}
+}

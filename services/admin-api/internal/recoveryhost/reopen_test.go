@@ -9,24 +9,24 @@ import (
 
 func TestPermanentTransitionLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "host.transition")
-	if _, err := lockExisting(path); err == nil {
+	if _, err := openTransitionFile(path, false); err == nil {
 		t.Fatal("missing lock file accepted")
 	}
 	if err := os.WriteFile(path, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	first, err := lockExisting(path)
+	first, err := openTransitionFile(path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second, err := lockExisting(path); err == nil {
+	if second, err := openTransitionFile(path, false); err == nil {
 		second.Close()
 		t.Fatal("two writers acquired transition lock")
 	}
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
-	retry, err := lockExisting(path)
+	retry, err := openTransitionFile(path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,5 +103,29 @@ func TestVerifiedTransitionRetryAndRotation(t *testing.T) {
 	write(dir+".case", old)
 	if err := reopenCase(dir, current, verify); err == nil {
 		t.Fatal("confirmed a different case on retry")
+	}
+}
+
+func TestTransitionReadersExcludeWriters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.transition")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := openTransitionFile(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := openTransitionFile(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if writer, err := openTransitionFile(path, false); err == nil {
+		writer.Close()
+		t.Fatal("writer entered active enrollment")
+	}
+	if _, err := first.Write([]byte{1}); err == nil {
+		t.Fatal("reader could modify transition guard")
 	}
 }

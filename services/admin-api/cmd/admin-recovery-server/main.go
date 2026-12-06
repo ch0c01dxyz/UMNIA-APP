@@ -17,9 +17,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const role = "umnia_admin_redeemer"
-
-type database struct{ pool *pgxpool.Pool }
+type database struct {
+	pool    *pgxpool.Pool
+	initial bool
+}
 
 func (db database) query(ctx context.Context, statement string, args ...any) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -29,10 +30,16 @@ func (db database) query(ctx context.Context, statement string, args ...any) boo
 }
 
 func (db database) redeem(ctx context.Context, c string, grant, session [32]byte) bool {
+	if db.initial {
+		return db.query(ctx, "SELECT admin_initial.redeem_initial_grant($1,$2)::text", grant[:], session[:])
+	}
 	return db.query(ctx, "SELECT admin_redemption.redeem_restore_grant($1::text::uuid,$2,$3)::text", c, grant[:], session[:])
 }
 
 func (db database) valid(ctx context.Context, c string, session [32]byte) bool {
+	if db.initial {
+		return db.query(ctx, "SELECT admin_initial.enrollment_principal($1)::text", session[:])
+	}
 	return db.query(ctx, "SELECT admin_redemption.recovery_principal($1::text::uuid,$2)::text", c, session[:])
 }
 
@@ -56,8 +63,9 @@ func (db database) finishRegistration(ctx context.Context, c string, session [32
 }
 
 func run() error {
-	if len(os.Args) != 1 {
-		return errors.New("run admin-recovery-server without arguments")
+	initial := len(os.Args) == 2 && os.Args[1] == "--initial-enrollment"
+	if len(os.Args) != 1 && !initial {
+		return errors.New("run admin-recovery-server without arguments or with --initial-enrollment")
 	}
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
@@ -65,15 +73,33 @@ func run() error {
 			return errors.New("clear PostgreSQL environment overrides")
 		}
 	}
-	dir, err := recoveryhost.StateDirectory()
+	stateDir := recoveryhost.StateDirectory
+	if initial {
+		stateDir = recoveryhost.EnrollmentStateDirectory
+	}
+	dir, err := stateDir()
 	if err != nil {
 		return errors.New("verify the protected host state directory")
 	}
-	current := func() (string, error) { return recoveryhost.VerifiedCase(dir) }
-	if _, err = current(); err != nil {
+	h := &handler{current: func() (string, error) { return recoveryhost.VerifiedCase(dir) }}
+	directory, role := "UMNIA-Admin-Recovery", "umnia_admin_redeemer"
+	if initial {
+		directory, role = "UMNIA-Admin-Enrollment", "umnia_admin_initial_redeemer"
+		h.current = func() (string, error) { return "", recoveryhost.VerifiedNormal(dir) }
+		h.readNormal = func() (io.Closer, error) { return recoveryhost.ReadTransition(dir) }
+		guard, err := h.readNormal()
+		if err != nil {
+			return errors.New("verify the protected host transition lock")
+		}
+		err = recoveryhost.VerifiedNormal(dir)
+		guard.Close()
+		if err != nil {
+			return errors.New("verify the protected normal host marker")
+		}
+	} else if _, err := h.current(); err != nil {
 		return errors.New("verify the protected host lock and current restore case")
 	}
-	cfg, err := recoveryhost.DBConfig("UMNIA-Admin-Recovery", role)
+	cfg, err := recoveryhost.DBConfig(directory, role)
 	if err != nil {
 		return errors.New("verify the dedicated local database configuration")
 	}
@@ -88,7 +114,8 @@ func run() error {
 		return errors.New("cannot initialize local database connection pool")
 	}
 	defer pool.Close()
-	cert, key, err := recoveryhost.TLSFiles()
+	h.store = database{pool: pool, initial: initial}
+	cert, key, err := recoveryhost.TLSFiles(initial)
 	if err != nil {
 		return errors.New("verify the protected TLS files")
 	}
@@ -97,7 +124,7 @@ func run() error {
 		return errors.New("verify the rootumnia.localhost certificate and private key")
 	}
 	server := &http.Server{
-		Handler:           &handler{current: current, store: database{pool}},
+		Handler:           h,
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

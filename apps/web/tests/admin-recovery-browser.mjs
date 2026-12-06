@@ -59,27 +59,41 @@ try {
       protocol: 'ctap2', transport: 'usb', hasResidentKey: true, hasUserVerification: true,
       isUserVerified: true, automaticPresenceSimulation: true,
     } })
-    const result = await page.evaluate(async token => {
-      const res = await fetch('/registration/options', { method: 'POST',
-        headers: { Authorization: 'Bearer ' + token }, credentials: 'omit', redirect: 'error' })
-      if (!res.ok) throw new Error('Registration options failed: ' + res.status)
-      const publicKey = await res.json()
-      const credential = await navigator.credentials.create({
-        publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(publicKey),
-      })
-      const client = JSON.parse(new TextDecoder().decode(credential.response.clientDataJSON))
-      return { id: credential.id, challenge: publicKey.challenge, handle: publicKey.user.id, client }
-    }, bearer)
-    assert.equal(result.client.origin, origin)
-    assert.equal(result.client.type, 'webauthn.create')
-    assert.equal(result.client.challenge, result.challenge)
-    assert.equal(result.handle, createHash('sha256').update(principal).digest('base64url'))
-    assert.ok(!challenges.has(result.challenge) && !credentials.has(result.id), slot)
-    challenges.add(result.challenge)
-    credentials.add(result.id)
+    const optionsResponse = page.waitForResponse(res => res.url() === origin + '/registration/options')
+    const finishResponse = page.waitForResponse(res => res.url() === origin + '/registration/finish')
+    const label = slot === 'primary' ? 'Daftarkan kunci utama' : 'Daftarkan kunci cadangan'
+    if (slot === 'primary') {
+      for (const width of [360, 768, 1440]) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.getByRole('button', { name: label }).waitFor()
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        await page.screenshot({ path: join(process.env.RUNNER_TEMP, `recovery-form-registration-${width}.png`) })
+      }
+    }
+    await page.getByRole('button', { name: label }).click()
+    const options = await (await optionsResponse).json()
+    const finish = await finishResponse
+    assert.equal(finish.status(), 204)
+    const response = finish.request().postDataJSON()
+    const client = JSON.parse(Buffer.from(response.response.clientDataJSON, 'base64url').toString())
+    assert.equal(client.origin, origin)
+    assert.equal(client.type, 'webauthn.create')
+    assert.equal(client.challenge, options.challenge)
+    assert.equal(options.user.id, createHash('sha256').update(principal).digest('base64url'))
+    assert.ok(!challenges.has(options.challenge) && !credentials.has(response.id), slot)
+    const replayStatus = await page.evaluate(async ({ token, response }) => {
+      const res = await fetch('/registration/finish', {method: 'POST',
+        headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+        credentials: 'omit', redirect: 'error', body: JSON.stringify(response)})
+      return res.status
+    }, { token: bearer, response })
+    assert.equal(replayStatus, 403)
+    challenges.add(options.challenge)
+    credentials.add(response.id)
     await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
   }
-  assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'`), '0')
+  assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'
+    AND verified_at IS NULL AND revoked_at IS NULL`), '2')
   await page.reload()
   let replay = await submit()
   if (replay === 429) {

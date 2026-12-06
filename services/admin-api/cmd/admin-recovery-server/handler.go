@@ -24,6 +24,7 @@ type recoveryStore interface {
 	redeem(context.Context, string, [32]byte, [32]byte) bool
 	valid(context.Context, string, [32]byte) bool
 	beginRegistration(context.Context, string, [32]byte, [32]byte) []byte
+	finishRegistration(context.Context, string, [32]byte, *registration) bool
 }
 type handler struct {
 	current func() (string, error)
@@ -161,6 +162,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"userVerification":        "required",
 			},
 		})
+	case r.Method == "POST" && r.URL.Path == "/registration/finish":
+		h.finishRegistration(w, r, c)
 	default:
 		http.NotFound(w, r)
 	}

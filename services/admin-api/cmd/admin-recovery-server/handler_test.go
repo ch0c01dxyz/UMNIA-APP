@@ -34,6 +34,17 @@ func (s *testStore) valid(_ context.Context, c string, session [32]byte) bool {
 	return s.used && s.caseID == c && s.session == session
 }
 
+func (s *testStore) finishRegistration(ctx context.Context, c string, session [32]byte, reg *registration) bool {
+	if !s.valid(ctx, c, session) || reg.challenge != s.challenge {
+		return false
+	}
+	s.challenge = [32]byte{}
+	if s.afterCommit != nil {
+		s.afterCommit()
+	}
+	return true
+}
+
 func (s *testStore) beginRegistration(ctx context.Context, c string, session, challenge [32]byte) []byte {
 	if !s.valid(ctx, c, session) {
 		return nil

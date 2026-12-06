@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/recoveryhost"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -43,22 +44,30 @@ func (db database) valid(ctx context.Context, c string, session [32]byte) bool {
 	return db.query(ctx, "SELECT admin_redemption.recovery_principal($1::text::uuid,$2)::text", c, session[:])
 }
 
-func (db database) beginRegistration(ctx context.Context, c string, session, challenge [32]byte) []byte {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	var userHandle []byte
-	err := db.pool.QueryRow(ctx, "SELECT admin_redemption.begin_registration($1::text::uuid,$2,$3)", c, session[:], challenge[:]).Scan(&userHandle)
-	if err != nil {
-		return nil
+func (db database) keyQuery(ctx context.Context, c, restoreSQL, enrollmentSQL string, args ...any) pgx.Row {
+	if db.initial {
+		return db.pool.QueryRow(ctx, enrollmentSQL, args...)
 	}
-	return userHandle
+	return db.pool.QueryRow(ctx, restoreSQL, append([]any{c}, args...)...)
 }
 
+func (db database) beginRegistration(ctx context.Context, c string, session, challenge [32]byte) ([]byte, []byte) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var userHandle, excludeID []byte
+	row := db.keyQuery(ctx, c,
+		"SELECT admin_redemption.begin_registration($1::text::uuid,$2,$3), NULL::bytea",
+		"SELECT user_handle,exclude_id FROM admin_initial.begin_registration($1,$2)", session[:], challenge[:])
+	if err := row.Scan(&userHandle, &excludeID); err != nil {
+		return nil, nil
+	}
+	return userHandle, excludeID
+}
 func (db database) finishRegistration(ctx context.Context, c string, session [32]byte, reg *registration) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var accepted bool
-	err := db.pool.QueryRow(ctx, "SELECT admin_redemption.finish_registration($1::text::uuid,$2,$3,$4,$5,$6)", c, session[:], reg.challenge[:], reg.id, reg.publicKey, int64(reg.counter)).Scan(&accepted)
+	err := db.keyQuery(ctx, c, "SELECT admin_redemption.finish_registration($1::text::uuid,$2,$3,$4,$5,$6)", "SELECT admin_initial.finish_registration($1,$2,$3,$4,$5)", session[:], reg.challenge[:], reg.id, reg.publicKey, int64(reg.counter)).Scan(&accepted)
 	return err == nil && accepted
 }
 

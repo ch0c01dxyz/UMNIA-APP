@@ -13,11 +13,14 @@ import (
 )
 
 type testStore struct {
-	code, session [32]byte
-	caseID        string
-	used          bool
-	afterCommit   func()
-	challenge     [32]byte
+	code, session  [32]byte
+	caseID         string
+	used           bool
+	afterCommit    func()
+	challenge      [32]byte
+	proofChallenge [32]byte
+	key            []byte
+	verified       bool
 }
 
 func (s *testStore) redeem(_ context.Context, c string, grant, session [32]byte) bool {

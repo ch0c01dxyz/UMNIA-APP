@@ -2,6 +2,8 @@
 
 Work at the physical Linux console. The enrollment operator records pending staff before initial grant issuance. A different named recovery operator verifies identity, approves recovery and records its reason. Keep a case record outside database backups. Do not record enrollment codes, PINs, private keys or connection secrets.
 
+The permanent Admin hostname and WebAuthn RP ID is `rootumnia.localhost`. Preserve it after restoring or replacing the host. Use a locally trusted TLS certificate covering that hostname. Physical key acceptance remains pending; virtual authenticators are used for browser testing.
+
 ## Verify the operator console
 
 Build the [host command](../../services/admin-api/README.md#local-initial-enrollment) and run `./admin-enroll --check-console` from its directory at a foreground Linux text VT on the host. Keep remote viewing and recording off. Expect `Physical console check passed.` and exit code zero. If the check fails, stop the ceremony and verify the terminal and all three standard streams. This check can run with Admin stopped and the database offline. It does not issue a code or change the restore lock.

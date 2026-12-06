@@ -4,6 +4,8 @@ Use this guide at the physical Windows host that runs UMNIA. Keep the incident r
 
 **Roles.** The designated enrollment operator records pending staff before initial grant issuance. A different named recovery operator verifies the person, authorizes recovery and records the case. Assign these duties to different people. A business owner account grants neither authority.
 
+The permanent Admin hostname and WebAuthn RP ID is `rootumnia.localhost`. Preserve it after restoring or replacing the host. Use a locally trusted TLS certificate covering that hostname. Physical key acceptance remains pending; virtual authenticators are used for browser testing.
+
 ## Verify the operator console
 
 Build the [host command](../../services/admin-api/README.md#local-initial-enrollment) and run `.\admin-enroll.exe --check-console` from its directory at a classic foreground Windows console in the active physical session. Keep remote viewing and recording off. Expect `Physical console check passed.` and exit code zero. If the check fails, stop the ceremony and verify the terminal and all three standard streams. This check can run with Admin stopped and the database offline. It does not issue a code or change the restore lock.

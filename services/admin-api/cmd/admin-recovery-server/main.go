@@ -47,6 +47,14 @@ func (db database) beginRegistration(ctx context.Context, c string, session, cha
 	return userHandle
 }
 
+func (db database) finishRegistration(ctx context.Context, c string, session [32]byte, reg *registration) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var accepted bool
+	err := db.pool.QueryRow(ctx, "SELECT admin_redemption.finish_registration($1::text::uuid,$2,$3,$4,$5,$6)", c, session[:], reg.challenge[:], reg.id, reg.publicKey, int64(reg.counter)).Scan(&accepted)
+	return err == nil && accepted
+}
+
 func run() error {
 	if len(os.Args) != 1 {
 		return errors.New("run admin-recovery-server without arguments")

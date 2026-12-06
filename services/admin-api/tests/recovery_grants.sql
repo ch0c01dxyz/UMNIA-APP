@@ -414,6 +414,14 @@ SELECT admin_redemption.begin_proof(:second,:session_hash,sha256('spare proof'))
 \else
     DO $$ BEGIN RAISE EXCEPTION 'Expected spare key'; END $$;
 \endif
+\connect umnia_admin umnia_recover_approver :issuer_host
+SELECT NOT admin_recovery.activate_restored_principal(:second,:staff1) AS incomplete_denied
+\gset
+\if :incomplete_denied
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Activated with only one proven key'; END $$;
+\endif
+\connect umnia_admin umnia_admin_redeemer :issuer_host
 SELECT admin_redemption.finish_proof(:second,:session_hash,sha256('spare proof'),sha256('spare id'),0) AS spare_verified
 \gset
 \if :spare_verified
@@ -426,34 +434,140 @@ SELECT admin_redemption.begin_proof(:second,:session_hash,sha256('after both')) 
 \else
     DO $$ BEGIN RAISE EXCEPTION 'Expected no third proof'; END $$;
 \endif
-\connect umnia_admin umnia_recover_approver :issuer_host
-SELECT admin_recovery.approve_restore_grant(:second,:staff1);
-\connect umnia_admin umnia_admin_redeemer :issuer_host
-SELECT NOT EXISTS (SELECT FROM (VALUES (sha256('race_a')), (sha256('race_b'))) cookies(digest)
-    WHERE admin_redemption.recovery_principal(:second,digest) IS NOT NULL) AS revoked
-\gset
-\if :revoked
-\else
-    DO $$ BEGIN RAISE EXCEPTION 'Reapproval left the old session valid'; END $$;
-\endif
 \connect umnia_admin :bootstrap_user :bootstrap_host
-ALTER ROLE umnia_admin_redeemer NOLOGIN PASSWORD NULL;
-DO $$ BEGIN
-    IF EXISTS (SELECT FROM admin_redemption.bindings WHERE registration_digest IS NOT NULL)
-    THEN RAISE EXCEPTION 'Challenge survived reapproval'; END IF;
-    IF (SELECT count(*) FROM admin_auth.credentials WHERE revoked_at IS NOT NULL AND verified_at IS NOT NULL) <> 2
+CREATE FUNCTION public.fixture_assert(ok boolean, failure text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF ok IS DISTINCT FROM true THEN RAISE EXCEPTION '%', failure; END IF;
+END $$;
+-- Inspect reapproval in its own transaction, then roll it back to exercise activation
+-- against the same pair of keys proven through the registration/assertion functions.
+CREATE FUNCTION public.fixture_check_reapproval() RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+    IF EXISTS (SELECT FROM admin_redemption.bindings)
+       OR (SELECT count(*) FROM admin_auth.credentials WHERE revoked_at IS NOT NULL AND verified_at IS NOT NULL) <> 2
        OR (SELECT count(*) FROM admin_auth.credentials WHERE public_key_cose=sha256('primary key') AND sign_count=43) <> 1
        OR (SELECT count(*) FROM admin_auth.audit_events WHERE action='restore_credential_verified') <> 2
        OR (SELECT count(*) FROM admin_auth.audit_events WHERE action='restore_credential_registered') <> 2
        OR EXISTS (SELECT FROM admin_auth.sessions) OR EXISTS (SELECT FROM admin_auth.principals WHERE status <> 'disabled')
     THEN RAISE EXCEPTION 'Reapproval lost history or left credentials active'; END IF;
 END $$;
+REVOKE ALL ON FUNCTION public.fixture_check_reapproval() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fixture_check_reapproval() TO umnia_recover_approver;
+
+SELECT public.fixture_assert(
+    NOT has_function_privilege('umnia_issue_console','admin_recovery.activate_restored_principal(uuid,uuid)','EXECUTE')
+    AND NOT has_function_privilege('umnia_recover_approver','admin_recovery.ready_to_reopen(uuid,uuid)','EXECUTE')
+    AND NOT has_function_privilege('umnia_admin_redeemer','admin_recovery.activate_restored_principal(uuid,uuid)','EXECUTE')
+    AND NOT has_function_privilege('umnia_admin','admin_recovery.ready_to_reopen(uuid,uuid)','EXECUTE'),
+    'Incorrect activation or readiness privileges');
+SET SESSION AUTHORIZATION umnia_recover_approver;
+DO $$ BEGIN
+    BEGIN PERFORM admin_recovery.activate_restored_principal(NULL,NULL);
+    EXCEPTION WHEN insufficient_privilege THEN RETURN;
+    END;
+    RAISE EXCEPTION 'Unauthenticated operator accepted';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION umnia_issue_console;
+DO $$ BEGIN
+    BEGIN PERFORM admin_recovery.ready_to_reopen(NULL,NULL);
+    EXCEPTION WHEN insufficient_privilege THEN RETURN;
+    END;
+    RAISE EXCEPTION 'Unauthenticated issuer accepted';
+END $$;
+RESET SESSION AUTHORIZATION;
+
+SELECT authorization_version AS old_version FROM admin_auth.principals WHERE id=:staff1
+\gset
+\connect umnia_admin umnia_recover_approver :issuer_host
 BEGIN;
+SELECT admin_recovery.approve_restore_grant(:second,:staff1);
+SELECT public.fixture_check_reapproval();
+SELECT public.fixture_assert(NOT admin_recovery.activate_restored_principal(:second,:staff1),'Reapproved binding accepted');
+ROLLBACK;
+\connect umnia_admin umnia_issue_console :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:second,:staff1),'Readiness before activation');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+INSERT INTO admin_auth.credentials(credential_id,principal_id,public_key_cose)
+    VALUES (sha256('extra id'),:staff1,sha256('extra key'));
+\connect umnia_admin umnia_recover_approver :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.activate_restored_principal(:second,:staff1),'Unapproved key accepted');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+DELETE FROM admin_auth.credentials WHERE credential_id=sha256('extra id');
+\connect umnia_admin umnia_recover_approver :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.activate_restored_principal(:first,:staff1),'Stale case accepted');
+SELECT public.fixture_assert(admin_recovery.activate_restored_principal(:second,:staff1),'Activation failed');
+SELECT public.fixture_assert(admin_recovery.activate_restored_principal(:second,:staff1),'Activation retry failed');
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT public.fixture_assert(admin_redemption.recovery_principal(:second,:session_hash) IS NULL,'Bearer survived activation');
+\connect umnia_admin umnia_issue_console :issuer_host
+SELECT public.fixture_assert(admin_recovery.ready_to_reopen(:second,:staff1),'Current activation not ready');
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:second,:staff2),'Disabled principal considered ready');
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:first,:staff1),'Prior case considered ready');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+SELECT public.fixture_assert(
+    (SELECT authorization_version = :old_version + 1 AND status='active' FROM admin_auth.principals WHERE id=:staff1)
+    AND (SELECT status='disabled' FROM admin_auth.principals WHERE id=:staff2)
+    AND (SELECT count(*)=2 FROM admin_auth.credentials WHERE verified_at IS NOT NULL AND revoked_at IS NULL)
+    AND (SELECT count(*)=1 FROM admin_auth.audit_events WHERE action='restore_principal_activated'
+        AND operator_identity='umnia_recover_approver' AND correlation_id=:second AND target_principal_id=:staff1)
+    AND NOT EXISTS (SELECT FROM admin_auth.sessions), 'Activation changed unrelated access or repeated side effects');
+UPDATE admin_auth.principals SET status='active' WHERE id=:staff2;
+\connect umnia_admin umnia_issue_console :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:second,:staff1),'Unapproved active principal accepted');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+UPDATE admin_auth.principals SET status='disabled' WHERE id=:staff2;
+\connect umnia_admin umnia_recover_approver :issuer_host
+SELECT admin_recovery.approve_restore_grant(:second,:staff2);
+\connect umnia_admin umnia_issue_console :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:second,:staff1),'Live approval accepted');
+SELECT admin_recovery.issue_restore_grant(:second,:staff2,sha256('another grant'));
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:second,:staff1),'Live grant accepted');
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+\set another_session 'sha256(''another session'')'
+SELECT admin_redemption.redeem_restore_grant(:second,sha256('another grant'),:another_session);
+\connect umnia_admin umnia_issue_console :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:second,:staff1),'Live restricted bearer accepted');
+\connect umnia_admin umnia_admin_redeemer :issuer_host
+SELECT admin_redemption.begin_registration(:second,:another_session,sha256('reg one'));
+SELECT admin_redemption.finish_registration(:second,:another_session,sha256('reg one'),sha256('id1'),sha256('key1'),0);
+SELECT admin_redemption.begin_registration(:second,:another_session,sha256('reg two'));
+SELECT admin_redemption.finish_registration(:second,:another_session,sha256('reg two'),sha256('id2'),sha256('key2'),0);
+SELECT admin_redemption.begin_proof(:second,:another_session,sha256('proof one'));
+SELECT admin_redemption.finish_proof(:second,:another_session,sha256('proof one'),sha256('id1'),0);
+SELECT admin_redemption.begin_proof(:second,:another_session,sha256('proof two'));
+SELECT admin_redemption.finish_proof(:second,:another_session,sha256('proof two'),sha256('id2'),0);
+\connect umnia_admin umnia_recover_approver :issuer_host
+SELECT public.fixture_assert(admin_recovery.activate_restored_principal(:second,:staff2),'Second activation failed');
+\connect umnia_admin umnia_issue_console :issuer_host
+BEGIN;
+SELECT public.fixture_assert(admin_recovery.ready_to_reopen(:second,:staff2),'Two activations failed readiness');
+SELECT public.fixture_assert((SELECT count(*)=3 FROM pg_locks l
+    JOIN pg_class c ON c.oid=l.relation JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE l.pid=pg_backend_pid() AND l.granted AND l.mode='ExclusiveLock' AND n.nspname='admin_auth'
+      AND c.relname IN ('principals','credentials','enrollment_grants')), 'Readiness released transaction locks');
+COMMIT;
+\connect umnia_admin :bootstrap_user :bootstrap_host
+UPDATE admin_auth.credentials SET revoked_at=now() WHERE credential_id=sha256('spare id');
+\connect umnia_admin umnia_issue_console :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:second,:staff1),'Revoked spare accepted');
+\connect umnia_admin umnia_recover_approver :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.activate_restored_principal(:second,:staff1),'Revoked activation retry accepted');
+\set third '''f98d8efc-1ed0-43fd-a104-493454a14703'''
+SELECT admin_recovery.invalidate_after_restore(:third);
+SELECT public.fixture_assert(NOT admin_recovery.activate_restored_principal(:second,:staff1),'Prior activation reused');
+\connect umnia_admin umnia_issue_console :issuer_host
+SELECT public.fixture_assert(NOT admin_recovery.ready_to_reopen(:third,:staff1),'New restore inherited readiness');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+ALTER ROLE umnia_admin_redeemer NOLOGIN PASSWORD NULL;
+BEGIN;
+DROP FUNCTION public.fixture_assert(boolean,text);
+DROP FUNCTION public.fixture_check_reapproval();
 DROP FUNCTION public.fixture_issue_denied(uuid,uuid,text);
-DELETE FROM admin_auth.audit_events WHERE correlation_id IN (:first,:second);
+DELETE FROM admin_auth.audit_events WHERE correlation_id IN (:first,:second,:third);
 DELETE FROM admin_auth.credentials WHERE principal_id IN (:staff1,:staff2);
 DELETE FROM admin_auth.enrollment_grants WHERE principal_id IN (:staff1,:staff2);
-DELETE FROM admin_issuance.current_restore WHERE case_id=:second;
+DELETE FROM admin_issuance.current_restore WHERE case_id=:third;
 DELETE FROM admin_auth.principals WHERE id IN (:staff1,:staff2);
 DROP ROLE umnia_issue_console, umnia_recover_approver;
 COMMIT;

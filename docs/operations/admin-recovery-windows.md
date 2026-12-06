@@ -73,7 +73,7 @@ New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Ou
 
 Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
 
-Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 004 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. On interruption, retry the same case with the same operator. Use the host's psql client and the deployment's Admin loopback port (default 5433). Replace the example login and enter its password at the private prompt.
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 005 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the host's psql client and the deployment's Admin loopback port (default 5433). Replace the example login and enter its password at the private prompt.
 
 ~~~powershell
 psql -X -h 127.0.0.1 -p 5433 -U umnia_recover_ari -W -d umnia_admin -v ON_ERROR_STOP=1
@@ -114,7 +114,19 @@ Build `./cmd/admin-issue-recovery` from `services/admin-api` for the host and in
 
 Use the current case and the approved principal UUID in the command. The issuer needs a fresh approval for each issuance. The approval and the resulting code each expire after ten minutes. Only the digest is stored in PostgreSQL. If the commit or display outcome is uncertain, have the recovery operator approve again to invalidate the earlier grant. Never redirect, photograph or copy the code into the incident record.
 
-Issuance leaves the principal disabled and the gate locked. Until the browser redemption and two-key registration workflow ships, exercise issuance on a disposable installation. Keep real recovery cases closed.
+## Redeem the code in the local browser
+
+Have the DBA enable LOGIN for the migration-provisioned `umnia_admin_redeemer` role, set its unique password privately and require SCRAM on its local connection to the Admin database. Apply the same trusted-owner and restricted ACL procedure used for the issuer to a separate directory, `C:\Program Files\UMNIA-Admin-Recovery`. Install the locally trusted certificate chain as `tls.crt`, its matching private key as `tls.key` and the database password as a single UTF-8 line in `umnia_admin_redeemer.secret`. Keep these files outside database backups. The listener uses the protected state-directory setting established for the issuer.
+
+Build the Windows executable from `./cmd/admin-recovery-server` in `services/admin-api` and install it in an administrator-controlled directory. Start it there from the elevated local console.
+
+~~~powershell
+.\admin-recovery-server.exe
+~~~
+
+Open `https://rootumnia.localhost:8443/` in the browser at the physical host. Verify the hostname and certificate. Type the console code into the recovery form and submit once. Keep the result in the same tab. Closing or reloading the page loses browser access to that session. If delivery is interrupted or the code was used already, request a fresh approval and code for the same current case. Record the outcome and case UUID only.
+
+The session permits recovery only. Keep the normal Admin service stopped and the restore lock in place. Two-key replacement and verified reopening are pending. Exercise this sequence on a disposable installation before using a real recovery case.
 
 ## Release criteria
 

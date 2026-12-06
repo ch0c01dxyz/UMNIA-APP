@@ -60,7 +60,7 @@ sudo mkdir -m 0755 /etc/umnia/admin-state && sudo install -m 0644 /dev/null /etc
 
 Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
 
-Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 004 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. On interruption, retry the same case with the same operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 005 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
 
 ~~~sh
 psql -X -h /var/run/postgresql -U umnia_recover_ari -d umnia_admin -v ON_ERROR_STOP=1
@@ -108,7 +108,19 @@ Review the effective rules, reload PostgreSQL, and verify the root-owned host co
 
 Use the current case and the approved principal UUID in the command. The issuer needs a fresh approval for each issuance. The approval and the resulting code each expire after ten minutes. Only the digest is stored in PostgreSQL. If the commit or display outcome is uncertain, have the recovery operator approve again to invalidate the earlier grant. Never redirect, photograph or copy the code into the incident record.
 
-Issuance leaves the principal disabled and the gate locked. Until the browser redemption and two-key registration workflow ships, exercise issuance on a disposable installation. Keep real recovery cases closed.
+## Redeem the code in the local browser
+
+Install the host binary built from `./cmd/admin-recovery-server` at `/usr/local/sbin/admin-recovery-server`, owned by root. Use a dedicated OS account and group named `umnia_admin_redeemer`. Have the DBA enable LOGIN for the matching migration-provisioned PostgreSQL role. Configure local peer authentication for that account on `umnia_admin` and reject its TCP connections before broader HBA rules.
+
+Place the locally trusted certificate chain and matching private key in `/etc/umnia/admin-recovery/tls.crt` and `tls.key`. Give the directory and key to root with group `umnia_admin_redeemer`, modes 0750 and 0640 respectively. Grant that account read access to the current external case file after each atomic replacement and read/traverse access to the locked state directory. Keep control of the case and lock with root. Start the listener from the host console.
+
+~~~sh
+sudo -u umnia_admin_redeemer /usr/local/sbin/admin-recovery-server
+~~~
+
+Open `https://rootumnia.localhost:8443/` in the browser at the physical host. Verify the hostname and certificate. Type the console code into the recovery form and submit once. Keep the result in the same tab. Closing or reloading the page loses browser access to that session. If delivery is interrupted or the code was used already, request a fresh approval and code for the same current case. Record the outcome and case UUID only.
+
+The session permits recovery only. Keep the normal Admin service stopped and the restore lock in place. Two-key replacement and verified reopening are pending. Exercise this sequence on a disposable installation before using a real recovery case.
 
 ## Before releasing the service
 

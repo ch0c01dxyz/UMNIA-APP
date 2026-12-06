@@ -29,3 +29,11 @@ docker compose run --rm migrate-admin
 expect_rejection 'Admin authentication schema definition has changed'
 "${bootstrap[@]}" -c 'ALTER TABLE admin_auth.principals ADD CONSTRAINT principals_user_handle_key UNIQUE (user_handle)'
 docker compose run --rm migrate-admin
+
+for target in 'admin_auth.enrollment_grants bind_issued_grant' 'admin_issuance.approvals revoke_on_approval'; do
+  read -r relation trigger <<<"$target"
+  "${bootstrap[@]}" -c "ALTER TABLE $relation DISABLE TRIGGER $trigger"
+  expect_rejection 'Missing or disabled recovery redemption trigger'
+  "${bootstrap[@]}" -c "ALTER TABLE $relation ENABLE TRIGGER $trigger"
+done
+docker compose run --rm migrate-admin

@@ -1,0 +1,166 @@
+package recoveryhost
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"unsafe"
+
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/sys/windows"
+)
+
+func trustedSID(sid *windows.SID) bool {
+	return sid != nil && (sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid))
+}
+
+// Provision the directory and both files with only SYSTEM and Administrators as trustees.
+func privateObject(path string, directory bool) error {
+	st, err := os.Lstat(path)
+	if err != nil || st.IsDir() != directory || (!directory && !st.Mode().IsRegular()) {
+		return errors.New("invalid issuer object")
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	attrs, err := windows.GetFileAttributes(name)
+	if err != nil || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return errors.New("unexpected issuer reparse point")
+	}
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || !trustedSID(owner) {
+		return errors.New("untrusted issuer object owner")
+	}
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil || acl.AceCount == 0 {
+		return errors.New("invalid issuer ACL")
+	}
+	for i := uint16(0); i < acl.AceCount; i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, uint32(i), &ace); err != nil {
+			return err
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !trustedSID((*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+			return errors.New("unexpected issuer ACL trustee")
+		}
+	}
+	return nil
+}
+
+func privateSetting(directory, name string, limit int64) (string, error) {
+	programFiles, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(programFiles, directory)
+	if err := privateObject(dir, true); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, name)
+	if err := privateObject(path, false); err != nil {
+		return "", err
+	}
+	return readLine(path, limit)
+}
+
+func StateDirectory() (string, error) {
+	dir, err := privateSetting("UMNIA-Admin-Issuer", "state-dir.txt", 32767)
+	if err != nil || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || len(filepath.VolumeName(dir)) != 2 ||
+		strings.Contains(dir[2:], ":") || len(dir) <= 3 {
+		return "", errors.New("expected the deployed absolute local state directory")
+	}
+	root, err := windows.UTF16PtrFromString(filepath.VolumeName(dir) + "\\")
+	if err != nil || windows.GetDriveType(root) != windows.DRIVE_FIXED {
+		return "", errors.New("expected a fixed local drive")
+	}
+	return dir, nil
+}
+
+func DBConfig(directory, operator string) (*pgx.ConnConfig, error) {
+	password, err := privateSetting(directory, operator+".secret", 1024)
+	if err != nil {
+		return nil, err
+	}
+	// Suppress home/passfile lookup and require a server that proves the SCRAM secret.
+	cfg, err := pgx.ParseConfig("host=127.0.0.1 port=5433 dbname=umnia_admin sslmode=disable require_auth=scram-sha-256 password=unused user=" + operator)
+	if err == nil {
+		cfg.Password = password
+	}
+	return cfg, err
+}
+
+func TLSFiles() (cert, key string, err error) {
+	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
+		return "", "", err
+	}
+	dir := filepath.Join(base, "UMNIA-Admin-Recovery")
+	cert, key = filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	if err := privateObject(dir, true); err != nil {
+		return "", "", err
+	}
+	if err := privateObject(cert, false); err != nil {
+		return "", "", err
+	}
+	if err := privateObject(key, false); err != nil {
+		return "", "", err
+	}
+	return cert, key, nil
+}
+
+// The drive root can allow creation of unrelated siblings. A user must never be
+// able to remove an existing child, rewrite a marker, or take over its ancestry.
+func stateObject(path string, directory, ancestor bool) error {
+	st, err := os.Lstat(path)
+	if err != nil || st.IsDir() != directory || (!directory && !st.Mode().IsRegular()) {
+		return errors.New("invalid restore state object")
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	attrs, err := windows.GetFileAttributes(name)
+	if err != nil || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return errors.New("untrusted restore state path")
+	}
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	// Windows system directories can be owned and serviced by TrustedInstaller.
+	trusted := func(sid *windows.SID) bool {
+		return trustedSID(sid) || sid != nil && sid.String() == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || !trusted(owner) {
+		return errors.New("untrusted restore state owner")
+	}
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil {
+		return errors.New("untrusted restore state ACL")
+	}
+	const fileDeleteChild = 0x0040 // FILE_DELETE_CHILD on directory objects.
+	unsafeMask := uint32(windows.GENERIC_ALL | windows.GENERIC_WRITE | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER | fileDeleteChild | windows.FILE_WRITE_ATTRIBUTES | windows.FILE_WRITE_EA)
+	if !ancestor {
+		unsafeMask |= windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA
+	}
+	for i := uint16(0); i < acl.AceCount; i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, uint32(i), &ace); err != nil {
+			return err
+		}
+		if ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Header.AceType == windows.ACCESS_DENIED_ACE_TYPE {
+			continue
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || uint32(ace.Mask)&unsafeMask != 0 && !trusted((*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+			return errors.New("untrusted restore state ACL trustee")
+		}
+	}
+	return nil
+}

@@ -1,0 +1,114 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/recoveryhost"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const role = "umnia_admin_redeemer"
+
+type database struct{ pool *pgxpool.Pool }
+
+func (db database) query(ctx context.Context, statement string, args ...any) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var principal *string
+	return db.pool.QueryRow(ctx, statement, args...).Scan(&principal) == nil && principal != nil
+}
+
+func (db database) redeem(ctx context.Context, c string, grant, session [32]byte) bool {
+	return db.query(ctx, "SELECT admin_redemption.redeem_restore_grant($1::text::uuid,$2,$3)::text", c, grant[:], session[:])
+}
+
+func (db database) valid(ctx context.Context, c string, session [32]byte) bool {
+	return db.query(ctx, "SELECT admin_redemption.recovery_principal($1::text::uuid,$2)::text", c, session[:])
+}
+
+func run() error {
+	if len(os.Args) != 1 {
+		return errors.New("run admin-recovery-server without arguments")
+	}
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(strings.ToUpper(name), "PG") {
+			return errors.New("clear PostgreSQL environment overrides")
+		}
+	}
+	dir, err := recoveryhost.StateDirectory()
+	if err != nil {
+		return errors.New("verify the protected host state directory")
+	}
+	current := func() (string, error) { return recoveryhost.VerifiedCase(dir) }
+	if _, err = current(); err != nil {
+		return errors.New("verify the protected host lock and current restore case")
+	}
+	cfg, err := recoveryhost.DBConfig("UMNIA-Admin-Recovery", role)
+	if err != nil {
+		return errors.New("verify the dedicated local database configuration")
+	}
+	poolConfig, err := pgxpool.ParseConfig(cfg.ConnString())
+	if err != nil {
+		return errors.New("cannot initialize local database connection pool")
+	}
+	poolConfig.ConnConfig = cfg
+	poolConfig.MaxConns = 4
+	pool, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
+	if err != nil {
+		return errors.New("cannot initialize local database connection pool")
+	}
+	defer pool.Close()
+	cert, key, err := recoveryhost.TLSFiles()
+	if err != nil {
+		return errors.New("verify the protected TLS files")
+	}
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil || pair.Leaf == nil || pair.Leaf.VerifyHostname("rootumnia.localhost") != nil || time.Now().Before(pair.Leaf.NotBefore) || !time.Now().Before(pair.Leaf.NotAfter) {
+		return errors.New("verify the rootumnia.localhost certificate and private key")
+	}
+	server := &http.Server{
+		Handler:           &handler{current: current, store: database{pool}},
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}},
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       15 * time.Second,
+		MaxHeaderBytes:    8192,
+		ErrorLog:          log.New(io.Discard, "", 0),
+	}
+	v4, err := net.Listen("tcp4", "127.0.0.1:8443")
+	if err != nil {
+		return errors.New("cannot bind IPv4 recovery listener")
+	}
+	defer v4.Close()
+	v6, err := net.Listen("tcp6", "[::1]:8443")
+	if err != nil {
+		return errors.New("cannot bind IPv6 recovery listener")
+	}
+	defer v6.Close()
+	results := make(chan error, 2)
+	for _, listener := range []net.Listener{v4, v6} {
+		go func() { results <- server.ServeTLS(listener, "", "") }()
+	}
+	<-results
+	server.Close()
+	return errors.New("recovery listener stopped")
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

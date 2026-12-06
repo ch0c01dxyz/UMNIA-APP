@@ -41,6 +41,8 @@ jobs:
         working-directory: services/admin-api
         run: |
           go test ./...
+          go test -c -o "$RUNNER_TEMP/recoveryhost.test" ./internal/recoveryhost
+          sudo "$RUNNER_TEMP/recoveryhost.test" -test.run '^TestInitialCodeProtectedGate$' -test.v
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-recovery.exe" ./cmd/admin-issue-recovery
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-enrollment.exe" ./cmd/admin-issue-enrollment

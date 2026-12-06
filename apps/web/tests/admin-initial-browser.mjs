@@ -64,6 +64,12 @@ try {
   }
   assert.equal(repeated, 403)
   assert.equal(await status(), 204)
+  sql(`UPDATE admin_initial.redemptions SET expires_at=now()-interval '1 second' WHERE principal_id='${principal}'`)
+  const expired = page.waitForResponse(res => res.url() === origin + '/session')
+  await page.getByRole('button', { name: 'Periksa sesi pendaftaran' }).click()
+  assert.equal((await expired).status(), 403)
+  await input.waitFor()
+  assert.equal(await input.inputValue(), '')
   await page.reload()
   assert.ok(await input.isVisible())
   assert.equal(await input.inputValue(), '')

@@ -37,7 +37,7 @@ After verifying the ACLs and the parent directory, initialize the empty director
 New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Out-Null
 ~~~
 
-Before enabling reopening, provision a permanent sibling file `$state.transition` on the verified local volume. Create it once with `New-Item -ItemType File -Path "$state.transition" -ErrorAction Stop`. Set ownership and ACLs to SYSTEM or local Administrators as for issuer secrets. Protect its parent against replacement. Preserve this file across upgrades, and exclude it from backups. Restore and reopening use an exclusive handle on the same file.
+Before enabling reopening, provision a permanent sibling file `$state.transition` on the verified local volume. Create it once with `New-Item -ItemType File -Path "$state.transition" -ErrorAction Stop`. Assign ownership to SYSTEM or local Administrators and restrict write access to these trustees. Grant the dedicated first-enrollment listener read-only access when provisioning it below. Protect its parent against replacement. Preserve this file across upgrades, and exclude it from backups. Restore and reopening use an exclusive handle on the same file.
 
 ## Issue a first-enrollment code
 

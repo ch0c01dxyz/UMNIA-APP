@@ -446,6 +446,9 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
         working-directory: apps/web
+      - name: Verify Admin RP with two virtual security keys
+        run: node --test tests/admin-virtual-keys.test.mjs
+        working-directory: apps/web
       - name: Playwright owner-flow + proxy/session
         # webServer di playwright.config.ts menjalankan dua preview
         # (3000 upstream nyata, 3001 upstream mati); reuseExistingServer

@@ -197,7 +197,7 @@ SELECT NOT EXISTS (SELECT FROM (VALUES (sha256('race_a')), (sha256('race_b'))) c
 \gset
 \if :expired
 \else
-    DO $ BEGIN RAISE EXCEPTION 'Expired recovery session accepted'; END $;
+    DO $$ BEGIN RAISE EXCEPTION 'Expired recovery session accepted'; END $$;
 \endif
 \connect umnia_admin :bootstrap_user :bootstrap_host
 UPDATE admin_redemption.bindings SET expires_at = clock_timestamp() + interval '1 minute';

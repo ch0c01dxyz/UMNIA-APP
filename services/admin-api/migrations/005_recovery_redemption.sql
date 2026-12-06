@@ -37,6 +37,18 @@ CREATE TABLE admin_redemption.bindings (
     expires_at timestamptz,
     CHECK ((session_digest IS NULL) = (expires_at IS NULL))
 );
+\else
+-- Refuse to bless retained sessions if either binding or revocation was disabled.
+DO $retained$
+BEGIN
+    IF EXISTS (SELECT FROM (VALUES
+        ('admin_auth.enrollment_grants'::regclass, 'bind_issued_grant', 'admin_redemption.bind_issued_grant()'::regprocedure),
+        ('admin_issuance.approvals'::regclass, 'revoke_on_approval', 'admin_redemption.revoke_on_approval()'::regprocedure)
+    ) expected(rel, trigger_name, proc)
+    WHERE NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = expected.rel AND t.tgname = expected.trigger_name
+                      AND t.tgfoid = expected.proc AND t.tgenabled IN ('O','A') AND NOT t.tgisinternal))
+    THEN RAISE EXCEPTION 'Missing or disabled recovery redemption trigger'; END IF;
+END $retained$;
 \endif
 
 -- Only grants issued with a known case and principal version can be redeemed.

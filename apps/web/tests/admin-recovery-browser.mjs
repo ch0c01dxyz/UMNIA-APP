@@ -46,8 +46,40 @@ try {
     return (await response).status()
   }
   const session = page.waitForResponse(res => res.url() === origin + '/session')
+  const exchange = page.waitForResponse(res => res.url() === origin + '/redeem')
   assert.ok((await submit()) < 300)
   assert.equal((await session).status(), 204)
+  const bearer = await (await exchange).text()
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  const challenges = new Set()
+  const credentials = new Set()
+  for (const slot of ['primary', 'spare']) {
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+      protocol: 'ctap2', transport: 'usb', hasResidentKey: true, hasUserVerification: true,
+      isUserVerified: true, automaticPresenceSimulation: true,
+    } })
+    const result = await page.evaluate(async token => {
+      const res = await fetch('/registration/options', { method: 'POST',
+        headers: { Authorization: 'Bearer ' + token }, credentials: 'omit', redirect: 'error' })
+      if (!res.ok) throw new Error('Registration options failed: ' + res.status)
+      const publicKey = await res.json()
+      const credential = await navigator.credentials.create({
+        publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(publicKey),
+      })
+      const client = JSON.parse(new TextDecoder().decode(credential.response.clientDataJSON))
+      return { id: credential.id, challenge: publicKey.challenge, handle: publicKey.user.id, client }
+    }, bearer)
+    assert.equal(result.client.origin, origin)
+    assert.equal(result.client.type, 'webauthn.create')
+    assert.equal(result.client.challenge, result.challenge)
+    assert.equal(result.handle, createHash('sha256').update(principal).digest('base64url'))
+    assert.ok(!challenges.has(result.challenge) && !credentials.has(result.id), slot)
+    challenges.add(result.challenge)
+    credentials.add(result.id)
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+  }
+  assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'`), '0')
   await page.reload()
   let replay = await submit()
   if (replay === 429) {

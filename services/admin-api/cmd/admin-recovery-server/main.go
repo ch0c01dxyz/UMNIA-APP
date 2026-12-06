@@ -36,6 +36,17 @@ func (db database) valid(ctx context.Context, c string, session [32]byte) bool {
 	return db.query(ctx, "SELECT admin_redemption.recovery_principal($1::text::uuid,$2)::text", c, session[:])
 }
 
+func (db database) beginRegistration(ctx context.Context, c string, session, challenge [32]byte) []byte {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var userHandle []byte
+	err := db.pool.QueryRow(ctx, "SELECT admin_redemption.begin_registration($1::text::uuid,$2,$3)", c, session[:], challenge[:]).Scan(&userHandle)
+	if err != nil {
+		return nil
+	}
+	return userHandle
+}
+
 func run() error {
 	if len(os.Args) != 1 {
 		return errors.New("run admin-recovery-server without arguments")
@@ -74,7 +85,7 @@ func run() error {
 		return errors.New("verify the protected TLS files")
 	}
 	pair, err := tls.LoadX509KeyPair(cert, key)
-	if err != nil || pair.Leaf == nil || pair.Leaf.VerifyHostname("rootumnia.localhost") != nil || time.Now().Before(pair.Leaf.NotBefore) || !time.Now().Before(pair.Leaf.NotAfter) {
+	if err != nil || pair.Leaf == nil || pair.Leaf.VerifyHostname(rpID) != nil || time.Now().Before(pair.Leaf.NotBefore) || !time.Now().Before(pair.Leaf.NotAfter) {
 		return errors.New("verify the rootumnia.localhost certificate and private key")
 	}
 	server := &http.Server{

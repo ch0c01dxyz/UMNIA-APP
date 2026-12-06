@@ -3,6 +3,7 @@ on:
   push:
     paths: &paths
       - 'services/admin-api/**'
+      - 'apps/web/tests/admin-recovery-browser.mjs'
       - 'deploy/windows/compose.yml'
       - 'deploy/windows/Upgrade-UmniaVolume.ps1'
       - 'deploy/windows/Set-UmniaRestoreCase.ps1'
@@ -41,6 +42,7 @@ jobs:
           go test ./...
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-recovery.exe" ./cmd/admin-issue-recovery
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-recovery-server.exe" ./cmd/admin-recovery-server
       - name: Verify Compose probes and database recovery
         run: |
           password=$(openssl rand -hex 24)
@@ -125,6 +127,19 @@ jobs:
           done
           test "$(systemctl show umnia-admin-api -p ExecMainStatus --value)" = 78
           systemctl is-failed --quiet umnia-admin-api
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Verify the local recovery form against native PostgreSQL
+        run: |
+          (cd apps/web && npm ci --legacy-peer-deps --ignore-scripts)
+          bash services/admin-api/tests/check_recovery_listener.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: empty-local-recovery-form
+          path: ${{ runner.temp }}/recovery-form-*.png
       - name: Clean up runner fixture
         if: always()
         run: |

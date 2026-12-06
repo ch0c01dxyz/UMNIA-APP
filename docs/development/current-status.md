@@ -2,6 +2,22 @@
 
 Snapshot: 2026-12-02. The integration branch includes per-business rental late-fee settings, per-draft payments and reversals, the workspace payment summary, Finance Basic activation, the Inventory Basic pilot, and the Admin API health and readiness endpoints.
 
+## Remaining work at the 6 December 2026 checkpoint
+
+The [fast-track plan](../../FAST_TRACK.md) defines the release sequence. [PR 30](https://github.com/ch0c01dxyz/UMNIA-APP/pull/30) is integrated on `f1-03-identity`. It demonstrated the permanent Admin hostname with two virtual authenticators. The integrated recovery path already supports pending staff registration, restore lockout, access invalidation, independent approval and local-console code issuance. The restricted browser exchange is in development.
+
+| Milestone | Work and acceptance still outstanding |
+| --- | --- |
+| Local Admin | Complete the restricted exchange and review it on both operating systems. Finish initial enrollment, primary and spare registration, verification of both new keys, sign-in, session checks, logout, revocation, and one-key and two-key loss. Verify failed-attempt audit and throttling. Complete the runbooks with a full restore, interruption, second restore, Business-only restore and denial from the public site and a second host. Physical-key acceptance awaits hardware. |
+| F1 and F2 release evidence | Carry forward the existing workspace, invitation, module, isolation and rental walkthrough evidence. Close gaps for the release candidate across Windows Compose and native Linux. Demonstrate concurrent stock and asset operations, effective prices, partial/damaged/lost returns, reconciled payments and refunds, reports, and audited corrections with separate approval. Verify the applicable tax rule and save the transaction rule snapshot before using real pilot charges. |
+| Limited business pilot | Run the accepted Rental, Customer, Inventory Basic and Finance Basic flow with pilot operators. Record issues, verify corrections and obtain acceptance before broadening use. |
+| F3 data and recovery | Exercise checkpoints, backup integrity, point-in-time recovery and retained history. Measure recovery time and data loss on a disposable restore. Demonstrate isolated simulation without production writes, payments or outbound notifications. |
+| F3 AI and portability | Implement and verify managed AI via the router and direct-provider BYOK, input/output validation, authorized tools and tenant/file isolation. Complete user-format import/export and migration previews for module editions. Preserve history across downgrade and enable Finance Advanced when its data requirements are met. |
+| F4 release operations | Reconcile metering, subscriptions, per-module pricing, promotions, quotas and access. Complete mobile PWA, white-label and capability-aware APIs. Validate monitoring, restore procedures, rollback, load and incident handling for production rollout. |
+| F4 module expansion | Build reusable Booking, then Karaoke, Spa, Billiard, Cinema, Restaurant, Supplier and HR. Validate each module's domain rules, integration and acceptance tests. Payroll deductions require reviewed applicable rules. |
+
+The existing checkpoints below identify completed portions of these milestones. A release date and production acceptance remain open.
+
 ## Current integration
 
 - Staff can record a full or partial return against the component roster saved at handover. The set stays out until staff resolve every component. The business chooses which courier date counts for lateness. Recording a receipt leaves payments unchanged. [PR #21](https://github.com/ch0c01dxyz/UMNIA-APP/pull/21)

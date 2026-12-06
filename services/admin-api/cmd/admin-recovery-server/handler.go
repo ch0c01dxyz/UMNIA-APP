@@ -25,6 +25,9 @@ type recoveryStore interface {
 	valid(context.Context, string, [32]byte) bool
 	beginRegistration(context.Context, string, [32]byte, [32]byte) []byte
 	finishRegistration(context.Context, string, [32]byte, *registration) bool
+	beginProof(context.Context, string, [32]byte, [32]byte) []byte
+	proofKey(context.Context, string, [32]byte, [32]byte, []byte) ([]byte, []byte)
+	finishProof(context.Context, string, [32]byte, [32]byte, []byte, uint32) bool
 }
 type handler struct {
 	current func() (string, error)
@@ -126,7 +129,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	case r.Method == "POST" && r.URL.Path == "/registration/options":
+	case r.Method == "POST" && (r.URL.Path == "/registration/options" || r.URL.Path == "/proof/options"):
 		session, ok := sessionDigest(r)
 		if !ok || r.Header.Get("Origin") != origin {
 			http.Error(w, "Forbidden", http.StatusForbidden)
@@ -138,6 +141,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var challenge [32]byte
 		rand.Read(challenge[:])
+		if r.URL.Path == "/proof/options" {
+			h.proofOptions(w, r, c, session, challenge)
+			return
+		}
 		userHandle := h.store.beginRegistration(r.Context(), c, session, sha256.Sum256(challenge[:]))
 		if len(userHandle) != 32 {
 			http.Error(w, "Recovery denied", http.StatusForbidden)
@@ -164,6 +171,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == "POST" && r.URL.Path == "/registration/finish":
 		h.finishRegistration(w, r, c)
+	case r.Method == "POST" && r.URL.Path == "/proof/finish":
+		h.verifyProof(w, r, c)
 	default:
 		http.NotFound(w, r)
 	}

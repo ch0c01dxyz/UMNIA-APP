@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/recoveryhost"
 )
 
 func TestIssueOnlyToLockedApprovedConsole(t *testing.T) {
@@ -37,7 +39,7 @@ func TestIssueOnlyToLockedApprovedConsole(t *testing.T) {
 			}
 			var console bytes.Buffer
 			var got []byte
-			err := issueCode(dir, current, &console, func(digest []byte) error {
+			err := recoveryhost.IssueCode(&console, func() error { return checkCase(dir, current) }, func(digest []byte) error {
 				got = bytes.Clone(digest)
 				if console.Len() != 0 {
 					t.Fatal("output preceded confirmed commit")

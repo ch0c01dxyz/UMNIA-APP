@@ -16,6 +16,18 @@ Keep `/etc/umnia/admin-state` on persistent host storage outside database backup
 sudo mkdir -m 0755 /etc/umnia/admin-state && sudo install -m 0644 /dev/null /etc/umnia/admin-state/normal
 ~~~
 
+## Issue a first-enrollment code
+
+Complete Admin migration 010. The enrollment operator registers the staff member with `admin-enroll`. The OS administrator checks the person's identity and pending UUID against the staff roster. Build `./cmd/admin-issue-enrollment` from `services/admin-api` and install it root-owned under `/usr/local/sbin`. Configure the root peer mapping described under [Issue the local recovery code](#issue-the-local-recovery-code). Provision the permanent transition file described under [Close Admin for a restore](#close-admin-for-a-restore) before first issuance.
+
+With the host in normal mode, run the following at the elevated physical console, substituting the pending staff UUID. Keep the code on that console. Record the operator, staff UUID and outcome in the enrollment record.
+
+~~~sh
+/usr/local/sbin/admin-issue-enrollment --operator umnia_issue_ari --principal "$principal_id"
+~~~
+
+The code expires in ten minutes. If display is interrupted, verify the pending identity again and reissue to supersede the unused code. Browser redemption for first enrollment is still pending. Use the restore procedure for a disabled or previously enrolled identity.
+
 ## Select the incident
 
 | Event | Operator action |

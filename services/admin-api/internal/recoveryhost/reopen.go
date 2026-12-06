@@ -41,36 +41,55 @@ func ReopenVerifiedCase(dir, caseID string) error {
 }
 
 func reopenCase(dir, caseID string, verify func(string, bool, bool) error) error {
-	if err := verify(dir, true, false); err != nil {
-		return err
-	}
 	if err := verify(dir+".case", false, false); err != nil {
 		return err
 	}
-	files, err := os.ReadDir(dir)
-	if err != nil || len(files) != 1 {
-		return errors.New("expected exactly one host marker")
-	}
-	marker := files[0].Name()
-	if marker != "restore.lock" && marker != "normal" {
-		return errors.New("unexpected host marker")
-	}
-	path := filepath.Join(dir, marker)
-	if err := verify(path, false, false); err != nil {
+	marker, err := verifiedMarker(dir, verify)
+	if err != nil {
 		return err
-	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-		return errors.New("invalid host marker")
 	}
 	current, err := readLine(dir+".case", 36)
 	if err != nil || !UUID.MatchString(caseID) || current != caseID {
 		return errors.New("current host restore case differs")
 	}
 	if marker == "restore.lock" {
-		if err := renameMarker(path, filepath.Join(dir, "normal")); err != nil {
+		if err := renameMarker(filepath.Join(dir, marker), filepath.Join(dir, "normal")); err != nil {
 			return err
 		}
 	}
 	return syncMarkerDirectory(dir)
+}
+
+func VerifiedNormal(dir string) error {
+	marker, err := verifiedMarker(dir, stateObject)
+	if err != nil {
+		return err
+	}
+	if marker != "normal" {
+		return errors.New("normal host gate required")
+	}
+	return nil
+}
+
+func verifiedMarker(dir string, verify func(string, bool, bool) error) (string, error) {
+	if err := verify(dir, true, false); err != nil {
+		return "", err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		return "", errors.New("expected exactly one host marker")
+	}
+	marker := files[0].Name()
+	if marker != "restore.lock" && marker != "normal" {
+		return "", errors.New("unexpected host marker")
+	}
+	path := filepath.Join(dir, marker)
+	if err := verify(path, false, false); err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		return "", errors.New("invalid host marker")
+	}
+	return marker, nil
 }

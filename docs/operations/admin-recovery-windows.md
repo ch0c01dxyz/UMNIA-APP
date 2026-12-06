@@ -39,6 +39,18 @@ New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Ou
 
 Before enabling reopening, provision a permanent sibling file `$state.transition` on the verified local volume. Create it once with `New-Item -ItemType File -Path "$state.transition" -ErrorAction Stop`. Set ownership and ACLs to SYSTEM or local Administrators as for issuer secrets. Protect its parent against replacement. Preserve this file across upgrades, and exclude it from backups. Restore and reopening use an exclusive handle on the same file.
 
+## Issue a first-enrollment code
+
+Complete Admin migration 010. The enrollment operator registers the staff member with `admin-enroll`. The OS administrator checks the person's identity and pending UUID against the staff roster. Build `./cmd/admin-issue-enrollment` from `services/admin-api` for the Windows host. Install the executable in an administrator-controlled directory. Use the protected issuer configuration and SCRAM login described under [Issue the local recovery code](#issue-the-local-recovery-code).
+
+With the host in normal mode, run the following at the elevated physical console, substituting the pending staff UUID. Keep the code on that console. Record the operator, staff UUID and outcome in the enrollment record.
+
+~~~powershell
+.\admin-issue-enrollment.exe --operator umnia_issue_ari --principal $principalId
+~~~
+
+The code expires in ten minutes. If display is interrupted, verify the pending identity again and reissue to supersede the unused code. Browser redemption for first enrollment is still pending. Use the restore procedure for a disabled or previously enrolled identity.
+
 ## Choose the procedure
 
 - **One key lost, one available.** The recovery operator records the loss and arranges revocation of the missing credential and existing sessions before a replacement is registered. The affected administrator keeps the spare and verifies it personally. Key management is a planned feature.

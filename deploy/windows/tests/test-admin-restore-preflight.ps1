@@ -43,11 +43,30 @@ try {
   Remove-Item -LiteralPath $normal
   $resolved = Assert-AdminRestoreLocked $NewProject -ReturnHostState
   $recordCase = Join-Path $PSScriptRoot '../Set-UmniaRestoreCase.ps1'
+  $null = New-Item -ItemType File -Path "$gate.transition"
   $first = & $recordCase -StateDirectory $resolved
   $second = & $recordCase -StateDirectory $resolved
   if ($first -eq $second -or [guid]::Parse($second).ToString('D') -cne [IO.File]::ReadAllText("$gate.case")) {
     throw 'Each new restore must replace the external case UUID before restoring.'
   }
+  [IO.File]::Move($lock, $normal)
+  $null = & $recordCase -StateDirectory $resolved -CloseGate -Restore {
+    if (!(Test-Path -LiteralPath (Join-Path $gate 'restore.running')) -or (Test-Path -LiteralPath $normal)) { throw 'Gate did not close.' }
+    try { $competing = [IO.File]::Open("$gate.transition", 'Open', 'ReadWrite', 'None') }
+    catch [IO.IOException] { return }
+    $competing.Dispose()
+    throw 'Restore did not retain the transition lock.'
+  }
+  try { & $recordCase -StateDirectory $resolved -Restore { throw 'restore fixture failure' } | Out-Null }
+  catch { if ($_.Exception.Message -ne 'restore fixture failure') { throw } }
+  if (Test-Path -LiteralPath $lock) { throw 'Failed restore permitted recovery.' }
+  $failedCase = [IO.File]::ReadAllText("$gate.case")
+  try { & $recordCase -StateDirectory $resolved -RetryInterrupted -Restore { pwsh -NoProfile -Command 'exit 3' } | Out-Null }
+  catch { if ($_.Exception.Message -notmatch 'status 3|exit code 3') { throw } }
+  if (!(Test-Path -LiteralPath (Join-Path $gate 'restore.running'))) { throw 'Native restore failure permitted recovery.' }
+  $null = & $recordCase -StateDirectory $resolved -RetryInterrupted -Restore { }
+  if ([IO.File]::ReadAllText("$gate.case") -ceq $failedCase) { throw 'Interrupted retry reused a case.' }
+  if (!(Test-Path -LiteralPath $lock)) { throw 'Completed retry did not permit recovery.' }
   Set-Content -LiteralPath $lock -Value 'invalid'
   Expect-Denied 'Close the Admin host gate'
   Set-Content -LiteralPath $ComposeFile -Value ($config.Replace('read_only: true','read_only: false'))
@@ -56,7 +75,7 @@ try {
   Assert-AdminRestoreLocked $NewProject
   Write-Host 'Admin restore gate preflight passed.'
 } finally {
-  foreach ($path in @("$gate.case",$lock,$normal,$ComposeFile,$gate,$fixture)) {
+  foreach ($path in @("$gate.transition","$gate.case",$lock,$normal,(Join-Path $gate 'restore.running'),$ComposeFile,$gate,$fixture)) {
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
   }
 }

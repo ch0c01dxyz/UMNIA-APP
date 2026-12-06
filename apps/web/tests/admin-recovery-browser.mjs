@@ -7,13 +7,13 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true')
-const caseId = readFileSync('/etc/umnia/admin-state.case', 'utf8').trim()
+const caseId = execFileSync('sudo', ['cat', '/etc/umnia/admin-state.case'], { encoding: 'utf8' }).trim()
 assert.match(caseId, /^[0-9a-f-]{36}$/)
 const principal = randomUUID()
 const code = randomBytes(32).toString('base64url')
 const digest = createHash('sha256').update(code).digest('hex')
-function sql(query) {
-  return execFileSync('sudo', ['-u', 'postgres', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1', '-d', 'umnia_admin'],
+function sql(query, operator = 'postgres') {
+  return execFileSync('sudo', ['-u', operator, 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1', '-d', 'umnia_admin'],
     { input: query, encoding: 'utf8' }).trim()
 }
 sql(`BEGIN;
@@ -133,6 +133,11 @@ try {
     await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
   }
   assert.equal(sql('SELECT count(*) FROM admin_auth.sessions'), '0')
+  assert.equal(sql(`SELECT admin_recovery.activate_restored_principal('${caseId}','${principal}')`, 'umnia_recover_ci'), 't')
+  assert.equal(sql(`SELECT status FROM admin_auth.principals WHERE id='${principal}'`), 'active')
+  assert.equal(await page.evaluate(async token => (await fetch('/session', {
+    headers: {Authorization: 'Bearer ' + token}, credentials: 'omit'
+  })).status, bearer), 403)
   await page.reload()
   let replay = await submit()
   if (replay === 429) {
@@ -141,7 +146,7 @@ try {
   }
   assert.equal(replay, 403, 'the same code must fail on replay')
   assert.deepEqual(await page.context().cookies(), [])
-  assert.equal(sql(`SELECT status FROM admin_auth.principals WHERE id='${principal}'`), 'disabled')
+  assert.equal(sql('SELECT count(*) FROM admin_auth.sessions'), '0')
 } finally {
   await browser.close()
 }

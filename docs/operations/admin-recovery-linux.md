@@ -27,40 +27,30 @@ sudo mkdir -m 0755 /etc/umnia/admin-state && sudo install -m 0644 /dev/null /etc
 
 ## Close Admin for a restore
 
-1. On the intended host, inspect the service, then prevent systemd from starting it across a reboot.
+1. Provision the permanent transition file once in the protected host directory, as root, before enabling reopening. Use `sudo sh -ec 'umask 077; set -C; : > /etc/umnia/admin-state.transition'` for first creation. Verify a regular root-owned file with mode 0600. Preserve the same file across upgrades and exclude it from backups. Restore and reopening lock this file for the duration of each transition.
+
+2. Suspend all automatic Admin startup, stop the recovery listener and disable the normal service. Verify that the service is inactive and disabled. Keep the public Business service separate.
 
    ~~~sh
-   systemctl show umnia-admin-api.service -p FragmentPath -p ActiveState -p UnitFileState
    sudo systemctl disable --now umnia-admin-api.service
-   if sudo test -f /etc/umnia/admin-state/normal; then
-       sudo mv -Tn /etc/umnia/admin-state/normal /etc/umnia/admin-state/restore.lock
-   fi
-   sudo sync -f /etc/umnia/admin-state
-   sudo test -f /etc/umnia/admin-state/restore.lock && sudo test ! -e /etc/umnia/admin-state/normal
-   systemctl is-active umnia-admin-api.service
-   systemctl is-enabled umnia-admin-api.service
+   systemctl show umnia-admin-api.service -p ActiveState -p UnitFileState
    ~~~
 
-   Expect inactive and disabled. These status commands return nonzero for those expected states. Disabling a unit prevents normal automatic startup; manual starts and deployment automation are still possible. Suspend any other startup mechanism and keep the Admin listener closed. If closure cannot be maintained throughout the restore, stop and escalate. Keep the public Business service separate.
-
-2. Before each actual restore, including a Business-only restore, generate a fresh host case UUID and replace the external case file. Keep the protected parent directory and this file outside every database backup. Stop if any command fails. Record the UUID and backup identifier in the incident record, then perform the authorized restore with Admin stopped.
+3. From the trusted deployment checkout, set `restore_script` to the absolute path of the approved foreground restore command for this backup. The command must wait for completion and return a failing exit code on error.
 
    ~~~sh
-   sudo sh -ec 'umask 077
-     tmp=$(mktemp /etc/umnia/.restore-case.XXXXXX)
-     cat /proc/sys/kernel/random/uuid > "$tmp"
-     mv -Tf "$tmp" /etc/umnia/admin-state.case
-     sync -f /etc/umnia
-     cat /etc/umnia/admin-state.case'
+   sudo sh deploy/linux/with-admin-restore-lock.sh "$restore_script"
    ~~~
 
-3. If the machine restarts or the restore is repeated, verify the service is still inactive before proceeding. Treat each restore as a new recovery case.
+   The wrapper records a fresh host case UUID, closes the marker and holds the transition lock while restoring. Record the printed UUID and backup identifier. Use the wrapper for every actual restore, including a repeat or a Business-only restore. Keep the service stopped if the wrapper fails. Grant the dedicated recovery listener read access to the newly replaced case file as described below.
+
+If the restore fails or is interrupted, the host retains `restore.running` and denies recovery and normal access. Stop all restore clients and confirm with the database operator that their server-side operations have ended. Prepare the intended clean restore target and retry the full foreground restore with `--retry-interrupted` before the restore command. The retry creates a fresh case. Never rename or delete the running marker manually.
 
 ## Invalidate restored access
 
 Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
 
-Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 008 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 009 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
 
 ~~~sh
 psql -X -h /var/run/postgresql -U umnia_recover_ari -d umnia_admin -v ON_ERROR_STOP=1
@@ -112,7 +102,7 @@ Use the current case and the approved principal UUID in the command. The issuer 
 
 Install the host binary built from `./cmd/admin-recovery-server` at `/usr/local/sbin/admin-recovery-server`, owned by root. Use a dedicated OS account and group named `umnia_admin_redeemer`. Have the DBA enable LOGIN for the matching migration-provisioned PostgreSQL role. Configure local peer authentication for that account on `umnia_admin` and reject its TCP connections before broader HBA rules.
 
-Place the locally trusted certificate chain and matching private key in `/etc/umnia/admin-recovery/tls.crt` and `tls.key`. Give the directory and key to root with group `umnia_admin_redeemer`, modes 0750 and 0640 respectively. Grant that account read access to the current external case file after each atomic replacement and read/traverse access to the locked state directory. Keep control of the case and lock with root. Start the listener from the host console.
+Place the locally trusted certificate chain and matching private key in `/etc/umnia/admin-recovery/tls.crt` and `tls.key`. Give the directory and key to root with group `umnia_admin_redeemer`, modes 0750 and 0640 respectively. Set the current external case file to owner `root:umnia_admin_redeemer` and mode `0640` after each atomic replacement. Grant the listener read access to that file and read/traverse access to the locked state directory. Keep control of the case and lock with root. Start the listener from the host console.
 
 ~~~sh
 sudo -u umnia_admin_redeemer /usr/local/sbin/admin-recovery-server
@@ -122,13 +112,33 @@ Open `https://rootumnia.localhost:8443/` in the browser at the physical host. Ve
 
 After redemption, connect the primary security key and choose **Daftarkan kunci utama**. Complete the local browser prompt on that device. Remove it, connect a different physical device, and choose **Daftarkan kunci cadangan**. Each device generates a fresh key pair. Record the outcome only. If the tab closes or a save is uncertain, obtain fresh approval and a new code, then register both keys again.
 
-In the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped and the restore lock in place after verification. Activation and reopening remain pending.
+In the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped until the recovery operator activates the approved principals and the OS administrator releases the gate.
+
+## Activate and reopen
+
+For each returning principal, the named recovery operator connects to the Admin database as above. Enter the current case and principal UUIDs. Proceed only after the function returns true and the transaction commits.
+
+~~~sql
+\prompt 'Restore case UUID: ' restore_case
+\prompt 'Verified principal UUID: ' principal
+SELECT admin_recovery.activate_restored_principal(:'restore_case'::uuid, :'principal'::uuid);
+~~~
+
+Activation ends that principal's restricted recovery session and keeps the host locked. Complete any other intended recoveries before reopening. Let unused approvals, codes and sessions expire. An interrupted operator can retry the same case and principal. Keep staff who have yet to complete recovery disabled.
+
+Stop the recovery listener. At the elevated physical console, use the trusted host executable built from `services/admin-api/cmd/admin-reopen-recovery`, the current external case UUID and one activated principal. Use the same dedicated issuer identity and protected configuration as the issuance command.
+
+~~~sh
+/usr/local/sbin/admin-reopen-recovery --operator umnia_issue_ari --case "$case_id" --principal "$principal_id"
+~~~
+
+Verify the release outcome locally before restarting the normal Admin service through its approved startup configuration. If the operation fails, keep the service stopped and investigate the case, marker and database state. Reopening permits normal service startup. Interactive Admin sign-in requires its own implementation and tests.
 
 ## Before releasing the service
 
-The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Normal Admin sign-in and release authorization are pending. Leave Admin stopped after invalidation.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Leave Admin stopped until the activation and reopening checks above succeed. Normal interactive Admin sign-in remains pending.
 
-When the recovery workflow becomes available, require evidence that pre-restore keys, sessions, grants and challenges are rejected. Re-enroll verified operators at the physical console with two new device-generated key pairs each. Only the local one-use grant may be displayed. Keep shell recording, SSH, screen sharing and redirection out of the ceremony. Record operator identities and outcomes without the grant.
+Require evidence that pre-restore keys, sessions, grants and challenges are rejected. Re-enroll verified operators at the physical console with two new device-generated key pairs each. Only the local one-use grant may be displayed. Keep shell recording, SSH, screen sharing and redirection out of the ceremony. Record operator identities and outcomes without the grant.
 
 Release only after verifying the new keys locally, rejection of old access, interruption safety, loopback-only IPv4/IPv6 bindings and denial from a second host and the public Business origin. Use the deployment's approved startup configuration after recovery authorization. A successful health/readiness probe alone proves only process and database availability.
 

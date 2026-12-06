@@ -37,6 +37,8 @@ After verifying the ACLs and the parent directory, initialize the empty director
 New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Out-Null
 ~~~
 
+Before enabling reopening, provision a permanent sibling file `$state.transition` on the verified local volume. Create it once with `New-Item -ItemType File -Path "$state.transition" -ErrorAction Stop`. Set ownership and ACLs to SYSTEM or local Administrators as for issuer secrets. Protect its parent against replacement. Preserve this file across upgrades, and exclude it from backups. Restore and reopening use an exclusive handle on the same file.
+
 ## Choose the procedure
 
 - **One key lost, one available.** The recovery operator records the loss and arranges revocation of the missing credential and existing sessions before a replacement is registered. The affected administrator keeps the spare and verifies it personally. Key management is a planned feature.
@@ -51,29 +53,28 @@ New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Ou
    docker compose -f deploy/windows/compose.yml ps -a
    ~~~
 
-2. Before any restore, close the host gate and stop the Admin API. Set `$state` to the verified bind source above. Rename the empty marker in place. For a repeated restore, retain the existing `restore.lock` and record a fresh case. On a missing or ambiguous state, stop Admin and resolve the discrepancy before restoring.
+2. Suspend all automatic Admin startup, stop the recovery listener and stop the normal Admin API. Verify the stopped containers before modifying a database.
 
    ~~~powershell
-   if (Test-Path -LiteralPath (Join-Path $state 'normal')) {
-       Rename-Item -LiteralPath (Join-Path $state 'normal') -NewName 'restore.lock' -ErrorAction Stop
-   }
-   if (!(Test-Path -LiteralPath (Join-Path $state 'restore.lock') -PathType Leaf)) { throw 'Verify host restore lock' }
    docker compose -f deploy/windows/compose.yml stop admin-api
    docker compose -f deploy/windows/compose.yml ps -a admin-api
    ~~~
 
-3. Suspend any automation that can start Admin, including scheduled Compose startup. Keep the service stopped across restarts and repeat restores. If closure cannot be assured, pause the restore and escalate to the recovery operator. Leave public Business ingress free of Admin routes, credentials and recovery instructions.
-4. For a manual restore, run the following from the repository root before each actual restore. Record its UUID and the backup identifier. The Windows volume upgrade script performs this step itself immediately before restoring. Keep the protected sibling file `<state-directory>.case` outside every database backup. Continue only after the host record was written successfully. Leave Admin stopped.
+3. Use the verified bind source as `$state`. For a manual restore, set `$restoreScript` to the approved foreground restore script for the intended backup. It must wait for completion and throw on error. Run it under the transition lock.
 
    ~~~powershell
-   .\deploy\windows\Set-UmniaRestoreCase.ps1 -StateDirectory $state
+   .\deploy\windows\Set-UmniaRestoreCase.ps1 -StateDirectory $state -CloseGate -Restore { & $restoreScript }
    ~~~
+
+   Record the new case UUID and backup identity. For the Windows volume upgrade, run the same command with `-CloseGate` alone to prepare its required closed preflight. The upgrade then records its own fresh case and holds the locks for both deployed state directories through the actual restore. Use that final UUID. Every repeated restore requires a fresh case, including a Business-only restore. Keep Admin stopped if any step fails.
+
+If the restore fails or is interrupted, the host retains `restore.running` and denies recovery and normal access. Stop all restore clients and confirm with the database operator that their server-side operations have ended. Prepare the intended clean restore target and retry the full foreground restore with `-RetryInterrupted` as a switch on `Set-UmniaRestoreCase.ps1`. The retry creates a fresh case. Never rename or delete the running marker manually.
 
 ## Invalidate restored access
 
 Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
 
-Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 008 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the host's psql client and the deployment's Admin loopback port (default 5433). Replace the example login and enter its password at the private prompt.
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 009 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the host's psql client and the deployment's Admin loopback port (default 5433). Replace the example login and enter its password at the private prompt.
 
 ~~~powershell
 psql -X -h 127.0.0.1 -p 5433 -U umnia_recover_ari -W -d umnia_admin -v ON_ERROR_STOP=1
@@ -128,13 +129,33 @@ Open `https://rootumnia.localhost:8443/` in the browser at the physical host. Ve
 
 After redemption, connect the primary security key and choose **Daftarkan kunci utama**. Complete the local browser prompt on that device. Remove it, connect a different physical device, and choose **Daftarkan kunci cadangan**. Each device generates a fresh key pair. Record the outcome only. If the tab closes or a save is uncertain, obtain fresh approval and a new code, then register both keys again.
 
-In the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped and the restore lock in place after verification. Activation and reopening remain pending.
+In the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped until the recovery operator activates the approved principals and the OS administrator releases the gate.
+
+## Activate and reopen
+
+For each returning principal, the named recovery operator connects to the Admin database as above. Enter the current case and principal UUIDs. Proceed only after the function returns true and the transaction commits.
+
+~~~sql
+\prompt 'Restore case UUID: ' restore_case
+\prompt 'Verified principal UUID: ' principal
+SELECT admin_recovery.activate_restored_principal(:'restore_case'::uuid, :'principal'::uuid);
+~~~
+
+Activation ends that principal's restricted recovery session and keeps the host locked. Complete any other intended recoveries before reopening. Let unused approvals, codes and sessions expire. An interrupted operator can retry the same case and principal. Keep staff who have yet to complete recovery disabled.
+
+Stop the recovery listener. At the elevated physical console, use the trusted host executable built from `services/admin-api/cmd/admin-reopen-recovery`, the current external case UUID and one activated principal. Use the same dedicated issuer identity and protected configuration as the issuance command.
+
+~~~powershell
+.\admin-reopen-recovery.exe --operator umnia_issue_ari --case $caseId --principal $principalId
+~~~
+
+Verify the release outcome locally before restarting the normal Admin service through its approved startup configuration. If the operation fails, keep the service stopped and investigate the case, marker and database state. Reopening permits normal service startup. Interactive Admin sign-in requires its own implementation and tests.
 
 ## Release criteria
 
-The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Normal Admin sign-in and release authorization are pending. Leave Admin stopped after invalidation.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Leave Admin stopped until the activation and reopening checks above succeed. Normal interactive Admin sign-in remains pending.
 
-Once that workflow ships, the recovery operator must verify invalidation and identify each returning person locally. Each person must register and verify two freshly generated credential pairs. Old keys, cookies and unused grants must fail. Interrupting or repeating recovery must keep the gate closed and a second restore must invalidate the newly issued credentials again. Record results, not secret values.
+The recovery operator must verify invalidation and identify each returning person locally. Each person must register and verify two freshly generated credential pairs. Old keys, cookies and unused grants must fail. Interrupting or repeating recovery must keep the gate closed and a second restore must invalidate the newly issued credentials again. Record results, not secret values.
 
 Before reopening Admin, check on the host that only the approved loopback listener is published and that the public site and a second machine cannot reach Admin or its recovery screen. A probe from the host is only a service availability check. Read the grant at the physical console only. Keep screen sharing, recording and remote assistance off throughout the ceremony.
 

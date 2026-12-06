@@ -10,6 +10,7 @@ on:
       - 'deploy/windows/tests/test-admin-restore-preflight.ps1'
       - 'deploy/windows/initdb/**'
       - 'deploy/linux/umnia-admin-api.service'
+      - 'deploy/linux/with-admin-restore-lock.sh'
       - 'deploy/linux/configure-postgres.sh'
       - 'services/business-api/migrations/**'
       - '.github/workflows/admin-api.yml'
@@ -42,6 +43,7 @@ jobs:
           go test ./...
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-recovery.exe" ./cmd/admin-issue-recovery
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-reopen-recovery.exe" ./cmd/admin-reopen-recovery
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-recovery-server.exe" ./cmd/admin-recovery-server
       - name: Verify Compose probes and database recovery
         run: |

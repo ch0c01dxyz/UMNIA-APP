@@ -13,6 +13,7 @@ import (
 )
 
 type testStore struct {
+ excludeID []byte
 	code, session  [32]byte
 	caseID         string
 	used           bool
@@ -48,16 +49,16 @@ func (s *testStore) finishRegistration(ctx context.Context, c string, session [3
 	return true
 }
 
-func (s *testStore) beginRegistration(ctx context.Context, c string, session, challenge [32]byte) []byte {
+func (s *testStore) beginRegistration(ctx context.Context, c string, session, challenge [32]byte) ([]byte,[]byte) {
 	if !s.valid(ctx, c, session) {
-		return nil
+		return nil,nil
 	}
 	s.challenge = challenge
 	if s.afterCommit != nil {
 		s.afterCommit()
 	}
 	handle := sha256.Sum256([]byte("fixture user"))
-	return handle[:]
+	return handle[:],s.excludeID
 }
 
 func post(code string) *http.Request {

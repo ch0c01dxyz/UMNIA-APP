@@ -77,6 +77,9 @@ CREATE OR REPLACE FUNCTION admin_recovery.approve_restore_grant(case_id uuid, pr
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     PERFORM admin_issuance.check_request(case_id, principal, 'umnia_admin_recovery', 'umnia_recover_');
+    IF coalesce(SYSTEM_USER, '') NOT IN ('peer:' || session_user, 'scram-sha-256:' || session_user) THEN
+        RAISE EXCEPTION 'Authenticated recovery operator connection required' USING ERRCODE = '42501';
+    END IF;
     UPDATE admin_auth.enrollment_grants SET revoked_at = clock_timestamp()
         WHERE principal_id = principal AND consumed_at IS NULL AND revoked_at IS NULL;
     INSERT INTO admin_issuance.approvals(principal_id, case_id, expires_at)
@@ -94,6 +97,9 @@ DECLARE
     issued timestamptz;
 BEGIN
     PERFORM admin_issuance.check_request(case_id, principal, 'umnia_admin_grant_issuer', 'umnia_issue_');
+    IF coalesce(SYSTEM_USER, '') NOT IN ('peer:root', 'scram-sha-256:' || session_user) THEN
+        RAISE EXCEPTION 'Authenticated issuer connection required' USING ERRCODE = '42501';
+    END IF;
     IF digest IS NULL OR octet_length(digest) <> 32 THEN RAISE EXCEPTION 'Invalid grant digest'; END IF;
     issued := clock_timestamp();
     DELETE FROM admin_issuance.approvals a

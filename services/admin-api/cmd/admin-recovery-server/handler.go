@@ -21,6 +21,7 @@ const host = rpID + ":8443"
 const origin = "https://" + host
 
 type recoveryStore interface {
+	activateEnrollment(context.Context, [32]byte) (bool, error)
 	redeem(context.Context, string, [32]byte, [32]byte) bool
 	valid(context.Context, string, [32]byte) bool
 	beginRegistration(context.Context, string, [32]byte, [32]byte) ([]byte, []byte)
@@ -67,6 +68,19 @@ func sessionDigest(r *http.Request) ([32]byte, bool) {
 		return [32]byte{}, false
 	}
 	return sha256.Sum256([]byte(bearer)), true
+}
+
+func emptySessionRequest(w http.ResponseWriter, r *http.Request) ([32]byte, bool) {
+	session, ok := sessionDigest(r)
+	if !ok || len(r.Header.Values("Authorization")) != 1 || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return [32]byte{}, false
+	}
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		http.Error(w, "Unexpected request body", http.StatusBadRequest)
+		return [32]byte{}, false
+	}
+	return session, true
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -151,14 +165,27 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	case r.Method == "POST" && (r.URL.Path == keyPrefix+"/registration/options" || r.URL.Path == keyPrefix+"/proof/options"):
-		session, ok := sessionDigest(r)
-		if !ok || r.Header.Get("Origin") != origin {
-			http.Error(w, "Forbidden", http.StatusForbidden)
+	case initial && r.Method == "POST" && r.URL.Path == "/enrollment/activate":
+		session, ok := emptySessionRequest(w, r)
+		if !ok {
 			return
 		}
-		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
-			http.Error(w, "Unexpected request body", http.StatusBadRequest)
+		// Activation consumes the enrollment session. The database also recognizes
+		// its receipt so a lost response can be retried with the same bearer.
+		active, err := h.store.activateEnrollment(r.Context(), session)
+		after, gateErr := h.current()
+		if err != nil || gateErr != nil || after != c {
+			http.Error(w, "Activation unconfirmed", http.StatusServiceUnavailable)
+			return
+		}
+		if !active {
+			http.Error(w, "Activation denied", http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == "POST" && (r.URL.Path == keyPrefix+"/registration/options" || r.URL.Path == keyPrefix+"/proof/options"):
+		session, ok := emptySessionRequest(w, r)
+		if !ok {
 			return
 		}
 		var challenge [32]byte

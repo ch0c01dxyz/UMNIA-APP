@@ -81,8 +81,20 @@ export async function checkSignin({ page, origin, principal, sql, cdp, devices }
         } finally {
           move('restore.lock', 'normal')
         }
-        sql(`UPDATE admin_auth.credentials SET revoked_at=clock_timestamp()
-          WHERE principal_id='${principal}' AND credential_id=decode('${Buffer.from(id, 'base64url').toString('hex')}','hex')`)
+        // Exercise post-revocation browser behavior. This disposable SQL fixture
+        // supplies the pair directly, before an operator/browser entry point exists.
+        const primary = devices.find(device => device.slot === 'primary')
+        const hex = credential => Buffer.from(credential, 'base64url').toString('hex')
+        assert.equal(sql(`SELECT admin_auth.revoke_lost_key(id, authorization_version,
+          decode('${hex(primary.id)}','hex'), decode('${hex(id)}','hex'))
+          FROM admin_auth.principals WHERE id='${principal}'`), 't')
+        assert.equal(await identity(), 401)
+        await page.reload()
+        const refused = page.waitForResponse(r => r.url() === origin + '/auth/login/finish')
+        await login.click()
+        const denied = await refused
+        assert.equal(denied.request().postDataJSON().id, id)
+        assert.equal(denied.status(), 403)
         assert.equal(await identity(), 401)
       }
       await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })

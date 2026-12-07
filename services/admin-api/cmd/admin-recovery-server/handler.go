@@ -31,6 +31,7 @@ type recoveryStore interface {
 	finishProof(context.Context, string, [32]byte, [32]byte, []byte, uint32) bool
 }
 type handler struct {
+	signin     *signinService
 	readNormal func() (io.Closer, error)
 	current    func() (string, error)
 	store      recoveryStore
@@ -108,6 +109,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c, err := h.current()
 	if err != nil {
 		http.Error(w, "Recovery unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if h.signin != nil {
+		h.signin.serve(w, r, h.current)
 		return
 	}
 	switch {

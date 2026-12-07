@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Masuk Admin UMNIA</title>
+<link rel="stylesheet" href="/signin.css">
+<main>
+  <h1>Masuk Admin UMNIA</h1>
+  <button id="login" disabled>Masuk dengan kunci keamanan</button>
+  <section id="identity" aria-label="Identitas Admin" hidden>
+    <dl>
+      <dt>Nama Admin</dt><dd id="name"></dd>
+      <dt>ID Admin</dt><dd id="principal"></dd>
+      <dt>Peran platform</dt><dd id="role"></dd>
+      <dt>Sesi berlaku sampai</dt><dd><time id="expires"></time></dd>
+    </dl>
+    <button id="logout">Keluar</button>
+  </section>
+  <p id="status" role="status"></p>
+</main>
+<script type="module" src="/signin.js"></script>
+</html>

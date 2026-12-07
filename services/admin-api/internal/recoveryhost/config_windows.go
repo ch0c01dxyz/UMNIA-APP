@@ -17,13 +17,14 @@ func trustedSID(sid *windows.SID) bool {
 
 const (
 	enrollmentAccount = "UmniaInitialRedeemer"
+	signinAccount     = "UmniaAdminSignin"
 	readAccess        = windows.FILE_GENERIC_READ | windows.GENERIC_READ
 	readExecuteAccess = readAccess | windows.FILE_GENERIC_EXECUTE | windows.GENERIC_EXECUTE
 	traverseAccess    = windows.FILE_TRAVERSE | windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL | windows.SYNCHRONIZE
 )
 
 type configAccess struct {
-	reader      *windows.SID
+	readers     []*windows.SID
 	mask        uint32
 	inheritable bool
 }
@@ -70,15 +71,23 @@ func (access configAccess) permits(sid *windows.SID, mask uint32, flags byte) bo
 		return true
 	}
 	const inheritance = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE | windows.INHERIT_ONLY_ACE
-	return access.reader != nil && sid.Equals(access.reader) && mask&^access.mask == 0 && (access.inheritable || flags&inheritance == 0)
+	if mask&^access.mask != 0 || (!access.inheritable && flags&inheritance != 0) {
+		return false
+	}
+	for _, reader := range access.readers {
+		if reader != nil && sid.Equals(reader) {
+			return true
+		}
+	}
+	return false
 }
 
-func enrollmentReaderSID() (*windows.SID, error) {
+func localReaderSID(account string) (*windows.SID, error) {
 	machine, err := windows.ComputerName()
 	if err != nil {
 		return nil, err
 	}
-	sid, domain, kind, err := windows.LookupSID("", machine+"\\"+enrollmentAccount)
+	sid, domain, kind, err := windows.LookupSID("", machine+"\\"+account)
 	if errors.Is(err, windows.ERROR_NONE_MAPPED) {
 		return nil, nil
 	}
@@ -91,7 +100,10 @@ func enrollmentReaderSID() (*windows.SID, error) {
 	return sid, nil
 }
 func configReader(directory string) (*windows.SID, error) {
-	if directory != "UMNIA-Admin-Enrollment" {
+	expectedAccount := enrollmentAccount
+	if directory == "UMNIA-Admin-Signin" {
+		expectedAccount = signinAccount
+	} else if directory != "UMNIA-Admin-Enrollment" {
 		return nil, nil
 	}
 	token := windows.GetCurrentProcessToken()
@@ -104,7 +116,7 @@ func configReader(directory string) (*windows.SID, error) {
 		return nil, err
 	}
 	account, domain, kind, err := user.User.Sid.LookupAccount("")
-	if err != nil || kind != windows.SidTypeUser || !strings.EqualFold(domain, expectedDomain) || !strings.EqualFold(account, enrollmentAccount) || token.IsElevated() {
+	if err != nil || kind != windows.SidTypeUser || !strings.EqualFold(domain, expectedDomain) || !strings.EqualFold(account, expectedAccount) || token.IsElevated() {
 		return nil, errors.New("run as the dedicated ordinary local enrollment account")
 	}
 	groups, err := token.GetTokenGroups()
@@ -129,19 +141,25 @@ func privateSetting(directory, name string, limit int64) (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(programFiles, directory)
-	dirAccess := configAccess{reader: reader, mask: readExecuteAccess, inheritable: true}
+	dirAccess := configAccess{readers: []*windows.SID{reader}, mask: readExecuteAccess, inheritable: true}
 	fileAccess := dirAccess
 	if directory == "UMNIA-Admin-Issuer" {
-		sid, err := enrollmentReaderSID()
-		if err != nil {
-			return "", err
+		var readers []*windows.SID
+		for _, account := range []string{enrollmentAccount, signinAccount} {
+			sid, err := localReaderSID(account)
+			if err != nil {
+				return "", err
+			}
+			if sid != nil {
+				readers = append(readers, sid)
+			}
 		}
-		dirAccess = configAccess{reader: sid, mask: traverseAccess}
+		dirAccess = configAccess{readers: readers, mask: traverseAccess}
 		if name == "state-dir.txt" {
-			fileAccess = configAccess{reader: sid, mask: readAccess}
+			fileAccess = configAccess{readers: readers, mask: readAccess}
 		}
 	}
-	if dirAccess.reader != nil {
+	if directory == "UMNIA-Admin-Issuer" || reader != nil {
 		if err := verifyParents(dir); err != nil {
 			return "", err
 		}
@@ -169,8 +187,8 @@ func StateDirectory() (string, error) {
 	return dir, nil
 }
 
-func EnrollmentStateDirectory() (string, error) {
-	if _, err := configReader("UMNIA-Admin-Enrollment"); err != nil {
+func NormalStateDirectory(directory string) (string, error) {
+	if _, err := configReader(directory); err != nil {
 		return "", err
 	}
 	return StateDirectory()
@@ -189,15 +207,12 @@ func DBConfig(directory, operator string) (*pgx.ConnConfig, error) {
 	return cfg, err
 }
 
-func TLSFiles(initial bool) (cert, key string, err error) {
+func TLSFiles(directory string) (cert, key string, err error) {
 	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil {
 		return "", "", err
 	}
-	directory := "UMNIA-Admin-Recovery"
-	if initial {
-		directory = "UMNIA-Admin-Enrollment"
-	}
+
 	dir := filepath.Join(base, directory)
 	reader, err := configReader(directory)
 	if err != nil {
@@ -208,7 +223,7 @@ func TLSFiles(initial bool) (cert, key string, err error) {
 			return "", "", err
 		}
 	}
-	access := configAccess{reader: reader, mask: readExecuteAccess, inheritable: true}
+	access := configAccess{readers: []*windows.SID{reader}, mask: readExecuteAccess, inheritable: true}
 	cert, key = filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
 	if err := privateObject(dir, true, access); err != nil {
 		return "", "", err

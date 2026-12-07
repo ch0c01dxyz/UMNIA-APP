@@ -102,6 +102,8 @@ try {
   }
   await page.getByText('Akun Admin sudah aktif.', { exact: true }).waitFor()
   assert.equal(await activate.isVisible(), false)
+  assert.equal(sql(`SELECT count(*) FROM admin_auth.audit_events WHERE target_principal_id='${principal}'
+    AND action='initial_principal_activated' AND outcome='success'`), '1')
   assert.equal(await status(), 403)
   assert.equal(sql(`SELECT status,authorization_version FROM admin_auth.principals WHERE id='${principal}'`), 'active|2')
   assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'

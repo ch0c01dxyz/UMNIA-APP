@@ -37,6 +37,14 @@ func (db database) redeem(ctx context.Context, c string, grant, session [32]byte
 	return db.query(ctx, "SELECT admin_redemption.redeem_restore_grant($1::text::uuid,$2,$3)::text", c, grant[:], session[:])
 }
 
+func (db database) activateEnrollment(ctx context.Context, session [32]byte) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var active bool
+	err := db.pool.QueryRow(ctx, "SELECT admin_initial.activate_enrollment($1)", session[:]).Scan(&active)
+	return active, err
+}
+
 func (db database) valid(ctx context.Context, c string, session [32]byte) bool {
 	if db.initial {
 		return db.query(ctx, "SELECT admin_initial.enrollment_principal($1)::text", session[:])

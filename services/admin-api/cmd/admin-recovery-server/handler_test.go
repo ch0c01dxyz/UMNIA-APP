@@ -13,6 +13,7 @@ import (
 )
 
 type testStore struct {
+	activate       func([32]byte) (bool, error)
 	excludeID      []byte
 	code, session  [32]byte
 	caseID         string
@@ -34,6 +35,10 @@ func (s *testStore) redeem(_ context.Context, c string, grant, session [32]byte)
 	}
 	return true
 }
+func (s *testStore) activateEnrollment(_ context.Context, session [32]byte) (bool, error) {
+	return s.activate(session)
+}
+
 func (s *testStore) valid(_ context.Context, c string, session [32]byte) bool {
 	return s.used && s.caseID == c && s.session == session
 }

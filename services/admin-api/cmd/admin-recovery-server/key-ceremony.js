@@ -4,6 +4,7 @@ export function bindKeys(getToken, initial) {
   const registration = document.querySelector("#registration");
   const register = document.querySelector("#register");
   const prove = document.querySelector("#prove");
+  const activate = initial ? document.querySelector("#activate") : null;
   const step = document.querySelector("#key-step");
   let saved = 0;
   let primaryProved = false;
@@ -86,6 +87,7 @@ export function bindKeys(getToken, initial) {
           ? "Kedua kunci sudah diverifikasi. Akun Admin masih menunggu aktivasi."
           : "Kedua kunci sudah diverifikasi. Akun Admin tetap terkunci.";
         result.textContent = "Verifikasi kunci cadangan berhasil.";
+        if (activate) activate.hidden = false;
       } else {
         primaryProved = true;
         step.textContent = "Lepas kunci utama, lalu hubungkan kunci cadangan untuk verifikasi.";
@@ -107,7 +109,8 @@ export function bindKeys(getToken, initial) {
       if (attempt !== generation) return;
       check.disabled = false;
       prove.disabled = false;
-      if (prove.hidden) check.focus();
+      if (activate && !activate.hidden) activate.focus();
+      else if (prove.hidden) check.focus();
       else prove.focus();
     }
   };
@@ -119,6 +122,7 @@ export function bindKeys(getToken, initial) {
       }
     },
     reset() {
+      if (activate) activate.hidden = true;
       generation++;
       saved = 0;
       primaryProved = false;

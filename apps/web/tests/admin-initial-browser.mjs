@@ -8,15 +8,16 @@ import { chromium } from 'playwright'
 import { registerAndProvePair } from './admin-browser-keys.mjs'
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true')
-const principal = randomUUID()
-const code = randomBytes(32).toString('base64url')
-const digest = createHash('sha256').update(code).digest('hex')
 const origin = 'https://rootumnia.localhost:8443'
 function sql(query) {
   return execFileSync('sudo', ['-u', 'postgres', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1', '-d', 'umnia_admin'],
     { input: query, encoding: 'utf8' }).trim()
 }
-sql(`BEGIN;
+function pendingStaff() {
+  const principal = randomUUID()
+  const code = randomBytes(32).toString('base64url')
+  const digest = createHash('sha256').update(code).digest('hex')
+  sql(`BEGIN;
   INSERT INTO admin_auth.principals(id,user_handle,display_label,platform_role)
     VALUES ('${principal}',sha256('${principal}'),'Initial browser fixture','PLATFORM_OWNER');
   INSERT INTO admin_auth.audit_events(operator_identity,target_principal_id,action,outcome,correlation_id)
@@ -25,6 +26,9 @@ sql(`BEGIN;
   INSERT INTO admin_auth.enrollment_grants(grant_digest,principal_id,purpose,expires_at)
     VALUES (decode('${digest}','hex'),'${principal}','enroll',now()+interval '10 minutes');
   COMMIT;`)
+  return { principal, code }
+}
+const { principal, code } = pendingStaff()
 const cert = new X509Certificate(readFileSync(join(process.env.RUNNER_TEMP, 'initial.crt')))
 const pin = createHash('sha256').update(cert.publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-certificate-errors-spki-list=' + pin] })
@@ -53,7 +57,13 @@ try {
       JOIN admin_initial.redemptions r USING (grant_digest)
       WHERE r.principal_id='${principal}' AND k.retired_at IS NULL AND (k.verified_at IS NOT NULL) = ${verified}`)
   })
-  await page.getByText('Kedua kunci sudah diverifikasi. Akun Admin masih menunggu aktivasi.').waitFor()
+  const activate = page.getByRole('button', { name: 'Aktifkan akun Admin' })
+  await activate.waitFor()
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.screenshot({ path: join(process.env.RUNNER_TEMP, `initial-form-activation-${width}.png`) })
+  }
   assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'`), '0')
   assert.deepEqual(await page.context().cookies(), [])
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
@@ -73,14 +83,55 @@ try {
   }
   assert.equal(repeated, 403)
   assert.equal(await status(), 204)
-  sql(`UPDATE admin_initial.redemptions SET expires_at=now()-interval '1 second' WHERE principal_id='${principal}'`)
+  // Lose the first confirmation after the real HTTPS exchange has committed.
+  await page.evaluate(() => {
+    const original = window.fetch
+    window.fetch = async (...args) => {
+      const response = await original(...args)
+      if (new URL(response.url).pathname === '/enrollment/activate' && response.ok) {
+        window.fetch = original
+        throw new TypeError('Simulated lost confirmation')
+      }
+      return response
+    }
+  })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const confirmation = page.waitForResponse(res => res.url() === origin + '/enrollment/activate')
+    await activate.click()
+    assert.equal((await confirmation).status(), 204)
+  }
+  await page.getByText('Akun Admin sudah aktif.', { exact: true }).waitFor()
+  assert.equal(await activate.isVisible(), false)
+  assert.equal(await status(), 403)
+  assert.equal(sql(`SELECT status,authorization_version FROM admin_auth.principals WHERE id='${principal}'`), 'active|2')
+  assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'
+    AND verified_at IS NOT NULL AND revoked_at IS NULL`), '2')
+  assert.equal(sql('SELECT count(*) FROM admin_auth.sessions'), '0')
+  assert.deepEqual(await page.context().cookies(), [])
+  await page.reload()
+  await input.waitFor()
+  assert.equal(await input.inputValue(), '')
+
+  const expiring = pendingStaff()
+  const expiringSession = page.waitForResponse(res => res.url() === origin + '/session')
+  async function redeemExpiringCode() {
+    const exchange = page.waitForResponse(res => res.url() === origin + '/redeem')
+    await input.fill(expiring.code)
+    await page.getByRole('button', { name: 'Tukar kode' }).click()
+    return await exchange
+  }
+  let exchange = await redeemExpiringCode()
+  if (exchange.status() === 429) {
+    await new Promise(resolve => setTimeout(resolve, 1100))
+    exchange = await redeemExpiringCode()
+  }
+  assert.ok(exchange.ok())
+  assert.equal((await expiringSession).status(), 204)
+  sql(`UPDATE admin_initial.redemptions SET expires_at=now()-interval '1 second' WHERE principal_id='${expiring.principal}'`)
   const expired = page.waitForResponse(res => res.url() === origin + '/session')
   await page.getByRole('button', { name: 'Periksa sesi pendaftaran' }).click()
   assert.equal((await expired).status(), 403)
   await input.waitFor()
-  assert.equal(await input.inputValue(), '')
-  await page.reload()
-  assert.ok(await input.isVisible())
   assert.equal(await input.inputValue(), '')
   // The CI runner started with a verified normal gate. Leave it closed for the next systemd check.
   execFileSync('sudo', ['flock', '-x', '/etc/umnia/admin-state.transition', 'mv',

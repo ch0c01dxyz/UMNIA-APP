@@ -30,15 +30,29 @@ The code expires in ten minutes. If display is interrupted, verify the pending i
 
 ## Redeem a first-enrollment code
 
-Apply Admin migrations through 013. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role. Provision its matching local service account and require PostgreSQL peer authentication on the Admin socket. Keep that role separate from the recovery listener and issuer logins. Set the permanent transition file to owner `root:umnia_admin_initial_redeemer` and mode `0640`. Grant the service read/traverse access to the state directory. Under `/etc/umnia/admin-enrollment`, install a locally trusted certificate as `tls.crt` and its private key as `tls.key`. Set the directory and key to `root:umnia_admin_initial_redeemer`, with modes `0750` and `0640`, respectively. Install the binary root-owned and run it under the dedicated service account.
+Apply Admin migrations through 013. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role. Provision its matching local service account and require PostgreSQL peer authentication on the Admin socket. Keep that role separate from the recovery listener and issuer logins. Give the initial-enrollment and sign-in service accounts read-only access to the permanent transition file through a dedicated group such as `umnia_admin_state_readers`. Set its owner to root, group to that reader group, and mode to `0640`. Grant the service read/traverse access to the state directory. Under `/etc/umnia/admin-enrollment`, install a locally trusted certificate as `tls.crt` and its private key as `tls.key`. Set the directory and key to `root:umnia_admin_initial_redeemer`, with modes `0750` and `0640`, respectively. Install the binary root-owned and run it under the dedicated service account.
 
 ~~~sh
 sudo -u umnia_admin_initial_redeemer /usr/local/sbin/admin-recovery-server --initial-enrollment
 ~~~
 
-On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. Connect the primary device and select **Daftarkan kunci utama**. Remove it and use a different device for **Daftarkan kunci cadangan**. Reconnect the primary for **Verifikasi kunci utama**, then the spare for **Verifikasi kunci cadangan**. Complete each device's user verification prompt. After both proofs, select **Aktifkan akun Admin**. Wait for **Akun Admin sudah aktif.** Activation makes both verified credentials available for this account and ends the enrollment session. Normal Admin sign-in is a separate milestone.
+On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. Connect the primary device and select **Daftarkan kunci utama**. Remove it and use a different device for **Daftarkan kunci cadangan**. Reconnect the primary for **Verifikasi kunci utama**, then the spare for **Verifikasi kunci cadangan**. Complete each device's user verification prompt. After both proofs, select **Aktifkan akun Admin**. Wait for **Akun Admin sudah aktif.** Activation makes both verified credentials available for this account and ends the enrollment session. Stop the enrollment listener and switch to the sign-in listener for everyday use.
 
 If the activation response is interrupted, keep the tab open and select **Aktifkan akun Admin** again before the original enrollment session expires. If the tab is gone or confirmation expires, have the local database administrator check the principal's current status and authorization version against the successful `initial_principal_activated` audit event for that staff UUID before restarting enrollment. If activation has not occurred and the identity is still pending, verify the person again and issue a fresh code. This revokes the previous enrollment session and retires its staged keys. Repeat both registrations and proofs with fresh device-generated key pairs. Stop this listener before starting a restore.
+
+## Sign in to the local Admin account
+
+Apply Admin migrations through 014. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
+
+Provision a dedicated service account named `umnia_admin_signin` with its own primary group. Grant it membership in the state-reader group for the read-only transition lock. Verify read/traverse access to the normal marker and state directory. Enable LOGIN on the matching migration-provisioned database role and require local PostgreSQL peer authentication as the matching OS user. Keep the account outside all enrollment, recovery and issuer credential groups.
+
+Install the locally trusted certificate as `/etc/umnia/admin-signin/tls.crt` and its private key as `tls.key`. Set the directory and key to owner/group `root:umnia_admin_signin` and modes `0750` and `0640` respectively. Run the root-owned host executable under the dedicated service account.
+
+~~~sh
+sudo -u umnia_admin_signin /usr/local/sbin/admin-recovery-server --sign-in
+~~~
+
+Open `https://rootumnia.localhost:8443/` on the host, connect either enrolled device and select **Masuk dengan kunci keamanan**. Complete the device's local verification and check the displayed staff identity. Select **Keluar** when finished. Sessions expire after 15 minutes of inactivity or eight hours from sign-in. Stop the sign-in listener before starting restore or enrollment.
 
 ## Select the incident
 
@@ -51,9 +65,9 @@ If the activation response is interrupted, keep the tab open and select **Aktifk
 
 ## Close Admin for a restore
 
-1. Provision the permanent transition file once in the protected host directory, as root, before enabling reopening. Use `sudo sh -ec 'umask 077; set -C; : > /etc/umnia/admin-state.transition'` for first creation. Verify a regular root-owned file with mode 0600, or 0640 with the dedicated initial listener as its read-only group. Preserve the same file across upgrades and exclude it from backups. Restore and reopening lock this file for the duration of each transition.
+1. Provision the permanent transition file once in the protected host directory, as root, before enabling reopening. Use `sudo sh -ec 'umask 077; set -C; : > /etc/umnia/admin-state.transition'` for first creation. Verify a regular root-owned file with mode 0600, or 0640 with the dedicated state-reader group. Preserve the same file across upgrades and exclude it from backups. Restore and reopening lock this file for the duration of each transition.
 
-2. Suspend all automatic Admin startup, stop the recovery listener and disable the normal service. Verify that the service is inactive and disabled. Keep the public Business service separate.
+2. Suspend all automatic Admin startup, stop all Admin browser listeners and disable the normal service. Verify that the service is inactive and disabled. Keep the public Business service separate.
 
    ~~~sh
    sudo systemctl disable --now umnia-admin-api.service
@@ -156,11 +170,11 @@ Stop the recovery listener. At the elevated physical console, use the trusted ho
 /usr/local/sbin/admin-reopen-recovery --operator umnia_issue_ari --case "$case_id" --principal "$principal_id"
 ~~~
 
-Verify the release outcome locally before restarting the normal Admin service through its approved startup configuration. If the operation fails, keep the service stopped and investigate the case, marker and database state. Reopening permits normal service startup. Interactive Admin sign-in requires its own implementation and tests.
+Verify the release outcome locally before restarting the normal Admin service through its approved startup configuration. If the operation fails, keep the service stopped and investigate the case, marker and database state. Reopening permits normal service startup. Use the sign-in listener after successful reopening.
 
 ## Before releasing the service
 
-The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Leave Admin stopped until the activation and reopening checks above succeed. Normal interactive Admin sign-in remains pending.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Leave Admin stopped until the activation and reopening checks above succeed.
 
 Require evidence that pre-restore keys, sessions, grants and challenges are rejected. Re-enroll verified operators at the physical console with two new device-generated key pairs each. Only the local one-use grant may be displayed. Keep shell recording, SSH, screen sharing and redirection out of the ceremony. Record operator identities and outcomes without the grant.
 

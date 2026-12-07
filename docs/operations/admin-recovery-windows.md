@@ -53,7 +53,7 @@ The code expires in ten minutes. If display is interrupted, verify the pending i
 
 ## Redeem a first-enrollment code
 
-Apply Admin migrations through 013. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role, require SCRAM over the local Admin database connection, and set its unique password privately. Under `C:\Program Files\UMNIA-Admin-Enrollment`, store the locally trusted certificate chain as `tls.crt`, its private key as `tls.key`, and the role password as `umnia_admin_initial_redeemer.secret` (single UTF-8 line without a BOM). Create a dedicated standard **local** Windows account named `UmniaInitialRedeemer`. Verify that its group memberships exclude Administrators. Use the existing issuer `state-dir.txt` as the single source of the state path. Before changing the Compose bind source or selector, stop the initial and recovery listeners and the normal Admin service. Compare the canonical selector with the resolved bind source before starting the services for the intended mode. On the issuer directory, give the dedicated account traverse, read attributes, read permissions, and synchronize (`X,RA,RC,S`) on this folder only. On that single selector file, grant read (`R`). Use explicit permissions without inheritance to issuer secrets. Protect the separate enrollment directory and its three files against inheritance and assign ownership to SYSTEM or local Administrators. Grant full control only to SYSTEM and local Administrators. Grant the dedicated account read/execute on the directory and read on its files. Give it read/traverse access to the deployed state directory and marker, and read-only access to the sibling `.transition` file. Keep the issuer password files and recovery credentials private to their existing operators.
+Apply Admin migrations through 013. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role, require SCRAM over the local Admin database connection, and set its unique password privately. Under `C:\Program Files\UMNIA-Admin-Enrollment`, store the locally trusted certificate chain as `tls.crt`, its private key as `tls.key`, and the role password as `umnia_admin_initial_redeemer.secret` (single UTF-8 line without a BOM). Create a dedicated standard **local** Windows account named `UmniaInitialRedeemer`. Verify that its group memberships exclude Administrators. Use the existing issuer `state-dir.txt` as the single source of the state path. Before changing the Compose bind source or selector, stop all Admin browser listeners and the normal Admin service. Compare the canonical selector with the resolved bind source before starting the services for the intended mode. On the issuer directory, give the dedicated account traverse, read attributes, read permissions, and synchronize (`X,RA,RC,S`) on this folder only. On that single selector file, grant read (`R`). Use explicit permissions without inheritance to issuer secrets. Protect the separate enrollment directory and its three files against inheritance and assign ownership to SYSTEM or local Administrators. Grant full control only to SYSTEM and local Administrators. Grant the dedicated account read/execute on the directory and read on its files. Give it read/traverse access to the deployed state directory and marker, and read-only access to the sibling `.transition` file. Keep the issuer password files and recovery credentials private to their existing operators.
 
 Sign in locally as `UmniaInitialRedeemer` and run the trusted executable in a standard console. An elevated token or membership in Administrators prevents startup.
 
@@ -61,9 +61,23 @@ Sign in locally as `UmniaInitialRedeemer` and run the trusted executable in a st
 .\admin-recovery-server.exe --initial-enrollment
 ~~~
 
-On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. Connect the primary device and select **Daftarkan kunci utama**. Remove it and use a different device for **Daftarkan kunci cadangan**. Reconnect the primary for **Verifikasi kunci utama**, then the spare for **Verifikasi kunci cadangan**. Complete each device's user verification prompt. After both proofs, select **Aktifkan akun Admin**. Wait for **Akun Admin sudah aktif.** Activation makes both verified credentials available for this account and ends the enrollment session. Normal Admin sign-in is a separate milestone.
+On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. Connect the primary device and select **Daftarkan kunci utama**. Remove it and use a different device for **Daftarkan kunci cadangan**. Reconnect the primary for **Verifikasi kunci utama**, then the spare for **Verifikasi kunci cadangan**. Complete each device's user verification prompt. After both proofs, select **Aktifkan akun Admin**. Wait for **Akun Admin sudah aktif.** Activation makes both verified credentials available for this account and ends the enrollment session. Stop the enrollment listener and switch to the sign-in listener for everyday use.
 
 If the activation response is interrupted, keep the tab open and select **Aktifkan akun Admin** again before the original enrollment session expires. If the tab is gone or confirmation expires, have the local database administrator check the principal's current status and authorization version against the successful `initial_principal_activated` audit event for that staff UUID before restarting enrollment. If activation has not occurred and the identity is still pending, verify the person again and issue a fresh code. This revokes the previous enrollment session and retires its staged keys. Repeat both registrations and proofs with fresh device-generated key pairs. Stop this listener before starting a restore.
+
+## Sign in to the local Admin account
+
+Apply Admin migrations through 014. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
+
+Use a dedicated standard local Windows account named `UmniaAdminSignin`. Keep it out of Administrators. Give this account the same explicit non-inheriting traverse rights (`X,RA,RC,S`) on the issuer directory and read rights on the single `state-dir.txt` selector as the enrollment reader. Give it read/traverse access to the deployed marker directory and read-only access to the permanent transition file. Leave issuer, enrollment and recovery secrets restricted to their existing operators.
+
+Enable LOGIN on the migration-provisioned `umnia_admin_signin` database role. Require SCRAM on its Admin loopback connection and set its unique password privately. In `C:\Program Files\UMNIA-Admin-Signin`, install the locally trusted `tls.crt`, matching `tls.key`, and single-line `umnia_admin_signin.secret`. Protect the directory and its files from inherited permissions, set the owner to SYSTEM or local Administrators, give those trustees full control, and grant only the dedicated sign-in account read/execute on the directory and read on the files. Start the host executable from a standard console as `UmniaAdminSignin`.
+
+~~~powershell
+.\admin-recovery-server.exe --sign-in
+~~~
+
+Open `https://rootumnia.localhost:8443/` on the host, connect either enrolled device and select **Masuk dengan kunci keamanan**. Complete the device's local verification and check the displayed staff identity. Select **Keluar** when finished. Sessions expire after 15 minutes of inactivity or eight hours from sign-in. Stop the sign-in listener before starting restore or enrollment.
 
 ## Choose the procedure
 
@@ -79,7 +93,7 @@ If the activation response is interrupted, keep the tab open and select **Aktifk
    docker compose -f deploy/windows/compose.yml ps -a
    ~~~
 
-2. Suspend all automatic Admin startup, stop the recovery listener and stop the normal Admin API. Verify the stopped containers before modifying a database.
+2. Suspend all automatic Admin startup, stop all Admin browser listeners and stop the normal Admin API. Verify the stopped containers before modifying a database.
 
    ~~~powershell
    docker compose -f deploy/windows/compose.yml stop admin-api
@@ -175,11 +189,11 @@ Stop the recovery listener. At the elevated physical console, use the trusted ho
 .\admin-reopen-recovery.exe --operator umnia_issue_ari --case $caseId --principal $principalId
 ~~~
 
-Verify the release outcome locally before restarting the normal Admin service through its approved startup configuration. If the operation fails, keep the service stopped and investigate the case, marker and database state. Reopening permits normal service startup. Interactive Admin sign-in requires its own implementation and tests.
+Verify the release outcome locally before restarting the normal Admin service through its approved startup configuration. If the operation fails, keep the service stopped and investigate the case, marker and database state. Reopening permits normal service startup. Use the sign-in listener after successful reopening.
 
 ## Release criteria
 
-The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Leave Admin stopped until the activation and reopening checks above succeed. Normal interactive Admin sign-in remains pending.
+The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Leave Admin stopped until the activation and reopening checks above succeed.
 
 The recovery operator must verify invalidation and identify each returning person locally. Each person must register and verify two freshly generated credential pairs. Old keys, cookies and unused grants must fail. Interrupting or repeating recovery must keep the gate closed and a second restore must invalidate the newly issued credentials again. Record results, not secret values.
 

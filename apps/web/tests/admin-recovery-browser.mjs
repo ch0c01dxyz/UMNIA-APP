@@ -56,7 +56,7 @@ try {
     keyCount: verified => sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${principal}'
       AND (verified_at IS NOT NULL) = ${verified} AND revoked_at IS NULL`)
   })
-  assert.equal(sql('SELECT count(*) FROM admin_auth.sessions'), '0')
+  assert.equal(sql(`SELECT count(*) FROM admin_auth.sessions WHERE principal_id='${principal}'`), '0')
   assert.equal(sql(`SELECT admin_recovery.activate_restored_principal('${caseId}','${principal}')`, 'umnia_recover_ci'), 't')
   assert.equal(sql(`SELECT status FROM admin_auth.principals WHERE id='${principal}'`), 'active')
   assert.equal(await page.evaluate(async token => (await fetch('/session', {
@@ -70,7 +70,7 @@ try {
   }
   assert.equal(replay, 403, 'the same code must fail on replay')
   assert.deepEqual(await page.context().cookies(), [])
-  assert.equal(sql('SELECT count(*) FROM admin_auth.sessions'), '0')
+  assert.equal(sql(`SELECT count(*) FROM admin_auth.sessions WHERE principal_id='${principal}'`), '0')
 } finally {
   await browser.close()
 }

@@ -20,6 +20,7 @@ type signinIdentity struct {
 	Expires     time.Time `json:"expires_at"`
 }
 type signinStore interface {
+	keyLossStore
 	begin(context.Context, signinChallenge) (bool, error)
 	key(context.Context, signinChallenge, []byte, []byte) (signinCredential, error)
 	finish(context.Context, signinChallenge, []byte, []byte, signinCredential, uint32, [32]byte, [32]byte, []byte) (bool, error)

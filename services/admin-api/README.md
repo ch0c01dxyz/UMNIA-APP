@@ -50,7 +50,7 @@ Use the platform instructions for [Windows](../../docs/operations/admin-recovery
 
 ## Local Admin sign-in
 
-Run `admin-recovery-server --sign-in` as the dedicated sign-in OS account after migration 014. Use the [Windows](../../docs/operations/admin-recovery-windows.md#sign-in-to-the-local-admin-account) or [Linux](../../docs/operations/admin-recovery-linux.md#sign-in-to-the-local-admin-account) instructions to provision that account. On the normal host, staff use a discoverable credential at `https://rootumnia.localhost:8443/`. Successful user verification establishes a host-only HttpOnly session cookie. Staff can view their own identity and sign out. The existing operational probes remain on the Admin API.
+Run `admin-recovery-server --sign-in` as the dedicated sign-in OS account after applying migrations through 016. Use the [Windows](../../docs/operations/admin-recovery-windows.md#sign-in-to-the-local-admin-account) or [Linux](../../docs/operations/admin-recovery-linux.md#sign-in-to-the-local-admin-account) instructions to provision that account. On the normal host, staff use a discoverable credential at `https://rootumnia.localhost:8443/`. Successful user verification establishes a host-only HttpOnly session cookie. Staff can view their own identity and sign out. To revoke one lost credential, staff sign in with the key they kept and complete a separate WebAuthn assertion with that same key. The database revokes the other credential and all existing sessions for this principal in one transaction. The existing operational probes remain on the Admin API.
 
 ## Recovery grant issuance
 

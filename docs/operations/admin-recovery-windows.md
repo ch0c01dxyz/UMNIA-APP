@@ -67,7 +67,7 @@ If the activation response is interrupted, keep the tab open and select **Aktifk
 
 ## Sign in to the local Admin account
 
-Apply Admin migrations through 014. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
+Apply Admin migrations through 016. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
 
 Use a dedicated standard local Windows account named `UmniaAdminSignin`. Keep it out of Administrators. Give this account the same explicit non-inheriting traverse rights (`X,RA,RC,S`) on the issuer directory and read rights on the single `state-dir.txt` selector as the enrollment reader. Give it read/traverse access to the deployed marker directory and read-only access to the permanent transition file. Leave issuer, enrollment and recovery secrets restricted to their existing operators.
 
@@ -79,9 +79,15 @@ Enable LOGIN on the migration-provisioned `umnia_admin_signin` database role. Re
 
 Open `https://rootumnia.localhost:8443/` on the host, connect either enrolled device and select **Masuk dengan kunci keamanan**. Complete the device's local verification and check the displayed staff identity. Select **Keluar** when finished. Sessions expire after 15 minutes of inactivity or eight hours from sign-in. Stop the sign-in listener before starting restore or enrollment.
 
+### Revoke one lost key
+
+Sign in at `https://rootumnia.localhost:8443/` with the key you still have. If you already have a session and are unsure which key opened it, sign out and sign in again with that key. Select **Laporkan kunci hilang**. Read the confirmation: the key used for this session will stay active; the other key will be revoked and all your Admin sessions will end.
+
+Select **Cabut kunci lain dan akhiri semua sesi** and complete the fresh verification on the same security key. **Batal** closes the confirmation before verification. After success, sign in again using the key you kept. Keep it secure until replacement enrollment is available. If both keys are missing, follow the separate identity recovery procedure below.
+
 ## Choose the procedure
 
-- **One key lost, one available.** The recovery operator records the loss and arranges revocation of the missing credential and existing sessions before a replacement is registered. The affected administrator keeps the spare and verifies it personally. Key management is a planned feature.
+- **One key lost, one available.** Follow [Revoke one lost key](#revoke-one-lost-key). The affected Admin authorizes the change by verifying the key they kept.
 - **Both keys lost.** The recovery operator verifies identity locally against the staff roster and authorizes suspension and fresh two-key enrollment. Initial enrollment is not a reset for an existing principal. Do not create a duplicate identity or edit the database to regain access.
 - **Database restore.** An Admin, Business-only or full restore requires invalidating all previous Admin credentials, sessions, grants and challenges. A service restart or temporary database outage alone does not require key replacement.
 

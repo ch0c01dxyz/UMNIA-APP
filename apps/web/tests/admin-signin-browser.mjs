@@ -71,6 +71,7 @@ export async function checkSignin({ page, origin, principal, sql, cdp, devices }
         assert.equal(await identity(), 401)
         assert.ok(!(await page.context().cookies()).some(c => c.name === '__Host-umnia_admin'))
         assert.equal(await page.evaluate(async () => (await fetch('/auth/logout', { method: 'POST' })).status), 204)
+        await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false })
       } else {
         const marker = '/etc/umnia/admin-state/'
         const move = (from, to) => execFileSync('sudo', ['flock', '-x', '/etc/umnia/admin-state.transition',
@@ -81,23 +82,50 @@ export async function checkSignin({ page, origin, principal, sql, cdp, devices }
         } finally {
           move('restore.lock', 'normal')
         }
-        // Exercise post-revocation browser behavior. This disposable SQL fixture
-        // supplies the pair directly, before an operator/browser entry point exists.
-        const primary = devices.find(device => device.slot === 'primary')
-        const hex = credential => Buffer.from(credential, 'base64url').toString('hex')
-        assert.equal(sql(`SELECT admin_auth.revoke_lost_key(id, authorization_version,
-          decode('${hex(primary.id)}','hex'), decode('${hex(id)}','hex'))
-          FROM admin_auth.principals WHERE id='${principal}'`), 't')
+        const report = page.getByRole('button', { name: 'Laporkan kunci hilang' })
+        const confirm = page.getByRole('button', { name: 'Cabut kunci lain dan akhiri semua sesi' })
+        await report.click()
+        await page.getByRole('button', { name: 'Batal', exact: true }).click()
+        assert.equal(await identity(), 200)
+        assert.equal(await page.evaluate(async () =>
+          (await fetch('/auth/key-loss/options', { method: 'POST' })).status), 403)
+        await report.click()
+        for (const width of [360, 768, 1440]) {
+          await page.setViewportSize({ width, height: 800 })
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          await page.screenshot({ path: join(process.env.RUNNER_TEMP, `signin-form-loss-${width}.png`) })
+        }
+        const lossOptions = page.waitForResponse(r => r.url() === origin + '/auth/key-loss/options')
+        const revoked = page.waitForResponse(r => r.url() === origin + '/auth/key-loss/finish')
+        await confirm.click()
+        const proof = await (await lossOptions).json()
+        assert.deepEqual(proof.allowCredentials.map(key => key.id), [id])
+        assert.equal(proof.userVerification, 'required')
+        assert.notEqual(proof.challenge, request.challenge)
+        const receipt = await revoked
+        assert.equal(receipt.request().postDataJSON().id, id)
+        assert.equal(receipt.status(), 204)
         assert.equal(await identity(), 401)
-        await page.reload()
+        assert.equal(sql(`SELECT count(*) FROM admin_auth.sessions WHERE principal_id='${principal}' AND revoked_at IS NULL`), '0')
+        await login.waitFor()
+        const reopened = page.waitForResponse(r => r.url() === origin + '/auth/login/finish')
+        await login.click()
+        const restored = await reopened
+        assert.equal(restored.status(), 204)
+        assert.equal(restored.request().postDataJSON().id, id)
+        await logout.click()
+        await login.waitFor()
+        await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+        const primary = devices.find(device => device.slot === 'primary')
+        await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: primary.authenticatorId, enabled: true })
         const refused = page.waitForResponse(r => r.url() === origin + '/auth/login/finish')
         await login.click()
         const denied = await refused
-        assert.equal(denied.request().postDataJSON().id, id)
+        assert.equal(denied.request().postDataJSON().id, primary.id)
         assert.equal(denied.status(), 403)
         assert.equal(await identity(), 401)
+        await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: primary.authenticatorId })
       }
-      await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
     }
   } finally {
     switchMode('signin', 'initial')

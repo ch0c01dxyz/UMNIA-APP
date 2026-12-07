@@ -15,6 +15,14 @@
       <dt>Sesi berlaku sampai</dt><dd><time id="expires"></time></dd>
     </dl>
     <button id="logout">Keluar</button>
+    <button id="report" aria-controls="key-loss" aria-expanded="false">Laporkan kunci hilang</button>
+    <section id="key-loss" aria-labelledby="key-loss-heading" hidden>
+      <h2 id="key-loss-heading">Cabut akses kunci yang hilang?</h2>
+      <p>Kunci yang Anda gunakan untuk masuk ke sesi ini akan tetap bisa dipakai. Kunci lainnya akan dicabut. Semua sesi Admin Anda, termasuk sesi ini, akan berakhir.</p>
+      <p>Hubungkan kunci yang Anda gunakan untuk masuk, lalu verifikasi saat diminta oleh browser.</p>
+      <button id="revoke">Cabut kunci lain dan akhiri semua sesi</button>
+      <button id="cancel">Batal</button>
+    </section>
   </section>
   <p id="status" role="status"></p>
 </main>

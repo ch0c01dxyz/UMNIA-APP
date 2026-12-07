@@ -10,3 +10,8 @@ dl { margin: 0 0 1.4rem; }
 dt { font-weight: 600; }
 dd { margin: 0 0 .85rem; overflow-wrap: anywhere; }
 p:empty { margin: 0; }
+#report, #cancel { color: #23475a; background: white; }
+#key-loss { margin-top: 1.25rem; padding-top: .5rem; border-top: 1px solid #c5cdd1; }
+#key-loss h2 { font-size: 1.2rem; }
+#revoke { background: #83382e; border-color: #83382e; }
+#cancel, #report { margin-block-start: .3rem; }

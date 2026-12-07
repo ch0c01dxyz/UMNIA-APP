@@ -42,7 +42,7 @@ If the activation response is interrupted, keep the tab open and select **Aktifk
 
 ## Sign in to the local Admin account
 
-Apply Admin migrations through 014. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
+Apply Admin migrations through 016. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
 
 Provision a dedicated service account named `umnia_admin_signin` with its own primary group. Grant it membership in the state-reader group for the read-only transition lock. Verify read/traverse access to the normal marker and state directory. Enable LOGIN on the matching migration-provisioned database role and require local PostgreSQL peer authentication as the matching OS user. Keep the account outside all enrollment, recovery and issuer credential groups.
 
@@ -54,11 +54,17 @@ sudo -u umnia_admin_signin /usr/local/sbin/admin-recovery-server --sign-in
 
 Open `https://rootumnia.localhost:8443/` on the host, connect either enrolled device and select **Masuk dengan kunci keamanan**. Complete the device's local verification and check the displayed staff identity. Select **Keluar** when finished. Sessions expire after 15 minutes of inactivity or eight hours from sign-in. Stop the sign-in listener before starting restore or enrollment.
 
+### Revoke one lost key
+
+Sign in at `https://rootumnia.localhost:8443/` with the key you still have. If you already have a session and are unsure which key opened it, sign out and sign in again with that key. Select **Laporkan kunci hilang**. Read the confirmation: the key used for this session will stay active; the other key will be revoked and all your Admin sessions will end.
+
+Select **Cabut kunci lain dan akhiri semua sesi** and complete the fresh verification on the same security key. **Batal** closes the confirmation before verification. After success, sign in again using the key you kept. Keep it secure until replacement enrollment is available. If both keys are missing, follow the separate identity recovery procedure below.
+
 ## Select the incident
 
 | Event | Operator action |
 | --- | --- |
-| One key lost | Record the loss. Arrange revocation of the missing credential and active sessions, then register and verify a replacement using the remaining trusted key. Key management awaits implementation. |
+| One key lost | Follow [Revoke one lost key](#revoke-one-lost-key). The affected Admin authorizes the change by verifying the key they kept. |
 | Both keys lost | Have the separate recovery operator verify the staff member locally and authorize suspension and two-key re-enrollment. Never substitute a new account or an initial grant for recovery of the existing identity. |
 | Any UMNIA database restored | Close Admin before the restore, invalidate all earlier Admin access and require new primary and spare credential pairs for every returning administrator. This also applies to a Business-only restore. |
 | Database outage or service restart | Diagnose service readiness. Key rotation is required when a restore occurs. |

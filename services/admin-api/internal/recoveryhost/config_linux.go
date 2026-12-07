@@ -16,7 +16,15 @@ import (
 
 func StateDirectory() (string, error) { return "/etc/umnia/admin-state", nil }
 
-func EnrollmentStateDirectory() (string, error) { return StateDirectory() }
+func NormalStateDirectory(directory string) (string, error) {
+	if directory == "UMNIA-Admin-Signin" {
+		u, err := user.LookupId(strconv.Itoa(os.Geteuid()))
+		if err != nil || os.Geteuid() == 0 || u.Username != "umnia_admin_signin" {
+			return "", errors.New("dedicated ordinary local sign-in account required")
+		}
+	}
+	return StateDirectory()
+}
 
 func DBConfig(directory, operator string) (*pgx.ConnConfig, error) {
 	const socketDir = "/var/run/postgresql"
@@ -67,13 +75,15 @@ func DBConfig(directory, operator string) (*pgx.ConnConfig, error) {
 	return cfg, nil
 }
 
-func TLSFiles(initial bool) (cert, key string, err error) {
-	return tlsFilesUnder("/etc/umnia", initial)
+func TLSFiles(directory string) (cert, key string, err error) {
+	return tlsFilesUnder("/etc/umnia", directory)
 }
 
-func tlsFilesUnder(base string, initial bool) (cert, key string, err error) {
+func tlsFilesUnder(base, directory string) (cert, key string, err error) {
 	dir := filepath.Join(base, "admin-recovery")
-	if initial {
+	if directory == "UMNIA-Admin-Signin" {
+		dir = filepath.Join(base, "admin-signin")
+	} else if directory == "UMNIA-Admin-Enrollment" {
 		dir = filepath.Join(base, "admin-enrollment")
 	}
 	cert, key = dir+"/tls.crt", dir+"/tls.key"

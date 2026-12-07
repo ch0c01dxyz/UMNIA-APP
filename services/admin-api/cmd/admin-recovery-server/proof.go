@@ -42,18 +42,8 @@ func (h *handler) verifyProof(w http.ResponseWriter, r *http.Request, c string) 
 		http.Error(w, "Invalid assertion", http.StatusBadRequest)
 		return
 	}
-	p, err := protocol.ParseCredentialRequestResponseBytes(body)
-	if err != nil {
-		http.Error(w, "Invalid assertion", http.StatusBadRequest)
-		return
-	}
-	client := p.Response.CollectedClientData
-	auth := p.Response.AuthenticatorData
-	challenge, err := base64.RawURLEncoding.Strict().DecodeString(client.Challenge)
-	if err != nil || len(challenge) != 32 || client.Challenge != base64.RawURLEncoding.EncodeToString(challenge) ||
-		len(p.RawID) > 1023 || p.ID != base64.RawURLEncoding.EncodeToString(p.RawID) ||
-		client.Origin != origin || client.CrossOrigin || client.TopOrigin != "" ||
-		auth.Flags&(protocol.FlagBackupEligible|protocol.FlagBackupState|protocol.FlagAttestedCredentialData) != 0 {
+	p, challenge := parseAssertion(body)
+	if p == nil {
 		http.Error(w, "Invalid assertion", http.StatusBadRequest)
 		return
 	}
@@ -65,9 +55,8 @@ func (h *handler) verifyProof(w http.ResponseWriter, r *http.Request, c string) 
 		http.Error(w, "Recovery denied", http.StatusForbidden)
 		return
 	}
-	err = p.Verify(client.Challenge, rpID, "", []string{origin}, nil, nil,
-		protocol.TopOriginExplicitVerificationMode, false, true, true, key, protocol.SignaturePolicy{})
-	if err != nil || !h.store.finishProof(r.Context(), c, session, digest, p.RawID, auth.Counter) {
+	err = verifyAssertion(p, p.Response.CollectedClientData.Challenge, key)
+	if err != nil || !h.store.finishProof(r.Context(), c, session, digest, p.RawID, p.Response.AuthenticatorData.Counter) {
 		http.Error(w, "Recovery denied", http.StatusForbidden)
 		return
 	}
@@ -107,4 +96,25 @@ func (db database) finishProof(ctx context.Context, c string, session, challenge
 	err := db.keyQuery(ctx, c, "SELECT admin_redemption.finish_proof($1::text::uuid,$2,$3,$4,$5)", "SELECT admin_initial.finish_proof($1,$2,$3,$4)",
 		session[:], challenge[:], id, int64(count)).Scan(&accepted)
 	return err == nil && accepted
+}
+
+func parseAssertion(body []byte) (*protocol.ParsedCredentialAssertionData, []byte) {
+	p, err := protocol.ParseCredentialRequestResponseBytes(body)
+	if err != nil {
+		return nil, nil
+	}
+	client := p.Response.CollectedClientData
+	auth := p.Response.AuthenticatorData
+	challenge, err := base64.RawURLEncoding.Strict().DecodeString(client.Challenge)
+	if err != nil || len(challenge) != 32 || client.Challenge != base64.RawURLEncoding.EncodeToString(challenge) ||
+		len(p.RawID) == 0 || len(p.RawID) > 1023 || p.ID != base64.RawURLEncoding.EncodeToString(p.RawID) ||
+		client.Origin != origin || client.CrossOrigin || client.TopOrigin != "" ||
+		auth.Flags&(protocol.FlagBackupEligible|protocol.FlagBackupState|protocol.FlagAttestedCredentialData) != 0 {
+		return nil, nil
+	}
+	return p, challenge
+}
+
+func verifyAssertion(p *protocol.ParsedCredentialAssertionData, challenge string, key []byte) error {
+	return p.Verify(challenge, rpID, "", []string{origin}, nil, nil, protocol.TopOriginExplicitVerificationMode, false, true, true, key, protocol.SignaturePolicy{})
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
-export async function registerAndProvePair({ page, origin, principal, bearer, form, keyCount }) {
+export async function registerAndProvePair({ page, origin, principal, bearer, form, keyCount, keepDevices = false }) {
   const routePrefix = form === 'initial' ? '/enrollment' : ''
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
@@ -107,6 +107,11 @@ export async function registerAndProvePair({ page, origin, principal, bearer, fo
       return res.status
     }, { token: bearer, assertion, routePrefix }), 403)
     assert.equal(keyCount(true), slot === 'primary' ? '1' : '2')
-    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+    if (keepDevices) {
+      await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false })
+    } else {
+      await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+    }
   }
+  if (keepDevices) return { cdp, devices }
 }

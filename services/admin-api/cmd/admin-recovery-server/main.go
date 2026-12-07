@@ -81,8 +81,9 @@ func (db database) finishRegistration(ctx context.Context, c string, session [32
 
 func run() error {
 	initial := len(os.Args) == 2 && os.Args[1] == "--initial-enrollment"
-	if len(os.Args) != 1 && !initial {
-		return errors.New("run admin-recovery-server without arguments or with --initial-enrollment")
+	signin := len(os.Args) == 2 && os.Args[1] == "--sign-in"
+	if len(os.Args) != 1 && !initial && !signin {
+		return errors.New("run admin-recovery-server without arguments, with --initial-enrollment, or with --sign-in")
 	}
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
@@ -91,19 +92,22 @@ func run() error {
 		}
 	}
 	stateDir := recoveryhost.StateDirectory
-	if initial {
-		stateDir = recoveryhost.EnrollmentStateDirectory
+	directory, role := "UMNIA-Admin-Recovery", "umnia_admin_redeemer"
+	if initial || signin {
+		directory, role = "UMNIA-Admin-Enrollment", "umnia_admin_initial_redeemer"
+		if signin {
+			directory, role = "UMNIA-Admin-Signin", "umnia_admin_signin"
+		}
+		stateDir = func() (string, error) { return recoveryhost.NormalStateDirectory(directory) }
 	}
 	dir, err := stateDir()
 	if err != nil {
 		return errors.New("verify the protected host state directory")
 	}
 	h := &handler{current: func() (string, error) { return recoveryhost.VerifiedCase(dir) }}
-	directory, role := "UMNIA-Admin-Recovery", "umnia_admin_redeemer"
-	if initial {
-		directory, role = "UMNIA-Admin-Enrollment", "umnia_admin_initial_redeemer"
+	if initial || signin {
 		h.current = func() (string, error) {
-			active, err := recoveryhost.EnrollmentStateDirectory()
+			active, err := stateDir()
 			if err != nil || active != dir {
 				return "", errors.New("enrollment host state directory changed")
 			}
@@ -137,8 +141,12 @@ func run() error {
 		return errors.New("cannot initialize local database connection pool")
 	}
 	defer pool.Close()
-	h.store = database{pool: pool, initial: initial}
-	cert, key, err := recoveryhost.TLSFiles(initial)
+	if signin {
+		h.signin = &signinService{db: signinDatabase{pool}}
+	} else {
+		h.store = database{pool: pool, initial: initial}
+	}
+	cert, key, err := recoveryhost.TLSFiles(directory)
 	if err != nil {
 		return errors.New("verify the protected TLS files")
 	}

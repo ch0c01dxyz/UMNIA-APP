@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { registerAndProvePair } from './admin-browser-keys.mjs'
+import { checkSignin } from './admin-signin-browser.mjs'
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true')
 const origin = 'https://rootumnia.localhost:8443'
@@ -29,9 +30,11 @@ function pendingStaff() {
   return { principal, code }
 }
 const { principal, code } = pendingStaff()
-const cert = new X509Certificate(readFileSync(join(process.env.RUNNER_TEMP, 'initial.crt')))
-const pin = createHash('sha256').update(cert.publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
-const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-certificate-errors-spki-list=' + pin] })
+const pins = ['initial', 'signin'].map(mode => {
+  const cert = new X509Certificate(readFileSync(join(process.env.RUNNER_TEMP, mode + '.crt')))
+  return createHash('sha256').update(cert.publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
+})
+const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-certificate-errors-spki-list=' + pins.join(',')] })
 try {
   const page = await browser.newPage()
   await page.goto(origin)
@@ -51,8 +54,8 @@ try {
   const bearer = await result.text()
   assert.equal((await checked).status(), 204)
   await page.getByRole('button', { name: 'Periksa sesi pendaftaran' }).waitFor()
-  await registerAndProvePair({
-    page, origin, principal, bearer, form: 'initial',
+  const { cdp, devices } = await registerAndProvePair({
+    page, origin, principal, bearer, form: 'initial', keepDevices: true,
     keyCount: verified => sql(`SELECT count(*) FROM admin_initial.staged_keys k
       JOIN admin_initial.redemptions r USING (grant_digest)
       WHERE r.principal_id='${principal}' AND k.retired_at IS NULL AND (k.verified_at IS NOT NULL) = ${verified}`)
@@ -135,6 +138,8 @@ try {
   assert.equal((await expired).status(), 403)
   await input.waitFor()
   assert.equal(await input.inputValue(), '')
+  await checkSignin({ page, origin, principal, sql, cdp, devices })
+  await page.goto(origin)
   // The CI runner started with a verified normal gate. Leave it closed for the next systemd check.
   execFileSync('sudo', ['flock', '-x', '/etc/umnia/admin-state.transition', 'mv',
     '/etc/umnia/admin-state/normal', '/etc/umnia/admin-state/restore.lock'])

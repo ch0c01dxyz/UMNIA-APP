@@ -5,6 +5,7 @@ on:
       - 'services/admin-api/**'
       - 'apps/web/tests/admin-recovery-browser.mjs'
       - 'apps/web/tests/admin-initial-browser.mjs'
+      - 'apps/web/tests/admin-signin-browser.mjs'
       - 'apps/web/tests/admin-browser-keys.mjs'
       - 'deploy/windows/compose.yml'
       - 'deploy/windows/Upgrade-UmniaVolume.ps1'
@@ -72,6 +73,7 @@ jobs:
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_redemption.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_keys.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_activation.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/signin.sql
           principal_id=$("${bootstrap_sql[@]}" -Atq -c "INSERT INTO admin_auth.principals (user_handle, display_label, platform_role) VALUES (decode(repeat('01', 32), 'hex'), 'CI fixture', 'PLATFORM_OWNER') RETURNING id")
           docker compose run --rm migrate-admin
           test "$("${bootstrap_sql[@]}" -At -c "SELECT id FROM admin_auth.principals WHERE display_label = 'CI fixture'")" = "$principal_id"
@@ -114,6 +116,7 @@ jobs:
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_redemption.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_keys.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_activation.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/signin.sql
           sudo install -d -m 0755 /etc/umnia/admin-state
           sudo touch /etc/umnia/admin-state/normal
           printf 'PGPASSWORD=%s\n' "$UMNIA_ADMIN_DB_PASSWORD" | sudo install -m 0600 /dev/stdin /etc/umnia/admin-api.env
@@ -161,6 +164,7 @@ jobs:
           path: |
             ${{ runner.temp }}/recovery-form-*.png
             ${{ runner.temp }}/initial-form-*.png
+            ${{ runner.temp }}/signin-form-*.png
       - name: Clean up runner fixture
         if: always()
         run: |

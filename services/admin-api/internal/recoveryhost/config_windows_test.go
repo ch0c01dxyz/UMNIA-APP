@@ -32,7 +32,7 @@ func TestEnrollmentConfigTrustees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	access := configAccess{reader: reader, mask: readExecuteAccess, inheritable: true}
+	access := configAccess{readers: []*windows.SID{reader}, mask: readExecuteAccess, inheritable: true}
 	if !access.permits(reader, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_EXECUTE, 0) {
 		t.Fatal("denied reader")
 	}
@@ -51,12 +51,28 @@ func TestIssuerDirectoryExposesOnlyStatePointer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	traverse := configAccess{reader: sid, mask: traverseAccess}
+	traverse := configAccess{readers: []*windows.SID{sid}, mask: traverseAccess}
 	if !traverse.permits(sid, traverseAccess, 0) || traverse.permits(sid, windows.FILE_LIST_DIRECTORY, 0) || traverse.permits(sid, traverseAccess, windows.OBJECT_INHERIT_ACE) {
 		t.Fatal("issuer directory granted more than non-inherited traversal")
 	}
-	pointer := configAccess{reader: sid, mask: readAccess}
+	pointer := configAccess{readers: []*windows.SID{sid}, mask: readAccess}
 	if !pointer.permits(sid, windows.FILE_GENERIC_READ, 0) || pointer.permits(sid, windows.FILE_GENERIC_EXECUTE, 0) || (configAccess{}).permits(sid, windows.FILE_GENERIC_READ, 0) {
 		t.Fatal("unexpected issuer file access")
+	}
+}
+
+func TestSharedStateHasTwoReadersAndSecretsStaySeparate(t *testing.T) {
+	a, err := windows.StringToSid("S-1-5-21-111-222-333-1001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := windows.StringToSid("S-1-5-21-111-222-333-1002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := configAccess{readers: []*windows.SID{a, b}, mask: readAccess}
+	signin := configAccess{readers: []*windows.SID{b}, mask: readAccess}
+	if !common.permits(a, windows.FILE_GENERIC_READ, 0) || !common.permits(b, windows.FILE_GENERIC_READ, 0) || signin.permits(a, windows.FILE_GENERIC_READ, 0) || common.permits(b, windows.WRITE_OWNER, 0) {
+		t.Fatal("invalid sign-in reader scope")
 	}
 }

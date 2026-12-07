@@ -57,6 +57,12 @@ export async function checkSignin({ page, origin, principal, sql, cdp, devices }
       assert.equal(cookie.domain, 'rootumnia.localhost')
       assert.equal(await page.evaluate(() => document.cookie.includes('__Host-umnia_admin=')), false)
       if (slot === 'primary') {
+        await page.getByText('Initial browser fixture', { exact: true }).waitFor()
+        for (const width of [360, 768, 1440]) {
+          await page.setViewportSize({ width, height: 800 })
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          await page.screenshot({ path: join(process.env.RUNNER_TEMP, `signin-form-session-${width}.png`) })
+        }
         assert.equal(await page.evaluate(async () => (await fetch('/auth/logout', { method: 'POST' })).status), 403)
         assert.equal(await identity(), 200)
         const closed = page.waitForResponse(r => r.url() === origin + '/auth/logout')
@@ -66,6 +72,15 @@ export async function checkSignin({ page, origin, principal, sql, cdp, devices }
         assert.ok(!(await page.context().cookies()).some(c => c.name === '__Host-umnia_admin'))
         assert.equal(await page.evaluate(async () => (await fetch('/auth/logout', { method: 'POST' })).status), 204)
       } else {
+        const marker = '/etc/umnia/admin-state/'
+        const move = (from, to) => execFileSync('sudo', ['flock', '-x', '/etc/umnia/admin-state.transition',
+          'mv', marker + from, marker + to])
+        move('normal', 'restore.lock')
+        try {
+          assert.equal(await identity(), 503)
+        } finally {
+          move('restore.lock', 'normal')
+        }
         sql(`UPDATE admin_auth.credentials SET revoked_at=clock_timestamp()
           WHERE principal_id='${principal}' AND credential_id=decode('${Buffer.from(id, 'base64url').toString('hex')}','hex')`)
         assert.equal(await identity(), 401)

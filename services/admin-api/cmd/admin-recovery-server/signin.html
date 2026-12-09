@@ -23,6 +23,21 @@
       <button id="revoke">Cabut kunci lain dan akhiri semua sesi</button>
       <button id="cancel">Batal</button>
     </section>
+    <section id="replacement" aria-labelledby="replacement-heading" hidden>
+      <h2 id="replacement-heading">Tambah kunci pengganti</h2>
+      <div id="replacement-eligible">
+        <p>Daftarkan kunci keamanan baru agar Anda tetap punya dua kunci. Kunci yang Anda pegang sekarang tetap bisa dipakai. Ada tiga langkah:</p>
+        <ol id="replacement-steps">
+          <li>Verifikasi kunci yang Anda pegang.</li>
+          <li>Daftarkan kunci baru.</li>
+          <li>Verifikasi kunci baru.</li>
+        </ol>
+        <p id="replacement-warning"><strong>Perhatian:</strong> siapkan kedua kunci sebelum memulai. Setelah berhasil, semua sesi Admin Anda, termasuk sesi ini, akan berakhir dan Anda harus masuk lagi.</p>
+        <button id="replacement-start">Mulai tambah kunci pengganti</button>
+      </div>
+      <p id="replacement-ineligible" hidden>Kunci pengganti hanya bisa ditambahkan jika kunci yang Anda gunakan untuk masuk adalah satu-satunya kunci aktif Anda. Jika Anda masih punya dua kunci, laporkan dulu kunci yang hilang. Jika sesi Anda sudah berakhir, muat ulang halaman lalu masuk lagi.</p>
+      <p id="replacement-status" role="status"></p>
+    </section>
   </section>
   <p id="status" role="status"></p>
 </main>

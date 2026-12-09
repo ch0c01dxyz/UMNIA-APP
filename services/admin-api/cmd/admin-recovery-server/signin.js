@@ -7,12 +7,33 @@ const report = document.querySelector("#report");
 const panel = document.querySelector("#key-loss");
 const revoke = document.querySelector("#revoke");
 const cancel = document.querySelector("#cancel");
+const replacement = document.querySelector("#replacement");
+const replacementEligible = document.querySelector("#replacement-eligible");
+const replacementIneligible = document.querySelector("#replacement-ineligible");
+const replacementStart = document.querySelector("#replacement-start");
+const replacementStatus = document.querySelector("#replacement-status");
+const REPLACEMENT_FAILED = "Kunci pengganti belum berhasil ditambahkan. Siapkan kedua kunci, lalu coba lagi.";
 let csrf;
+// Notices receive focus on state changes, so they must be programmatically focusable.
+status.tabIndex = replacementStatus.tabIndex = replacementIneligible.tabIndex = -1;
 
 function showKeyLoss(open) {
   panel.hidden = !open;
   report.hidden = open;
   report.setAttribute("aria-expanded", String(open));
+}
+function showReplacement(open) {
+  replacement.hidden = !open;
+  replacementEligible.hidden = false;
+  replacementIneligible.hidden = true;
+  replacementStatus.textContent = "";
+}
+function setBusy(busy) {
+  for (const button of [logout, report, revoke, cancel, replacementStart]) button.disabled = busy;
+}
+function replacementNotice(message) {
+  replacementStatus.textContent = message;
+  replacementStatus.focus();
 }
 const request = (path, options = {}) => fetch(path, {
   credentials: "same-origin", cache: "no-store", redirect: "error", ...options,
@@ -22,6 +43,7 @@ function signedOut(message) {
   csrf = undefined;
   identity.hidden = true;
   showKeyLoss(false);
+  showReplacement(false);
   for (const field of identity.querySelectorAll("#name, #principal, #role, time")) field.textContent = "";
   expires.removeAttribute("datetime");
   login.hidden = false;
@@ -45,6 +67,7 @@ async function showSession() {
   expires.textContent = new Date(info.expires_at).toLocaleString("id-ID");
   login.hidden = true;
   identity.hidden = false;
+  showReplacement(true);
   status.textContent = "";
   logout.focus();
 }
@@ -86,7 +109,7 @@ cancel.onclick = () => {
 revoke.onclick = async () => {
   if (!csrf || revoke.disabled) return;
   const sessionCSRF = csrf;
-  revoke.disabled = cancel.disabled = logout.disabled = true;
+  revoke.disabled = cancel.disabled = logout.disabled = replacementStart.disabled = true;
   let submitted = false;
   try {
     const headers = {"X-CSRF-Token": sessionCSRF};
@@ -124,11 +147,79 @@ revoke.onclick = async () => {
       status.textContent = "Verifikasi belum selesai. Hubungkan kunci yang Anda gunakan untuk masuk, lalu coba lagi.";
     }
   } finally {
-    revoke.disabled = cancel.disabled = logout.disabled = false;
+    revoke.disabled = cancel.disabled = logout.disabled = replacementStart.disabled = false;
+  }
+};
+const replacementOptions = async (response) => {
+  if (!response.ok) throw Error();
+  return response.json();
+};
+const postReplacement = (step, headers, credential) => request("/auth/replacement/" + step, {
+  method: "POST", headers: {...headers, "Content-Type": "application/json"}, body: JSON.stringify(credential.toJSON()),
+});
+
+// Proves the held key, registers the new key and returns its assertion for /finish;
+// undefined means the session changed underneath the ceremony.
+async function replacementCeremonies(headers, options, current) {
+  if (!current()) return undefined;
+  replacementNotice("Verifikasi kunci yang Anda pegang…");
+  const held = await navigator.credentials.get({publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options)});
+  if (!current()) return undefined;
+  const creation = await replacementOptions(await postReplacement("authorize", headers, held));
+  if (!current()) return undefined;
+  replacementNotice("Daftarkan kunci baru…");
+  const key = await navigator.credentials.create({publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(creation)});
+  if (!current()) return undefined;
+  const proof = await replacementOptions(await postReplacement("register", headers, key));
+  if (!current()) return undefined;
+  replacementNotice("Verifikasi kunci baru…");
+  const assertion = await navigator.credentials.get({publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(proof)});
+  return current() ? assertion : undefined;
+}
+function showReplacementIneligible() {
+  replacementStatus.textContent = "";
+  replacementEligible.hidden = true;
+  replacementIneligible.hidden = false;
+  replacementIneligible.focus();
+}
+replacementStart.onclick = async () => {
+  if (!csrf || replacementStart.disabled) return;
+  const sessionCSRF = csrf;
+  const current = () => csrf === sessionCSRF;
+  const headers = {"X-CSRF-Token": sessionCSRF};
+  setBusy(true);
+  let submitted = false;
+  try {
+    const options = await request("/auth/replacement/options", {method: "POST", headers});
+    if (!current()) return;
+    if (options.status === 403) {
+      showReplacementIneligible();
+      return;
+    }
+    const assertion = await replacementCeremonies(headers, await replacementOptions(options), current);
+    if (!assertion) return;
+    submitted = true;
+    const response = await postReplacement("finish", headers, assertion);
+    if (!current()) return;
+    // A 403 is a definitive refusal that changed no keys or sessions; the retry restarts from options.
+    if (response.status === 403) submitted = false;
+    if (response.status !== 204) throw Error();
+    signedOut("Kunci pengganti terverifikasi. Semua sesi telah berakhir; masuk lagi dengan salah satu kunci.");
+    status.focus();
+  } catch {
+    if (!current()) return;
+    if (!submitted) {
+      replacementNotice(REPLACEMENT_FAILED);
+      return;
+    }
+    replacementEligible.hidden = true;
+    replacementNotice("Hasil belum dapat dipastikan. Muat ulang halaman untuk memeriksa apakah kunci baru sudah aktif.");
+  } finally {
+    setBusy(false);
   }
 };
 logout.onclick = async () => {
-  report.disabled = revoke.disabled = cancel.disabled = logout.disabled = true;
+  report.disabled = revoke.disabled = cancel.disabled = logout.disabled = replacementStart.disabled = true;
   try {
     const response = await request("/auth/logout", {method: "POST", headers: {"X-CSRF-Token": csrf}});
     if (response.status !== 204) throw Error();
@@ -137,7 +228,7 @@ logout.onclick = async () => {
   } catch {
     status.textContent = "Keluar belum terkonfirmasi. Coba lagi.";
   } finally {
-    report.disabled = revoke.disabled = cancel.disabled = logout.disabled = false;
+    report.disabled = revoke.disabled = cancel.disabled = logout.disabled = replacementStart.disabled = false;
   }
 };
 window.addEventListener("pagehide", () => signedOut(""));

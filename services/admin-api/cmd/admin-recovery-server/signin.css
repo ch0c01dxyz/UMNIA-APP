@@ -11,7 +11,12 @@ dt { font-weight: 600; }
 dd { margin: 0 0 .85rem; overflow-wrap: anywhere; }
 p:empty { margin: 0; }
 #report, #cancel { color: #23475a; background: white; }
-#key-loss { margin-top: 1.25rem; padding-top: .5rem; border-top: 1px solid #c5cdd1; }
-#key-loss h2 { font-size: 1.2rem; }
+#key-loss, #replacement { margin-top: 1.25rem; padding-top: .5rem; border-top: 1px solid #c5cdd1; }
+#key-loss h2, #replacement h2 { font-size: 1.2rem; }
 #revoke { background: #83382e; border-color: #83382e; }
 #cancel, #report { margin-block-start: .3rem; }
+button:enabled:hover { text-decoration: underline; text-underline-offset: .2em; background: #172933; border-color: #172933; }
+button:enabled:active { box-shadow: inset 0 0 0 2px #c5cdd1; }
+#report:enabled:hover, #cancel:enabled:hover { color: #172933; background: #c5cdd1; }
+#report:enabled:active, #cancel:enabled:active { box-shadow: inset 0 0 0 2px #172933; }
+#revoke:enabled:hover { border-color: #172933; }

@@ -69,7 +69,7 @@ Use this after [Revoke one lost key](#revoke-one-lost-key), when the key used fo
 3. Register the new key.
 4. Verify the new key.
 
-Each step's challenge expires after five minutes or when the session ends. At most five attempts may start per minute. On success, all your Admin sessions end. Sign in again with either key and store the keys separately. If the page says a replacement can be added only when your session key is your sole active key, revoke the lost key first or reload the page and sign in again. If the page cannot confirm the result, reload it to check whether the new key is active.
+Each step's challenge expires after five minutes or when the session ends. At most five attempts may start per minute. On success, all your Admin sessions end. Sign in again with either key and store the keys separately. If the page says a replacement can be added only when your session key is your sole active key, revoke the lost key first or reload the page and sign in again. The same message appears after five attempts within a minute; wait one minute, then try again. If the page cannot confirm the result, reload it to check whether the new key is active.
 
 A failed or abandoned attempt can leave the new key pending and unusable. Start again; the next successful registration revokes the pending key. While the restore gate is closed, replacement requests return 503. The audit log records `admin_key_replacement_registered`, `admin_key_replacement_verified`, `admin_key_replacement_abandoned` and failed `admin_key_replacement_proof` events without secrets. Physical FIDO2 acceptance remains pending; browser tests use virtual authenticators.
 

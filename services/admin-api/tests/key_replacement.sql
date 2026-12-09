@@ -113,8 +113,17 @@ SELECT public.rp_assert(public.rp_begin('s1','t2')=public.h('a') AND NOT EXISTS 
 SELECT public.rp_assert(public.rp_begin('s1','t3')=public.h('a') AND public.rp_authorize('s1','t3','a',12,2) IS NULL
     AND public.rp_authorize('s1','t3','a',13) IS NULL,'Stale version or reused authorize challenge accepted');
 SELECT public.rp_assert(public.rp_ready('s1','t4','a',2) IS NULL,'Survivor counter rollback accepted');
-SELECT public.rp_assert(public.rp_begin('s1','t5')=public.h('a') AND public.rp_begin('s2','t6') IS NULL,'Principal-wide options throttle failed');
+SELECT public.rp_assert(public.rp_begin('s1','t5')=public.h('a'),'Principal-wide options throttle failed');
 \connect umnia_admin :bootstrap_user :bootstrap_host
+INSERT INTO admin_auth.credentials(credential_id,principal_id,public_key_cose) VALUES (public.h('tp'),:staff,public.h('tp key'));
+\connect umnia_admin umnia_admin_signin :issuer_host
+-- One pending key still passes eligibility, so only the throttle refuses here.
+SELECT public.rp_assert(public.rp_begin('s2','t6') IS NULL,'Principal-wide options throttle failed');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+SELECT public.rp_assert((SELECT revoked_at IS NULL AND verified_at IS NULL FROM admin_auth.credentials WHERE credential_id=public.h('tp'))
+    AND NOT EXISTS (SELECT FROM admin_auth.audit_events WHERE target_principal_id=:staff AND action='admin_key_replacement_abandoned'),
+    'Throttled options retired a pending key');
+DELETE FROM admin_auth.credentials WHERE credential_id=public.h('tp');
 SELECT public.rp_assert((SELECT sign_count=2 FROM admin_auth.credentials WHERE credential_id=public.h('a'))
     AND (SELECT count(*)=4 FROM admin_auth.credentials) AND (SELECT authorization_version=1 FROM admin_auth.principals WHERE id=:staff)
     AND (SELECT count(*)=5 FROM admin_signin.replacement_challenges WHERE principal_id=:staff AND purpose='authorize')
@@ -181,6 +190,7 @@ SELECT public.rp_assert(public.rp_authorize('idle','iw','a',29) IS NULL AND publ
     'Idle, expired or logged-out session kept replacement authority');
 \connect umnia_admin :bootstrap_user :bootstrap_host
 UPDATE admin_auth.principals SET status='disabled' WHERE id=:staff;
+INSERT INTO admin_auth.credentials(credential_id,principal_id,public_key_cose) VALUES (public.h('u0'),:staff,public.h('u0 key'));
 \connect umnia_admin umnia_admin_signin :issuer_host
 SELECT public.rp_assert(public.rp_authorize('s1','dw','a',31) IS NULL AND public.rp_begin('s1','dw2') IS NULL,
     'Disabled principal kept replacement authority');
@@ -191,7 +201,11 @@ INSERT INTO admin_auth.credentials(credential_id,principal_id,public_key_cose)
 \connect umnia_admin umnia_admin_signin :issuer_host
 SELECT public.rp_assert(public.rp_begin('s1','uu') IS NULL,'Two pending keys passed eligibility');
 \connect umnia_admin :bootstrap_user :bootstrap_host
-DELETE FROM admin_auth.credentials WHERE credential_id IN (public.h('u1'),public.h('u2'));
+SELECT public.rp_assert((SELECT count(*)=3 FROM admin_auth.credentials WHERE credential_id IN (public.h('u0'),public.h('u1'),public.h('u2'))
+        AND principal_id=:staff AND revoked_at IS NULL AND verified_at IS NULL)
+    AND NOT EXISTS (SELECT FROM admin_auth.audit_events WHERE target_principal_id=:staff AND action='admin_key_replacement_abandoned'),
+    'Refused options retired a pending key');
+DELETE FROM admin_auth.credentials WHERE credential_id IN (public.h('u0'),public.h('u1'),public.h('u2'));
 UPDATE admin_signin.replacement_challenges SET issued_at=issued_at-interval '2 minutes',expires_at=expires_at-interval '2 minutes';
 \connect umnia_admin umnia_admin_signin :issuer_host
 -- Abandon first (R1): the pending key cannot sign in, cannot enable key loss and fails a non-advancing proof.
@@ -207,7 +221,38 @@ SELECT public.rp_assert(public.rp_same(public.rp_ready('s1','ab2','a',33),ARRAY[
     AND public.rp_register('s1','ab2','p2',0)
     AND NOT admin_signin.finish_key_replacement(public.h('s1'),public.h('s1 csrf'),public.h('ab2 prove'),NULL,NULL,NULL,NULL)
     AND NOT public.rp_finish('s1','ab2','p2',1),'Abandoned retry or rejected proof handling failed');
-SELECT public.rp_assert(public.rp_same(public.rp_ready('s1','ok','a',34),ARRAY[public.h('a'),public.h('old')])
+-- T1a: new options consume an open register row.
+SELECT public.rp_assert(public.rp_ready('s1','c1','a',34) IS NOT NULL AND public.rp_begin('s1','c2')=public.h('a')
+    AND NOT public.rp_register('s1','c1','c1',0),'New options left the open register row usable');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+SELECT count(*) AS t1c_failures FROM admin_auth.audit_events
+    WHERE target_principal_id=:staff AND action='admin_key_replacement_proof' AND outcome='failure'
+\gset
+\connect umnia_admin umnia_admin_signin :issuer_host
+-- T1c: proving with the kept key instead of the new key fails and consumes the prove row.
+SELECT public.rp_assert(public.rp_authorize('s1','c2','a',35) IS NOT NULL AND public.rp_register('s1','c2','p3',0)
+    AND NOT public.rp_finish('s1','c2','a',99) AND NOT public.rp_finish('s1','c2','p3',1),'Kept-key proof handling failed');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+SELECT public.rp_assert((SELECT consumed_at IS NOT NULL FROM admin_signin.replacement_challenges WHERE challenge_digest=public.h('c2 prove'))
+    AND (SELECT revoked_at IS NULL AND verified_at IS NULL FROM admin_auth.credentials WHERE credential_id=public.h('p3'))
+    AND (SELECT sign_count=35 FROM admin_auth.credentials WHERE credential_id=public.h('a'))
+    AND (SELECT count(*)=:t1c_failures+1 FROM admin_auth.audit_events
+        WHERE target_principal_id=:staff AND action='admin_key_replacement_proof' AND outcome='failure'),
+    'Kept-key proof did not consume the row once, or changed the survivor counter');
+UPDATE admin_signin.replacement_challenges SET issued_at=issued_at-interval '2 minutes',expires_at=expires_at-interval '2 minutes';
+\connect umnia_admin umnia_admin_signin :issuer_host
+-- T1b: new options consume an open prove row; its pending key can never be proven, so options retire it.
+SELECT public.rp_assert(public.rp_ready('s1','c3','a',36) IS NOT NULL AND public.rp_register('s1','c3','p4',0)
+    AND public.rp_begin('s1','c4')=public.h('a') AND NOT public.rp_finish('s1','c3','p4',1),
+    'New options left the open prove row usable');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+SELECT public.rp_assert((SELECT revoked_at IS NOT NULL AND verified_at IS NULL FROM admin_auth.credentials WHERE credential_id=public.h('p3'))
+    AND (SELECT revoked_at IS NOT NULL AND verified_at IS NULL FROM admin_auth.credentials WHERE credential_id=public.h('p4'))
+    AND (SELECT count(*)=4 FROM admin_auth.audit_events WHERE target_principal_id=:staff AND action='admin_key_replacement_abandoned'
+        AND outcome='success' AND actor_principal_id=:staff AND operator_identity='umnia_admin_signin'),
+    'Options did not retire the abandoned pending key');
+\connect umnia_admin umnia_admin_signin :issuer_host
+SELECT public.rp_assert(public.rp_same(public.rp_ready('s1','ok','a',37),ARRAY[public.h('a'),public.h('old')])
     AND public.rp_register('s1','ok','n',3),'Replacement registration retry failed');
 SELECT public.rp_assert((SELECT public_key_cose=public.h('n key') AND user_handle=public.h('staff') AND authorization_version=1
         FROM admin_signin.replacement_key(public.h('s1'),public.h('s1 csrf'),public.h('ok prove'),public.h('n')))
@@ -221,8 +266,8 @@ SELECT public.rp_assert((SELECT revoked_at IS NOT NULL AND verified_at IS NULL F
         FROM admin_auth.credentials WHERE credential_id=public.h('n'))
     AND (SELECT purpose='prove' AND surviving_credential=public.h('a') AND new_credential=public.h('n') AND consumed_at IS NULL
         FROM admin_signin.replacement_challenges WHERE challenge_digest=public.h('ok prove'))
-    AND (SELECT count(*)=2 FROM admin_auth.audit_events WHERE target_principal_id=:staff AND action='admin_key_replacement_abandoned')
-    AND (SELECT count(*)=3 FROM admin_auth.audit_events WHERE target_principal_id=:staff
+    AND (SELECT count(*)=4 FROM admin_auth.audit_events WHERE target_principal_id=:staff AND action='admin_key_replacement_abandoned')
+    AND (SELECT count(*)=5 FROM admin_auth.audit_events WHERE target_principal_id=:staff
         AND action='admin_key_replacement_registered' AND outcome='success'),
     'Abandoned pending keys were not revoked and audited, or the new key was not staged unverified');
 -- Atomic rollback (R2): a failed success audit must undo verification, version, sessions and row consumption.
@@ -263,18 +308,21 @@ SELECT public.rp_assert(admin_issuance.verified_pair(:staff,public.h('a'),public
     AND (SELECT authorization_version=2 FROM admin_auth.principals WHERE id=:staff)
     AND NOT EXISTS (SELECT FROM admin_auth.sessions WHERE principal_id=:staff AND revoked_at IS NULL)
     AND (SELECT sign_count=4 AND verified_at IS NOT NULL FROM admin_auth.credentials WHERE credential_id=public.h('n'))
-    AND (SELECT sign_count=34 AND revoked_at IS NULL FROM admin_auth.credentials WHERE credential_id=public.h('a'))
+    AND (SELECT sign_count=37 AND revoked_at IS NULL FROM admin_auth.credentials WHERE credential_id=public.h('a'))
     AND (SELECT count(*)=1 FROM admin_auth.audit_events WHERE target_principal_id=:staff
         AND action='admin_key_replacement_verified' AND outcome='success')
-    AND (SELECT count(*)=3 FROM admin_auth.audit_events WHERE target_principal_id=:staff
-        AND action='admin_key_replacement_registered' AND outcome='success'),
+    AND (SELECT count(*)=5 FROM admin_auth.audit_events WHERE target_principal_id=:staff
+        AND action='admin_key_replacement_registered' AND outcome='success')
+    AND NOT EXISTS (SELECT FROM admin_auth.audit_events WHERE target_principal_id=:staff AND action IN ('admin_key_replacement_registered',
+            'admin_key_replacement_verified','admin_key_replacement_abandoned')
+        AND (operator_identity IS DISTINCT FROM 'umnia_admin_signin' OR actor_principal_id IS DISTINCT FROM :staff)),
     'Replacement proof did not commit the verified pair, version, sessions and audit exactly once');
 \connect umnia_admin umnia_admin_signin :issuer_host
 -- After verify: old sessions are gone, both keys sign in, revoked and abandoned keys do not, and D1 now refuses.
 SELECT public.rp_assert(NOT public.rp_finish('s1','ok','n',5) AND NOT EXISTS (SELECT FROM admin_signin.whoami(public.h('s1')))
     AND NOT EXISTS (SELECT FROM admin_signin.whoami(public.h('s2')))
-    AND public.rp_signin('after new','staff','n',2,5) AND public.rp_signin('after a','staff','a',2,35)
-    AND NOT public.rp_signin('after old','staff','old',2,36) AND NOT public.rp_signin('after p1','staff','p1',2,36)
+    AND public.rp_signin('after new','staff','n',2,5) AND public.rp_signin('after a','staff','a',2,38)
+    AND NOT public.rp_signin('after old','staff','old',2,39) AND NOT public.rp_signin('after p1','staff','p1',2,39)
     AND public.rp_begin('after a','after two keys') IS NULL AND public.rp_begin('after new','after two keys new') IS NULL,
     'Post-replacement sign-in or eligibility incorrect');
 -- Restore: give the other principal a single surviving key, stage a pending key, then invalidate.

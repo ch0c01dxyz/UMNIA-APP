@@ -109,7 +109,7 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 			denied(w)
 			return
 		}
-		if r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
+		if r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
 			http.Error(w, "Unexpected body", 400)
 			return
 		}
@@ -183,6 +183,8 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 		json.NewEncoder(w).Encode(i)
 	case r.Method == "POST" && (r.URL.Path == "/auth/key-loss/options" || r.URL.Path == "/auth/key-loss/finish"):
 		s.keyLoss(ctx, w, r, normal)
+	case r.Method == "POST" && (r.URL.Path == "/auth/replacement/options" || r.URL.Path == "/auth/replacement/authorize" || r.URL.Path == "/auth/replacement/register" || r.URL.Path == "/auth/replacement/finish"):
+		s.replacement(ctx, w, r, normal)
 	case r.Method == "POST" && r.URL.Path == "/auth/logout":
 		token := cookieValue(r, sessionCookie)
 		if token == "" && len(r.CookiesNamed(sessionCookie)) != 0 {

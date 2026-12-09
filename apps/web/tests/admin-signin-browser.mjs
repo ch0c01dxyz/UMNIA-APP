@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
+import { checkKeyReplacement } from './admin-key-replacement-browser.mjs'
 
 function switchMode(previous, next) {
   execFileSync('sudo', ['systemctl', 'stop', 'umnia-test-' + previous])
@@ -113,6 +114,8 @@ export async function checkSignin({ page, origin, principal, sql, cdp, devices }
         const restored = await reopened
         assert.equal(restored.status(), 204)
         assert.equal(restored.request().postDataJSON().id, id)
+        await checkKeyReplacement({ page, origin, principal, sql, cdp, move, survivor: { id, authenticatorId },
+          primary: devices.find(device => device.slot === 'primary') })
         await logout.click()
         await login.waitFor()
         await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })

@@ -21,6 +21,7 @@ import (
 
 type signinFixture struct {
 	keyLossStore
+	replacementStore
 	active        signinChallenge
 	k             signinCredential
 	handle        [32]byte

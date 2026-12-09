@@ -42,7 +42,7 @@ If the activation response is interrupted, keep the tab open and select **Aktifk
 
 ## Sign in to the local Admin account
 
-Apply Admin migrations through 016. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
+Apply Admin migrations through 017; `configure-postgres.sh` applies every file in `services/admin-api/migrations`, including 017. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
 
 Provision a dedicated service account named `umnia_admin_signin` with its own primary group. Grant it membership in the state-reader group for the read-only transition lock. Verify read/traverse access to the normal marker and state directory. Enable LOGIN on the matching migration-provisioned database role and require local PostgreSQL peer authentication as the matching OS user. Keep the account outside all enrollment, recovery and issuer credential groups.
 
@@ -58,13 +58,26 @@ Open `https://rootumnia.localhost:8443/` on the host, connect either enrolled de
 
 Sign in at `https://rootumnia.localhost:8443/` with the key you still have. If you already have a session and are unsure which key opened it, sign out and sign in again with that key. Select **Laporkan kunci hilang**. Read the confirmation: the key used for this session will stay active; the other key will be revoked and all your Admin sessions will end.
 
-Select **Cabut kunci lain dan akhiri semua sesi** and complete the fresh verification on the same security key. **Batal** closes the confirmation before verification. After success, sign in again using the key you kept. Keep it secure until replacement enrollment is available. If both keys are missing, follow the separate identity recovery procedure below.
+Select **Cabut kunci lain dan akhiri semua sesi** and complete the fresh verification on the same security key. **Batal** closes the confirmation before verification. After success, sign in again using the key you kept, then [register a replacement key](#register-a-replacement-key). If both keys are missing, follow the separate identity recovery procedure below.
+
+### Register a replacement key
+
+Use this after [Revoke one lost key](#revoke-one-lost-key), when the key used for your session is your only active key. Have the kept key and a new security key ready. The new key must be a physically separate device. Confirm this yourself: a different credential ID does not prove that two keys are separate devices.
+
+1. Sign in with the kept key. Under **Tambah kunci pengganti**, select **Mulai tambah kunci pengganti**.
+2. Verify the kept key when the browser asks.
+3. Register the new key.
+4. Verify the new key.
+
+Each step's challenge expires after five minutes or when the session ends. At most five attempts may start per minute. On success, all your Admin sessions end. Sign in again with either key and store the keys separately. If the page says a replacement can be added only when your session key is your sole active key, revoke the lost key first or reload the page and sign in again. If the page cannot confirm the result, reload it to check whether the new key is active.
+
+A failed or abandoned attempt can leave the new key pending and unusable. Start again; the next successful registration revokes the pending key. While the restore gate is closed, replacement requests return 503. The audit log records `admin_key_replacement_registered`, `admin_key_replacement_verified`, `admin_key_replacement_abandoned` and failed `admin_key_replacement_proof` events without secrets. Physical FIDO2 acceptance remains pending; browser tests use virtual authenticators.
 
 ## Select the incident
 
 | Event | Operator action |
 | --- | --- |
-| One key lost | Follow [Revoke one lost key](#revoke-one-lost-key). The affected Admin authorizes the change by verifying the key they kept. |
+| One key lost | Follow [Revoke one lost key](#revoke-one-lost-key), then [Register a replacement key](#register-a-replacement-key). The affected Admin authorizes both changes by verifying the key they kept. |
 | Both keys lost | Have the separate recovery operator verify the staff member locally and authorize suspension and two-key re-enrollment. Never substitute a new account or an initial grant for recovery of the existing identity. |
 | Any UMNIA database restored | Close Admin before the restore, invalidate all earlier Admin access and require new primary and spare credential pairs for every returning administrator. This also applies to a Business-only restore. |
 | Database outage or service restart | Diagnose service readiness. Key rotation is required when a restore occurs. |

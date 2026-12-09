@@ -436,8 +436,8 @@ func TestReplacementPreconditionsSkipDatabase(t *testing.T) {
 
 func TestReplacementRejectConsumesChallenge(t *testing.T) {
 	for _, route := range replacementRoutes[1:] {
-		for _, name := range []string{"content type", "oversize", "challenge mismatch", "tampered", "other credential"} {
-			if route == "register" && name == "other credential" {
+		for _, name := range []string{"content type", "oversize", "challenge mismatch", "tampered", "other credential", "other handle"} {
+			if route == "register" && (name == "other credential" || name == "other handle") {
 				continue
 			}
 			t.Run(route+"/"+name, func(t *testing.T) {
@@ -452,12 +452,16 @@ func TestReplacementRejectConsumesChallenge(t *testing.T) {
 					body = c.body(route, randomToken(), false)
 				case "tampered":
 					body = c.body(route, cookie.Value, true)
-				case "other credential":
-					id, signer := "replacement", c.survivor
+				case "other credential", "other handle":
+					// Each route's own key signs; only the credential ID or the user handle is foreign.
+					ids, signer, handle := []string{"survivor", "replacement"}, c.survivor, make([]byte, 32)
 					if route == "finish" {
-						id, signer = "survivor", c.fresh
+						ids, signer = []string{"replacement", "survivor"}, c.fresh
 					}
-					body = replacementAssertion(t, signer, cookie.Value, id, c.f.survivor.handle)
+					if name == "other credential" {
+						ids, handle = ids[1:], c.f.survivor.handle
+					}
+					body = replacementAssertion(t, signer, cookie.Value, ids[0], handle)
 				}
 				r := c.request(route, cookie, body)
 				if name == "content type" {

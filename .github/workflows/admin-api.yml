@@ -1,0 +1,179 @@
+name: Admin API
+on:
+  push:
+    paths: &paths
+      - 'services/admin-api/**'
+      - 'apps/web/tests/admin-recovery-browser.mjs'
+      - 'apps/web/tests/admin-initial-browser.mjs'
+      - 'apps/web/tests/admin-signin-browser.mjs'
+      - 'apps/web/tests/admin-key-replacement-browser.mjs'
+      - 'apps/web/tests/admin-browser-keys.mjs'
+      - 'deploy/windows/compose.yml'
+      - 'deploy/windows/Upgrade-UmniaVolume.ps1'
+      - 'deploy/windows/Set-UmniaRestoreCase.ps1'
+      - 'deploy/windows/tests/test-admin-restore-preflight.ps1'
+      - 'deploy/windows/initdb/**'
+      - 'deploy/linux/umnia-admin-api.service'
+      - 'deploy/linux/with-admin-restore-lock.sh'
+      - 'deploy/linux/configure-postgres.sh'
+      - 'services/business-api/migrations/**'
+      - '.github/workflows/admin-api.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      COMPOSE_FILE: deploy/windows/compose.yml
+      COMPOSE_PROJECT_NAME: admin-smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/admin-api/go.mod
+          cache-dependency-path: services/admin-api/go.sum
+      - name: Verify Windows upgrade restore preflight
+        shell: pwsh
+        run: ./deploy/windows/tests/test-admin-restore-preflight.ps1
+      - name: Verify Admin host gate and local enrollment command
+        working-directory: services/admin-api
+        run: |
+          go test ./...
+          go test -c -o "$RUNNER_TEMP/recoveryhost.test" ./internal/recoveryhost
+          sudo "$RUNNER_TEMP/recoveryhost.test" -test.run '^TestInitialCodeProtectedGate$' -test.v
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-recovery.exe" ./cmd/admin-issue-recovery
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-enrollment.exe" ./cmd/admin-issue-enrollment
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-reopen-recovery.exe" ./cmd/admin-reopen-recovery
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-recovery-server.exe" ./cmd/admin-recovery-server
+      - name: Verify Compose probes and database recovery
+        run: |
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          export UMNIA_ADMIN_DB_PASSWORD="$password"
+          export UMNIA_ADMIN_STATE_DIR="$RUNNER_TEMP/admin-state"
+          mkdir "$UMNIA_ADMIN_STATE_DIR"
+          touch "$UMNIA_ADMIN_STATE_DIR/normal"
+          # The unprivileged container can traverse this disposable host directory.
+          chmod 0755 "$UMNIA_ADMIN_STATE_DIR"
+          bash services/admin-api/tests/check_retained_migration.sh
+          docker compose up --build -d --wait admin-api
+          runtime_sql=(docker compose exec -T postgres-admin psql -X -v ON_ERROR_STOP=1 -U umnia_admin -d umnia_admin)
+          "${runtime_sql[@]}" < services/admin-api/tests/schema_privileges.sql
+          bootstrap_sql=(docker compose exec -T postgres-admin psql -X -v ON_ERROR_STOP=1 -U umnia_admin_bootstrap -d umnia_admin)
+          "${bootstrap_sql[@]}" < services/admin-api/tests/pending_registration.sql
+          "${bootstrap_sql[@]}" < services/admin-api/tests/restore_revocation.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/recovery_grants.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_grants.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_redemption.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_keys.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_activation.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/signin.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/single_key_loss.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/self_key_loss.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/key_replacement.sql
+          principal_id=$("${bootstrap_sql[@]}" -Atq -c "INSERT INTO admin_auth.principals (user_handle, display_label, platform_role) VALUES (decode(repeat('01', 32), 'hex'), 'CI fixture', 'PLATFORM_OWNER') RETURNING id")
+          docker compose run --rm migrate-admin
+          test "$("${bootstrap_sql[@]}" -At -c "SELECT id FROM admin_auth.principals WHERE display_label = 'CI fixture'")" = "$principal_id"
+          "${runtime_sql[@]}" < services/admin-api/tests/schema_privileges.sql
+          curl -fsS http://127.0.0.1:8081/readyz
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8081/readyz)" = 405
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/workspaces)" = 404
+          docker compose stop postgres-admin
+          curl -fsS http://127.0.0.1:8081/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/readyz)" = 503
+          docker compose start postgres-admin
+          curl --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
+          docker compose cp admin-api:/usr/local/bin/admin-api "$RUNNER_TEMP/admin-api"
+          mv "$UMNIA_ADMIN_STATE_DIR/normal" "$UMNIA_ADMIN_STATE_DIR/restore.lock"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/healthz)" = 503
+          docker compose restart admin-api
+          test "$(timeout 20 docker wait "$(docker compose ps -aq admin-api)")" = 78
+          docker compose down -v
+          sudo install -m 0755 "$RUNNER_TEMP/admin-api" /usr/local/bin/admin-api
+      - name: Provision native PostgreSQL for the systemd test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-16
+          sudo systemctl start postgresql@16-main
+          export UMNIA_ADMIN_DB_PASSWORD="$(openssl rand -hex 24)"
+          export UMNIA_BUSINESS_DB_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$UMNIA_ADMIN_DB_PASSWORD"
+          echo "::add-mask::$UMNIA_BUSINESS_DB_PASSWORD"
+          # The probes-only installer created the Admin database with the runtime login as owner.
+          sudo -u postgres createuser umnia_admin
+          sudo -u postgres createdb --owner=umnia_admin umnia_admin
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin -c "COMMENT ON DATABASE umnia_admin IS 'retained admin smoke fixture'"
+          bash deploy/linux/configure-postgres.sh
+          PGPASSWORD="$UMNIA_ADMIN_DB_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U umnia_admin -d umnia_admin < services/admin-api/tests/schema_privileges.sql
+          test "$(sudo -u postgres psql -XAt -d umnia_admin -c "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")" = 'retained admin smoke fixture'
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin < services/admin-api/tests/pending_registration.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin < services/admin-api/tests/restore_revocation.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/recovery_grants.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_grants.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_redemption.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_keys.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_activation.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/signin.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/single_key_loss.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/self_key_loss.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/key_replacement.sql
+          sudo install -d -m 0755 /etc/umnia/admin-state
+          sudo touch /etc/umnia/admin-state/normal
+          printf 'PGPASSWORD=%s\n' "$UMNIA_ADMIN_DB_PASSWORD" | sudo install -m 0600 /dev/stdin /etc/umnia/admin-api.env
+      - name: Verify native systemd startup and restart
+        run: |
+          sudo install -m 0644 deploy/linux/umnia-admin-api.service /etc/systemd/system/
+          sudo systemd-analyze verify /etc/systemd/system/umnia-admin-api.service
+          sudo systemctl daemon-reload
+          sudo systemctl start umnia-admin-api
+          curl --retry-connrefused --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
+          sudo systemctl restart umnia-admin-api
+          curl --retry-connrefused --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/healthz
+          curl -fsS http://127.0.0.1:8081/readyz
+          systemctl is-active umnia-admin-api
+          sudo systemctl stop postgresql@16-main
+          curl -fsS http://127.0.0.1:8081/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/readyz)" = 503
+          sudo systemctl start postgresql@16-main
+          curl --retry 15 --retry-delay 1 -fsS http://127.0.0.1:8081/readyz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Verify first enrollment on the normal local host
+        run: |
+          (cd apps/web && npm ci --legacy-peer-deps --ignore-scripts)
+          bash services/admin-api/tests/check_initial_listener.sh
+      - name: Verify the normal Admin service detects the closed gate
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/healthz)" = 503
+          sudo systemctl restart umnia-admin-api || true
+          for attempt in {1..10}; do
+            systemctl is-failed --quiet umnia-admin-api && break
+            sleep 1
+          done
+          test "$(systemctl show umnia-admin-api -p ExecMainStatus --value)" = 78
+          systemctl is-failed --quiet umnia-admin-api
+      - name: Verify the local recovery form against native PostgreSQL
+        run: |
+          bash services/admin-api/tests/check_recovery_listener.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: empty-local-recovery-form
+          path: |
+            ${{ runner.temp }}/recovery-form-*.png
+            ${{ runner.temp }}/initial-form-*.png
+            ${{ runner.temp }}/signin-form-*.png
+      - name: Clean up runner fixture
+        if: always()
+        run: |
+          sudo systemctl stop umnia-admin-api || true
+          docker compose down -v

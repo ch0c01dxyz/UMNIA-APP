@@ -1,0 +1,170 @@
+{
+  "fixture_kind": "mock",
+  "currency": "IDR",
+  "amount_unit": "rupiah",
+  "timezone": "Asia/Jakarta",
+  "merchant": {
+    "name": "Studio Kostum Awan Contoh",
+    "city": "Surabaya",
+    "province": "Jawa Timur",
+    "country": "ID",
+    "simulated_pkp_status": "PKP"
+  },
+  "tax": {
+    "name": "PPN",
+    "review_status": "simulation_only",
+    "rate_percent": 11,
+    "basis": "rental_fee_idr",
+    "included_in_daily_rate": false
+  },
+  "catalog": [
+    {
+      "sku": "COS-001",
+      "name": "Kostum Ksatria Bulan",
+      "daily_rate_idr": 200000,
+      "items": [
+        {
+          "item_id": "SIM-ITEM-001",
+          "name": "Tunik Ksatria Bulan",
+          "category": "clothing",
+          "asset_cost_idr": 800000
+        },
+        {
+          "item_id": "SIM-ITEM-002",
+          "name": "Bros Bulan",
+          "category": "accessory",
+          "asset_cost_idr": 200000
+        },
+        {
+          "item_id": "SIM-ITEM-003",
+          "name": "Pedang karakter dari plastik",
+          "category": "costume_prop",
+          "asset_cost_idr": 350000
+        },
+        {
+          "item_id": "SIM-ITEM-006",
+          "name": "Pelindung dada Ksatria Bulan",
+          "category": "costume_prop",
+          "asset_cost_idr": 800000
+        },
+        {
+          "item_id": "SIM-ITEM-007",
+          "name": "Sepasang sepatu bot Ksatria Bulan",
+          "category": "clothing",
+          "asset_cost_idr": 650000
+        },
+        {
+          "item_id": "SIM-ITEM-008",
+          "name": "Sepasang sarung tangan Ksatria Bulan",
+          "category": "accessory",
+          "asset_cost_idr": 250000
+        }
+      ]
+    },
+    {
+      "sku": "COS-002",
+      "name": "Jubah Penyihir Awan",
+      "daily_rate_idr": 50000,
+      "items": [
+        {
+          "item_id": "SIM-ITEM-004",
+          "name": "Jubah Penyihir Awan",
+          "category": "clothing",
+          "asset_cost_idr": 500000
+        },
+        {
+          "item_id": "SIM-ITEM-005",
+          "name": "Topi Penyihir Awan",
+          "category": "accessory",
+          "asset_cost_idr": 250000
+        },
+        {
+          "item_id": "SIM-ITEM-009",
+          "name": "Wig Penyihir Awan",
+          "category": "accessory",
+          "asset_cost_idr": 550000
+        },
+        {
+          "item_id": "SIM-ITEM-010",
+          "name": "Sepasang sepatu bot Penyihir Awan",
+          "category": "clothing",
+          "asset_cost_idr": 650000
+        }
+      ]
+    }
+  ],
+  "rentals": [
+    {
+      "id": "SIM-SEWA-001",
+      "customer": "Pelanggan Contoh A",
+      "sku": "COS-001",
+      "starts_at": "2026-11-29T10:00:00+07:00",
+      "ends_at": "2026-12-01T10:00:00+07:00",
+      "billable_days": 2,
+      "rental_fee_idr": 400000,
+      "payments": [
+        {
+          "paid_at": "2026-11-29T10:00:00+07:00",
+          "amount_idr": 100000
+        }
+      ],
+      "fulfillment": {
+        "method": "pickup"
+      },
+      "return_receipts": [
+        {
+          "received_at": "2026-12-01T10:00:00+07:00",
+          "item_ids": ["SIM-ITEM-001", "SIM-ITEM-003", "SIM-ITEM-006", "SIM-ITEM-007", "SIM-ITEM-008"]
+        },
+        {
+          "received_at": "2026-12-02T09:00:00+07:00",
+          "item_ids": ["SIM-ITEM-002"]
+        }
+      ],
+      "ppn_idr": 44000,
+      "rental_total_idr": 444000,
+      "outstanding_idr": 344000
+    },
+    {
+      "id": "SIM-SEWA-002",
+      "customer": "Pelanggan Contoh B",
+      "sku": "COS-002",
+      "starts_at": "2026-11-30T14:00:00+07:00",
+      "ends_at": "2026-12-01T14:00:00+07:00",
+      "billable_days": 1,
+      "rental_fee_idr": 50000,
+      "payments": [
+        {
+          "paid_at": "2026-11-30T14:00:00+07:00",
+          "amount_idr": 55500
+        }
+      ],
+      "fulfillment": {
+        "method": "shipping",
+        "carrier": "JNE"
+      },
+      "return_receipts": [
+        {
+          "received_at": "2026-12-01T14:00:00+07:00",
+          "item_ids": ["SIM-ITEM-004", "SIM-ITEM-005", "SIM-ITEM-009", "SIM-ITEM-010"]
+        }
+      ],
+      "ppn_idr": 5500,
+      "rental_total_idr": 55500,
+      "outstanding_idr": 0
+    }
+  ],
+  "fulfillment_options": {
+    "pickup": {
+      "label": "COD / ambil sendiri di tempat"
+    },
+    "shipping": {
+      "label": "Pengiriman",
+      "example_carriers": [
+        "JNE",
+        "J&T Express"
+      ]
+    }
+  },
+  "inventory_budget_idr": 5000000
+}

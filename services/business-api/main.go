@@ -1,0 +1,200 @@
+// Package main adalah business API UMNIA (F1-01 skeleton + F1-02 database
+// + F1-03 identity/workspace).
+//
+// Readiness memeriksa PostgreSQL bisnis bila BUSINESS_DATABASE_URL terisi;
+// tanpa URL itu, database dilaporkan "not_configured" (bukan bukti database
+// siap). Endpoint auth/workspace mengembalikan 503 bila db nil.
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+type healthResponse struct {
+	Status  string `json:"status"`
+	Service string `json:"service"`
+}
+
+type readinessResponse struct {
+	Status  string            `json:"status"`
+	Service string            `json:"service"`
+	Checks  map[string]string `json:"checks"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func handleRoot(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, healthResponse{Status: "ok", Service: "business-api"})
+}
+
+func handleHealthz(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, healthResponse{Status: "ok", Service: "business-api"})
+}
+
+// databaseStatus mem-ping PostgreSQL bisnis bila URL-nya dikonfigurasi.
+// Ping dibatasi 2 detik supaya readiness tidak menggantung pada DB mati.
+// Ping saja tidak cukup: database kosong tanpa skema harus dilaporkan
+// "error" (degraded), bukan "ok" — jadi readiness juga memeriksa migrasi
+// identity F1-03 dan registry katalog F1-04A sudah terapan.
+func databaseStatus() string {
+	url := os.Getenv("BUSINESS_DATABASE_URL")
+	if url == "" {
+		return "not_configured"
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		return "error"
+	}
+	defer db.Close()
+	return checkDatabase(db)
+}
+
+func checkDatabase(db *sql.DB) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		return "error"
+	}
+	var count int
+	// Operator-only markers are checked by their grant routines.
+	err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns')`).Scan(&count)
+	if err != nil || count != 15 {
+		return "error"
+	}
+	return "ok"
+}
+
+func handleReadyz(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	dbStatus := databaseStatus()
+	status := "ok"
+	code := http.StatusOK
+	if dbStatus == "error" {
+		// DB dikonfigurasi tapi tidak terjangkau: belum siap melayani.
+		status = "degraded"
+		code = http.StatusServiceUnavailable
+	}
+	writeJSON(w, code, readinessResponse{
+		Status:  status,
+		Service: "business-api",
+		Checks:  map[string]string{"http": "ok", "database": dbStatus},
+	})
+}
+
+// newMux dipakai main dan tes, supaya tes menguji handler yang sama
+// dengan yang benar-benar dijalankan server. db boleh nil (untuk tes
+// health/readiness); handler auth/workspace membalas 503 dalam kasus itu.
+func newMux(db *sql.DB) *http.ServeMux {
+	srv := &server{db: db}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", handleRoot)
+	mux.HandleFunc("/healthz", handleHealthz)
+	mux.HandleFunc("/readyz", handleReadyz)
+	mux.HandleFunc("POST /auth/register", srv.handleRegister)
+	mux.HandleFunc("POST /auth/login", srv.handleLogin)
+	mux.HandleFunc("POST /workspaces", srv.authMiddleware(srv.handleCreateWorkspace))
+	mux.HandleFunc("GET /workspaces/{id}", srv.authMiddleware(srv.handleGetWorkspace))
+	mux.HandleFunc("GET /workspaces/{id}/members", srv.authMiddleware(srv.handleListMembers))
+	mux.HandleFunc("GET /workspaces/{id}/modules", srv.authMiddleware(srv.handleListModules))
+	mux.HandleFunc("POST /workspaces/{id}/modules/{module_id}/activate", srv.authMiddleware(srv.handleActivateModule))
+	mux.HandleFunc("POST /workspaces/{id}/modules/{module_id}/deactivate", srv.authMiddleware(srv.handleDeactivateModule))
+	mux.HandleFunc("GET /workspaces/{id}/modules/{module_id}", srv.authMiddleware(srv.handleGetModuleState))
+	mux.HandleFunc("POST /workspaces/{id}/customers", srv.authMiddleware(srv.handleCreateCustomer))
+	mux.HandleFunc("GET /workspaces/{id}/customers", srv.authMiddleware(srv.handleListCustomers))
+	mux.HandleFunc("POST /workspaces/{id}/catalog/items", srv.authMiddleware(srv.handleCreateCatalogItem))
+	mux.HandleFunc("GET /workspaces/{id}/catalog/items", srv.authMiddleware(srv.handleListCatalogItems))
+	mux.HandleFunc("GET /workspaces/{id}/rental/late-fee-settings", srv.authMiddleware(srv.handleGetLateFeeSettings))
+	mux.HandleFunc("POST /workspaces/{id}/rental/late-fee-settings", srv.authMiddleware(srv.handleSaveLateFeeSettings))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts", srv.authMiddleware(srv.handleCreateRentalContract))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts", srv.authMiddleware(srv.handleListRentalContracts))
+	mux.HandleFunc("POST /workspaces/{id}/assets", srv.authMiddleware(srv.handleCreateAsset))
+	mux.HandleFunc("GET /workspaces/{id}/assets", srv.authMiddleware(srv.handleListAssets))
+	mux.HandleFunc("GET /workspaces/{id}/assets/{asset_id}/components", srv.authMiddleware(srv.handleAssetComponents))
+	mux.HandleFunc("POST /workspaces/{id}/assets/{asset_id}/components", srv.authMiddleware(srv.handleAssetComponents))
+	mux.HandleFunc("GET /workspaces/{id}/inventory/stock", srv.authMiddleware(srv.handleListInventory))
+	mux.HandleFunc("GET /workspaces/{id}/inventory/movements", srv.authMiddleware(srv.handleListInventory))
+	mux.HandleFunc("POST /workspaces/{id}/inventory/movements", srv.authMiddleware(srv.handlePostInventory))
+	mux.HandleFunc("GET /workspaces/{id}/assets/{asset_id}/availability", srv.authMiddleware(srv.handleGetAssetAvailability))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/holds", srv.authMiddleware(srv.handleCreateHold))
+	mux.HandleFunc("POST /workspaces/{id}/rental/holds/{hold_id}/release", srv.authMiddleware(srv.handleReleaseHold))
+	mux.HandleFunc("GET /workspaces/{id}/rental/holds", srv.authMiddleware(srv.handleListHolds))
+	mux.HandleFunc("POST /workspaces/{id}/catalog/items/{item_id}/prices", srv.authMiddleware(srv.handleCreatePrice))
+	mux.HandleFunc("GET /workspaces/{id}/catalog/items/{item_id}/prices", srv.authMiddleware(srv.handleListPrices))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/quote", srv.authMiddleware(srv.handleGetRentalQuote))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/accept-price", srv.authMiddleware(srv.handleAcceptPrice))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/agreed-price", srv.authMiddleware(srv.handleGetAgreedPrice))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/handover", srv.authMiddleware(srv.handleHandoverRental))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/return", srv.authMiddleware(srv.handleReturnRental))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/custody", srv.authMiddleware(srv.handleGetCustody))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/component-returns", srv.authMiddleware(srv.handleComponentReturns))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/component-returns", srv.authMiddleware(srv.handleComponentReturns))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payment-proposals", srv.authMiddleware(srv.handleProposePayment))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals", srv.authMiddleware(srv.handleApprovePayment))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals", srv.authMiddleware(srv.handleProposeReversal))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals/{proposal_id}/approvals", srv.authMiddleware(srv.handleApproveReversal))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/payments", srv.authMiddleware(srv.handleGetPayments))
+	mux.HandleFunc("GET /workspaces/{id}/finance/summary", srv.authMiddleware(srv.handleGetFinanceSummary))
+	mux.HandleFunc("POST /workspaces/{id}/invites", srv.authMiddleware(srv.handleCreateInvite))
+	mux.HandleFunc("POST /invites/accept", srv.authMiddleware(srv.handleAcceptInvite))
+	mux.HandleFunc("GET /workspaces/{id}/audit", srv.authMiddleware(srv.handleListAudit))
+	return mux
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func main() {
+	addr := envOr("HTTP_LISTEN_ADDR", ":8080")
+	// Koneksi dibuka tanpa ping: server tetap menyala bila DB mati, dan
+	// /readyz yang melaporkan status database (pola F1-02).
+	var db *sql.DB
+	if url := os.Getenv("BUSINESS_DATABASE_URL"); url != "" {
+		var err error
+		db, err = sql.Open("pgx", url)
+		if err != nil {
+			log.Fatalf("open database: %v", err)
+		}
+		defer db.Close()
+	}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           newMux(db),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	log.Printf("business-api listening on %s (env=%s)", addr, envOr("APP_ENV", "development"))
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
+}

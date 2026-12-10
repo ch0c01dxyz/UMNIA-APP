@@ -1,0 +1,262 @@
+# Dev Windows (Docker Compose) untuk F1-01 + F1-02 + F1-03.
+# PostgreSQL bisnis/admin TERPISAH (service, volume, dan kredensial
+# berbeda) dan RustFS ditambahkan di F1-02. Port hanya localhost.
+# Password di bawah HANYA untuk dev lokal; ganti lewat .env di pemakaian
+# nyata dan jangan commit .env.
+#
+# Akun database (perbaikan F1-FOUNDATION-REMEDIATION + F1-WINDOWS-REVIEW-FIXES):
+# - POSTGRES_USER di tiap service adalah akun BOOTSTRAP superuser
+#   (umnia_bootstrap / umnia_admin_bootstrap), BUKAN akun API. Image
+#   postgres membuat POSTGRES_USER sebagai superuser, dan superuser
+#   melewati RLS — API tidak boleh memakai akun itu.
+# - Akun runtime API adalah umnia_business / umnia_admin (NOSUPERUSER,
+#   NOBYPASSRLS), dibuat skrip initdb di bawah, dan dipakai API.
+# - Segregasi kredensial: tiap container postgres HANYA mendapat secret
+#   runtime-nya sendiri (UMNIA_RUNTIME_ROLE + UMNIA_RUNTIME_DB_PASSWORD).
+#   Container bisnis tidak menerima password admin dan sebaliknya; initdb
+#   membuat hanya role yang dikonfigurasi untuk container itu, dan gagal
+#   (fail closed) bila secret/role itu tidak diset.
+# - Migrasi dijalankan service `migrate` sebagai akun bootstrap, pada
+#   SETIAP `compose up` (bukan hanya initdb), supaya volume lama ikut
+#   ter-upgrade tanpa hapus data. Lihat deploy/windows/README.md untuk
+#   jalur upgrade volume yang dibuat sebelum perbaikan ini.
+#
+# VERIFIKASI (2026-11-05, F1-WINDOWS-REVIEW-FIXES): initdb + migrasi +
+# role runtime diverifikasi terhadap entrypoint dan binary image resmi
+# postgres:16-bookworm (amd64 manifest digest terverifikasi ke
+# hub.docker.com; entrypoint image identik dengan sumber 16/bookworm),
+# dijalankan native di Linux karena `docker run` diblokir VM ini (runc
+# setns tidak diizinkan). `compose up` di host Windows MASIH UNVERIFIED.
+services:
+  postgres-business:
+    image: postgres:16-bookworm
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: umnia_business
+      POSTGRES_USER: umnia_bootstrap
+      POSTGRES_PASSWORD: ${UMNIA_BUSINESS_BOOTSTRAP_PASSWORD:-umnia-dev-only}
+      UMNIA_RUNTIME_ROLE: umnia_business
+      UMNIA_RUNTIME_DB_PASSWORD: ${UMNIA_BUSINESS_DB_PASSWORD:-umnia-dev-only}
+    volumes:
+      - postgres-business-data:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      # Roster operator (F1-OPERATOR-ENTITLEMENT-IMPLEMENT): mount
+      # read-only HANYA ke service ini (bukan admin/API/web). File
+      # deploy/operator-roster.env harus ada sebelum compose up pertama
+      # (boleh kosong); initdb membacanya untuk peran NOLOGIN + login.
+      - ../operator-roster.env:/docker-operator-roster.env:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U umnia_bootstrap -d umnia_business"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres-admin:
+    networks: [admin]
+    image: postgres:16-bookworm
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_DB: umnia_admin
+      POSTGRES_USER: umnia_admin_bootstrap
+      POSTGRES_PASSWORD: ${UMNIA_ADMIN_BOOTSTRAP_PASSWORD:-umnia-dev-only}
+      UMNIA_RUNTIME_ROLE: umnia_admin
+      UMNIA_RUNTIME_DB_PASSWORD: ${UMNIA_ADMIN_DB_PASSWORD:-umnia-dev-only}
+    volumes:
+      - postgres-admin-data:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U umnia_admin_bootstrap -d umnia_admin"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate-admin:
+    image: postgres:16-bookworm
+    networks: [admin]
+    environment:
+      PGHOST: postgres-admin
+      PGUSER: umnia_admin_bootstrap
+      PGDATABASE: umnia_admin
+      PGPASSWORD: ${UMNIA_ADMIN_BOOTSTRAP_PASSWORD:-umnia-dev-only}
+    volumes:
+      - ../../services/admin-api/migrations:/migrations:ro
+    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-1", "-f", "/migrations/001_admin_auth.sql", "-f", "/migrations/002_local_enrollment.sql", "-f", "/migrations/003_restore_revocation.sql", "-f", "/migrations/004_recovery_grants.sql", "-f", "/migrations/005_recovery_redemption.sql", "-f", "/migrations/006_registration_challenge.sql", "-f", "/migrations/007_finish_registration.sql", "-f", "/migrations/008_credential_proof.sql", "-f", "/migrations/009_restore_activation.sql", "-f", "/migrations/010_initial_grant.sql", "-f", "/migrations/011_initial_redemption.sql", "-f", "/migrations/012_initial_keys.sql", "-f", "/migrations/013_initial_activation.sql", "-f", "/migrations/014_admin_signin.sql", "-f", "/migrations/015_single_key_loss.sql", "-f", "/migrations/016_self_key_loss.sql", "-f", "/migrations/017_key_replacement.sql", "-f", "/migrations/018_key_replacement_hardening.sql"]
+    depends_on:
+      postgres-admin:
+        condition: service_healthy
+    restart: "no"
+
+  admin-api:
+    build: ../../services/admin-api
+    networks: [admin]
+    volumes:
+      - type: bind
+        source: "${UMNIA_ADMIN_STATE_DIR:-C:/Program Files/UMNIA-Admin-State}"
+        target: /etc/umnia/admin-state
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      UMNIA_ADMIN_LISTEN: "0.0.0.0:8081"
+      PGHOST: postgres-admin
+      PGSSLMODE: disable
+      PGPASSWORD: ${UMNIA_ADMIN_DB_PASSWORD:-umnia-dev-only}
+    depends_on:
+      migrate-admin:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Migrasi bisnis sebagai bootstrap; gagal di sini menghentikan startup
+  # API (business-api menunggu service ini selesai sukses).
+  migrate:
+    image: postgres:16-bookworm
+    environment:
+      PGHOST: postgres-business
+      PGPORT: 5432
+      PGUSER: umnia_bootstrap
+      PGDATABASE: umnia_business
+      PGPASSWORD: ${UMNIA_BUSINESS_BOOTSTRAP_PASSWORD:-umnia-dev-only}
+    volumes:
+      - ../../services/business-api/migrations:/migrations:ro
+    # -1 = satu transaksi untuk keseluruhan pemanggilan psql ini (semua
+    # file -f), supaya migrasi gagal tidak meninggalkan keadaan setengah
+    # terapan yang tercatat sebagai selesai. Daftar argumen eksplisit
+    # (tanpa sh -c): skalar YAML terlipat sebelumnya mempertahankan
+    # newline pada baris -f kedua, sehingga sh menjalankannya sebagai
+    # perintah tersendiri ("sh: 2: -f: not found", 001 ter-commit sendiri).
+    command:
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - '-1'
+      - -f
+      - /migrations/001_init.sql
+      - -f
+      - /migrations/002_identity.sql
+      - -f
+      - /migrations/003_modules.sql
+      - -f
+      - /migrations/004_module_installations.sql
+      - -f
+      - /migrations/005_core_master_data.sql
+      - -f
+      - /migrations/006_rental_contracts.sql
+      - -f
+      - /migrations/007_asset_availability.sql
+      - -f
+      - /migrations/008_price_versions.sql
+      - -f
+      - /migrations/009_rental_agreed_prices.sql
+      - -f
+      - /migrations/010_rental_custody.sql
+      - -f
+      - /migrations/011_operator_entitlement.sql
+      - -f
+      - /migrations/012_rental_damaged_lost_return.sql
+      - -f
+      - /migrations/013_rental_payments.sql
+      - -f
+      - /migrations/014_finance_operator_entitlement.sql
+      - -f
+      - /migrations/015_inventory_basic.sql
+      - -f
+      - /migrations/016_rental_late_fee_settings.sql
+      - -f
+      - /migrations/017_rental_component_returns.sql
+    depends_on:
+      postgres-business:
+        condition: service_healthy
+    restart: "no"
+
+  rustfs:
+    image: rustfs/rustfs:1.0.4
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-umnia-dev-only}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-umnia-dev-only}
+    volumes:
+      - rustfs-data:/data
+    command: ["server", "/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9000/minio/health/ready || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  business-api:
+    build:
+      context: ../../services/business-api
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      APP_ENV: development
+      HTTP_LISTEN_ADDR: ":8080"
+      BUSINESS_DATABASE_URL: postgres://umnia_business:${UMNIA_BUSINESS_DB_PASSWORD:-umnia-dev-only}@postgres-business:5432/umnia_business?sslmode=disable
+      STORAGE_ENDPOINT: http://rustfs:9000
+    depends_on:
+      postgres-business:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Privat, hanya server: basis upstream bisnis TETAP untuk proxy
+      # same-origin. Di dalam jaringan compose, hostname servicenya
+      # business-api (bukan localhost — web jalan di container sendiri).
+      NUXT_BUSINESS_API_BASE: http://business-api:8080
+    depends_on:
+      business-api:
+        condition: service_healthy
+
+  # CLI operator (F1-OPERATOR-ENTITLEMENT-IMPLEMENT): tidak auto-start
+  # (profile operator). DSN eksplisit dari env pemanggil; tidak ada
+  # secret lain, tidak ada akses ke roster/API/web. Tanpa ":?" agar
+  # `compose config`/`up` normal tetap jalan tanpa var ini; CLI
+  # sendiri gagal tertutup (exit 2) bila DSN tidak di-set. Pemakaian:
+  #   UMNIA_OPERATOR_DATABASE_URL='postgres://umnia_op_<id>:<pw>@postgres-business:5432/umnia_business?sslmode=disable' \
+  #     docker compose --profile operator run --rm operator-cli \
+  #       --workspace <uuid> --module rental.basic --version 0.1.0 --reason "<alasan>"
+  operator-cli:
+    profiles: ["operator"]
+    build:
+      context: ../../services/business-api
+      dockerfile: Dockerfile
+      target: cli
+    environment:
+      UMNIA_OPERATOR_DATABASE_URL: ${UMNIA_OPERATOR_DATABASE_URL}
+    command: ["--help"]
+    depends_on:
+      postgres-business:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-business-data:
+  postgres-admin-data:
+  rustfs-data:
+
+networks:
+  admin:
+    driver: bridge

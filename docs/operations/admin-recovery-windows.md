@@ -67,7 +67,7 @@ If the activation response is interrupted, keep the tab open and select **Aktifk
 
 ## Sign in to the local Admin account
 
-Apply Admin migrations through 017; the Compose `migrate-admin` service includes migration 017. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
+Apply Admin migrations through 018; the Compose `migrate-admin` service includes migrations 017 and 018. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
 
 Use a dedicated standard local Windows account named `UmniaAdminSignin`. Keep it out of Administrators. Give this account the same explicit non-inheriting traverse rights (`X,RA,RC,S`) on the issuer directory and read rights on the single `state-dir.txt` selector as the enrollment reader. Give it read/traverse access to the deployed marker directory and read-only access to the permanent transition file. Leave issuer, enrollment and recovery secrets restricted to their existing operators.
 
@@ -96,7 +96,7 @@ Use this after [Revoke one lost key](#revoke-one-lost-key), when the key used fo
 
 Each step's challenge expires after five minutes or when the session ends. At most five attempts may start per minute. On success, all your Admin sessions end. Sign in again with either key and store the keys separately. If the page says a replacement can be added only when your session key is your sole active key, revoke the lost key first or reload the page and sign in again. The same message appears after five attempts within a minute; wait one minute, then try again. If the page cannot confirm the result, reload it to check whether the new key is active.
 
-A failed or abandoned attempt can leave the new key pending and unusable. Start again; the next successful registration revokes the pending key. While the restore gate is closed, replacement requests return 503. The audit log records `admin_key_replacement_registered`, `admin_key_replacement_verified`, `admin_key_replacement_abandoned` and failed `admin_key_replacement_proof` events without secrets. Physical FIDO2 acceptance remains pending; browser tests use virtual authenticators.
+A failed or abandoned attempt can leave the new key pending and unusable. Start again; starting a new attempt revokes the pending key; until then it cannot sign in. While the restore gate is closed, replacement requests return 503. Each step checks the restore gate after the database change, so a step can complete and still return 503; reload the page to check whether the new key is active. The audit log records `admin_key_replacement_registered`, `admin_key_replacement_verified`, `admin_key_replacement_abandoned` and failed `admin_key_replacement_proof` events without secrets. Physical FIDO2 acceptance remains pending; browser tests use virtual authenticators.
 
 ## Choose the procedure
 

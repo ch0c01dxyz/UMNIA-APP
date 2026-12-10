@@ -1,6 +1,6 @@
 # Admin recovery ceremony acceptance
 
-Status: **PARTIAL**. On 2026-12-10, the Windows Compose run against exact commit [`8597fc3`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/8597fc3592b464d75d533ebbc932c35b364c184e) passed steps 1-11, except for the second-machine probes in step 10. Automated Linux restore, browser and network checks passed on a Hyper-V VM. Physical-console issuance and reopening on Linux and probes against a running Windows Admin stack remain outstanding.
+Status: **PARTIAL**. On 2026-12-10, the Windows Compose run against exact commit [`8597fc3`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/8597fc3592b464d75d533ebbc932c35b364c184e) passed steps 1-11, except for the second-machine probes in step 10. Automated Linux restore, browser and network checks passed on a Hyper-V VM. The [follow-up Windows probes](#windows-deployment-ports-2026-12-11) cover the live sign-in and database ports. Physical-console issuance and reopening on Linux remain outstanding.
 
 ## Windows environment
 
@@ -76,6 +76,17 @@ Local evidence is under `.local/qa/admin-recovery-acceptance-20261210T021508Z/li
 
 The Ubuntu VM tested the Windows Hyper-V Default Switch addresses while a disposable Windows Compose project served the Admin API and database on loopback. Before and after the guest probes, Windows received HTTP 204 from the Admin readiness endpoint on port 8081 and opened a TCP connection to PostgreSQL on port 15433. The guest resolved the Windows neighbor on both IPv4 and link-local IPv6. Connections to both ports on both addresses were refused or timed out.
 
-The test used 15433 because another service occupied 5433. Acceptance still requires probes with the deployment database on 5433 and the dedicated Windows Admin browser service active on 8443. The disposable project was removed after the test.
+The test used 15433 because another service occupied 5433. The deployment ports were tested in the follow-up below. The disposable project was removed after the test.
 
 Local evidence is in `.local/qa/windows-reverse-probe-20261210-225635/results.txt` (SHA-256 `325429dfa95ae5ae29c9959d73d3960cc0a3e3bb8f3d758745f59d038cef1c43`).
+
+## Windows deployment ports (2026-12-11)
+
+The Windows acceptance deployment used a fresh Admin PostgreSQL volume and the dedicated local sign-in account. The operator reported successful role provisioning and started the sign-in listener in normal mode. It listened on both loopback addresses. The Ubuntu VM tested the Windows Default Switch IPv4 and link-local IPv6 addresses.
+
+| Windows service | Windows control before and after the VM probes | Connection from VM over IPv4 / IPv6 |
+| --- | --- | --- |
+| Admin PostgreSQL (5433) | TCP connected on 127.0.0.1, Docker reported the loopback publication, and PostgreSQL accepted connections locally. | Timed out / timed out |
+| Admin sign-in (8443) | HTTPS GET at `https://rootumnia.localhost:8443/` returned 200 with certificate and hostname validation. | Timed out / timed out |
+
+The guest resolved the Windows link-layer neighbor for both addresses. Local evidence is under `.local/qa/windows-deployment-probe-20261211/`. SHA-256 digests are `4515238a994380d63d832b89c561a374762e31a4f8cfab02791b0c010ecd1b4e` for `5433.txt` and `1bdf27bdc6915ce180bd320982d038399469a7e4ffdf580aff560fc3d983ff4a` for `8443.txt`.

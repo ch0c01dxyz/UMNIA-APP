@@ -1,6 +1,6 @@
 # Admin recovery ceremony acceptance
 
-Status: **PARTIAL**. On 2026-12-10, the Windows Compose run against exact commit [`8597fc3`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/8597fc3592b464d75d533ebbc932c35b364c184e) passed steps 1-11, except for the second-machine probes in step 10. The native Linux run (Hyper-V Ubuntu 24.04 VM console) and the second-machine LAN IPv4/IPv6 probes are still **PENDING**. This record covers the [Windows](admin-recovery-windows.md) runbook only. It does not certify the [Linux](admin-recovery-linux.md) runbook.
+Status: **PARTIAL**. On 2026-12-10, the Windows Compose run against exact commit [`8597fc3`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/8597fc3592b464d75d533ebbc932c35b364c184e) passed steps 1-11, except for the second-machine probes in step 10. Automated Linux restore, browser and network checks passed on a Hyper-V VM. Physical-console issuance and reopening on Linux and probes against a running Windows Admin stack remain outstanding.
 
 ## Windows environment
 
@@ -55,3 +55,19 @@ Teardown was verified: Compose volumes, the certificate, the host directories an
 ## Evidence
 
 The evidence is stored under the ignored local path `.local/qa/admin-recovery-acceptance-20261210T021508Z/windows/evidence/`. Codes, passwords, cookies and credential IDs are excluded. The SHA-256 of `SHA256SUMS` is `5a73b3d7c4b72c0719e5d1606310e47ad7dbce90e046e2b95184fb2ad58965af`.
+
+
+## Linux VM results (2026-12-10)
+
+The disposable Hyper-V guest ran Ubuntu 24.04.5 and native PostgreSQL 16.16. The installed binaries were built from `8597fc3`. The SQL and Chromium fixtures came from `430bdbc`.
+
+| Check | Observed result |
+| --- | --- |
+| Database and browser | Fresh and retained migrations and 11 SQL fixtures passed. Chromium ran inside the guest at the local Admin origin with virtual authenticators and fixture grants. Enrollment, sign-in, single-key revocation, replacement, recovery key proofs and grant replay rejection passed. |
+| Interrupted and repeated restore | Closing the gate returned HTTP 503 from both API probes. A truncated dump left `restore.running`. Retrying restored both databases and left `restore.lock`. Invalidation succeeded twice for the same case. A subsequent Business-only restore created another case and Admin sign-in remained closed. |
+| Boot with a locked gate | After the powered-off VM started again, the case matched the pre-shutdown record and `restore.lock` persisted. Starting the Admin API returned exit 78. Both sign-in and initial enrollment refused startup. |
+| Network and audit | Windows reached the guest SSH positive control over IPv4 and link-local IPv6. The four tested Admin and database ports refused or timed out on both addresses. Runtime roles were denied updates and deletes on the audit table. |
+
+Positive issuance and reopening at the physical console and physical FIDO2 devices still need acceptance. The Windows Admin stack was offline for the reverse network probe. The VM was retained in its locked state. The early post-teardown preflight was run while services were deployed and does not establish a teardown result.
+
+Local evidence is under `.local/qa/admin-recovery-acceptance-20261210T021508Z/linux/evidence/`. The SHA-256 of the manifest covering 25 scanned files is `854cac8fa23db2becd454346a8790a9865fca0b1031d8e434290e13d638a4379`. See `host/locked-boot.txt`, `host/fixture-results.txt`, `host/remote-exposure-from-host.txt` and `vm/restore-cases.txt`.

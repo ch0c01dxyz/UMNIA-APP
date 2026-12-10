@@ -68,6 +68,14 @@ The disposable Hyper-V guest ran Ubuntu 24.04.5 and native PostgreSQL 16.16. The
 | Boot with a locked gate | After the powered-off VM started again, the case matched the pre-shutdown record and `restore.lock` persisted. Starting the Admin API returned exit 78. Both sign-in and initial enrollment refused startup. |
 | Network and audit | Windows reached the guest SSH positive control over IPv4 and link-local IPv6. The four tested Admin and database ports refused or timed out on both addresses. Runtime roles were denied updates and deletes on the audit table. |
 
-Positive issuance and reopening at the physical console and physical FIDO2 devices still need acceptance. The Windows Admin stack was offline for the reverse network probe. The VM was retained in its locked state. The early post-teardown preflight was run while services were deployed and does not establish a teardown result.
+Positive issuance and reopening at the physical console and physical FIDO2 devices still need acceptance. The Windows Admin stack was offline during this run. The VM was retained in its locked state. The early post-teardown preflight was run while services were deployed and does not establish a teardown result.
 
 Local evidence is under `.local/qa/admin-recovery-acceptance-20261210T021508Z/linux/evidence/`. The SHA-256 of the manifest covering 25 scanned files is `854cac8fa23db2becd454346a8790a9865fca0b1031d8e434290e13d638a4379`. See `host/locked-boot.txt`, `host/fixture-results.txt`, `host/remote-exposure-from-host.txt` and `vm/restore-cases.txt`.
+
+## Windows reverse probe (2026-12-10)
+
+The Ubuntu VM tested the Windows Hyper-V Default Switch addresses while a disposable Windows Compose project served the Admin API and database on loopback. Before and after the guest probes, Windows received HTTP 204 from the Admin readiness endpoint on port 8081 and opened a TCP connection to PostgreSQL on port 15433. The guest resolved the Windows neighbor on both IPv4 and link-local IPv6. Connections to both ports on both addresses were refused or timed out.
+
+The test used 15433 because another service occupied 5433. Acceptance still requires probes with the deployment database on 5433 and the dedicated Windows Admin browser service active on 8443. The disposable project was removed after the test.
+
+Local evidence is in `.local/qa/windows-reverse-probe-20261210-225635/results.txt` (SHA-256 `325429dfa95ae5ae29c9959d73d3960cc0a3e3bb8f3d758745f59d038cef1c43`).

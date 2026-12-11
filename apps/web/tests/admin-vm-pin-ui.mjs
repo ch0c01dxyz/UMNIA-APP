@@ -33,7 +33,7 @@ try {
         return route.fulfill({status: accepted ? 200 : 403, body: accepted ? 'fixture-session' : ''})
       case '/session':
         assert.equal(await request.headerValue('authorization'), 'Bearer fixture-session')
-        return route.fulfill({status: 204})
+        return route.fulfill({status: 204, headers: {'X-UMNIA-Admin-Profile': 'dual-key'}})
       default: return route.fulfill({status: 404})
     }
   })

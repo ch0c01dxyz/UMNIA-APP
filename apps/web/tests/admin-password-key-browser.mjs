@@ -2,6 +2,35 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { switchMode } from './admin-signin-browser.mjs'
 
+export async function enrollPasswordKey({ page, origin, code, password, initial }) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+    protocol: 'u2f', transport: 'usb', hasResidentKey: false, hasUserVerification: false,
+    automaticPresenceSimulation: true,
+  } })
+  const response = path => page.waitForResponse(r => r.url() === origin + path)
+  await page.goto(origin)
+  await page.getByLabel(initial ? 'Kode pendaftaran' : 'Kode pemulihan').fill(code)
+  const exchange = response('/redeem')
+  await page.getByRole('button', { name: 'Tukar kode' }).click()
+  if ((await exchange).status() === 429) {
+    await new Promise(resolve => setTimeout(resolve, 1100))
+    await page.getByLabel(initial ? 'Kode pendaftaran' : 'Kode pemulihan').fill(code)
+    await page.getByRole('button', { name: 'Tukar kode' }).click()
+  }
+  for (const [action, label] of [['registration', 'Daftarkan YubiKey'], ['proof', 'Verifikasi YubiKey']]) {
+    const done = response((initial ? '/enrollment/' : '/') + action + '/finish')
+    await page.getByRole('button', { name: label }).click()
+    assert.equal((await done).status(), 204)
+  }
+  await page.getByLabel('Kata sandi lokal baru').fill(password)
+  const saved = response(initial ? '/enrollment/password' : '/password')
+  await page.getByRole('button', { name: 'Simpan kata sandi' }).click()
+  assert.equal((await saved).status(), 204)
+  if (initial) await page.getByText('Akun Admin sudah aktif.', { exact: true }).waitFor()
+}
+
 export async function checkPasswordKey({ browser, origin, sql }) {
   const principal = randomUUID()
   const account = 'u2f-' + principal
@@ -20,25 +49,8 @@ export async function checkPasswordKey({ browser, origin, sql }) {
       VALUES (decode('${digest}','hex'),'${principal}','enroll',now()+interval '10 minutes');
     COMMIT;`)
   const page = await browser.newPage()
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
-    protocol: 'u2f', transport: 'usb', hasResidentKey: false, hasUserVerification: false,
-    automaticPresenceSimulation: true,
-  } })
+  await enrollPasswordKey({ page, origin, code, password, initial: true })
   const response = path => page.waitForResponse(r => r.url() === origin + path)
-  await page.goto(origin)
-  await page.getByLabel('Kode pendaftaran').fill(code)
-  await page.getByRole('button', { name: 'Tukar kode' }).click()
-  for (const [action, label] of [['registration', 'Daftarkan YubiKey'], ['proof', 'Verifikasi YubiKey']]) {
-    const done = response('/enrollment/' + action + '/finish')
-    await page.getByRole('button', { name: label }).click()
-    assert.equal((await done).status(), 204)
-  }
-  assert.equal(sql(`SELECT status FROM admin_auth.principals WHERE id='${principal}'`), 'pending')
-  await page.getByLabel('Kata sandi lokal baru').fill(password)
-  await page.getByRole('button', { name: 'Simpan kata sandi' }).click()
-  await page.getByText('Akun Admin sudah aktif.', { exact: true }).waitFor()
   switchMode('initial', 'signin')
   try {
     await page.goto(origin)

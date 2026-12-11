@@ -75,3 +75,19 @@ The Windows and Linux rental walkthroughs used temporary business services and s
 - **Rule review.** Check the national VAT treatment against the supplier's status and the transaction date. Check local PBJT applicability against the service actually supplied. The costume's theme alone does not establish that the supplier sold admission to an entertainment event. Review the [national VAT regulation](https://jdih.kemenkeu.go.id/dok/pmk-131-tahun-2024/overview), the [Surabaya regional regulation](https://jdih.surabaya.go.id/peraturan/4432), and its [2026 amendment](https://jdih.surabaya.go.id/peraturan/4837) for the relevant period. The [tax specification](../07-pricing-tax-operations.md#adaptive-tax-engine) calls for review and a transaction-level rule snapshot before implementing a tax calculation.
 
 Keep the [F2 gate](../../FAST_TRACK.md#empat-fase-langsung-implementasi) open while these requirements are outstanding.
+
+## Business pilot evidence, 2026-12-11
+
+The payment pilot used two disposable rentals with IDR 600,000 in agreed prices. Four posted payments totaled IDR 520,000. Two reversals removed IDR 150,000, leaving IDR 370,000 paid and IDR 230,000 outstanding. Chrome verified the report after login and refresh. The operator requested Indonesian rupiah formatting. The revised view displayed `600.000,00`, `370.000,00` and `230.000,00` at phone, tablet and desktop widths. Acceptance of the full operator workflow remains open. [PR 57](https://github.com/ch0c01dxyz/UMNIA-APP/pull/57)
+
+The recovery exercises below used disposable Business data on a Windows host and its Ubuntu VM.
+
+| Exercise | Verified outcome |
+| --- | --- |
+| Logical restore | All 33 user tables and 118 rows matched the source on Windows Compose and native Linux, including four posted payments and two reversals. |
+| Native PostgreSQL 16 point-in-time recovery | The verified base backup and archived WAL recovered the commit before the target and excluded the commit after it. All 33 Business tables matched the source. |
+| Backup integrity | PostgreSQL detected both a one-byte change and a missing relation file. Restoring the original bytes made verification pass again. |
+| Archive-tail loss | In a 165 MB synthetic database, all 1,000 archived workload transactions survived. The ten acknowledged test writes after the archive cutoff were lost. Shutdown request through verified write took 1.723 seconds. |
+| Application recovery | Fetching the 241,985-byte archive from the VM, verifying it and restoring to a preprovisioned Windows database took 1.88 seconds. At 10.09 seconds two distinct browser users had proposed and approved an IDR 1,200 payment, the report showed IDR 371,200 paid and IDR 228,800 outstanding, and database checks confirmed the payment appeared only in the restored copy. |
+
+Loss of the physical host remains untested because the pilot has one machine. Production recovery targets and representative pilot volumes still need agreement.

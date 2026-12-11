@@ -91,6 +91,14 @@ The Windows acceptance deployment used a fresh Admin PostgreSQL volume and the d
 
 The guest resolved the Windows link-layer neighbor for both addresses. Local evidence is under `.local/qa/windows-deployment-probe-20261211/`. SHA-256 digests are `4515238a994380d63d832b89c561a374762e31a4f8cfab02791b0c010ecd1b4e` for `5433.txt` and `1bdf27bdc6915ce180bd320982d038399469a7e4ffdf580aff560fc3d983ff4a` for `8443.txt`.
 
+## Native Linux restore interrupted during a transaction (2026-12-11)
+
+The Ubuntu VM ran the restore wrapper against an isolated PostgreSQL 16 cluster and a private mount of the Admin state directory. A data-only dump contained two rows with quantities 12 and 17. Before restoring, the test changed the first quantity to 30.
+
+The restore deleted both rows and loaded the dump inside a transaction. Once PostgreSQL reported that the transaction was paused before commit, the wrapper rejected a concurrent retry and preserved the case identifier. Terminating the database backend caused the restore command to fail. The previous total of 47 remained visible, the gate retained its running marker, and an ordinary retry was refused.
+
+An explicit interrupted-restore retry read the same dump and restored both original rows under a fresh case identifier. The gate ended at restore.lock. The test database was stopped afterwards. This check covers interruption of a database connection during a transaction on a disposable table.
+
 ## Linux VM console recovery (2026-12-11)
 
 On the Ubuntu Hyper-V guest `umnia-acc`, the operator used the VMConnect basic console and the [VM-only recovery build from PR 51](https://github.com/ch0c01dxyz/UMNIA-APP/pull/51) at `2ec6268`. The operator entered the eight-digit PIN into the approved browser tab. Both replacement virtual keys completed registration and proof. Activation returned true and the account had two verified keys.
@@ -100,11 +108,3 @@ After the operator ran `op5`, the host marker was `normal` and `restore.lock` wa
 With normal sign-in running, the in-guest checks observed only loopback bindings for PostgreSQL, the Business API, the Admin API and the Admin sign-in listener. PostgreSQL denied the Business role access to the Admin database and the Admin role access to the Business database. GET and POST returned 404 for all seven tested Admin paths on the Business API. The native web frontend was outside this probe.
 
 Local evidence is under `.local/qa/guest-recovery-pin-20261211/`. The SHA-256 digests are `93daf047f119d627545f019cc52f86ea4a1b9716edb91034b925d0d4567a3b83` for `acceptance.txt` and `3f4dcd0f9d37b4bbadeb8dc0465704d20b3335cd525c742ae9644f2ee2abfb05` for `post-reopen.txt`.
-
-## Native Linux restore interrupted during a transaction (2026-12-11)
-
-The Ubuntu VM ran the restore wrapper against an isolated PostgreSQL 16 cluster and a private mount of the Admin state directory. A data-only dump contained two rows with quantities 12 and 17. Before restoring, the test changed the first quantity to 30.
-
-The restore deleted both rows and loaded the dump inside a transaction. Once PostgreSQL reported that the transaction was paused before commit, the wrapper rejected a concurrent retry and preserved the case identifier. Terminating the database backend caused the restore command to fail. The previous total of 47 remained visible, the gate retained its running marker, and an ordinary retry was refused.
-
-An explicit interrupted-restore retry read the same dump and restored both original rows under a fresh case identifier. The gate ended at restore.lock. The test database was stopped afterwards. This check covers interruption of a database connection during a transaction on a disposable table.

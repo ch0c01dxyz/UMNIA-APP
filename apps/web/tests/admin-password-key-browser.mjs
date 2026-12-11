@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { switchMode } from './admin-signin-browser.mjs'
 
 export async function enrollPasswordKey({ page, origin, code, password, initial }) {
@@ -23,6 +24,13 @@ export async function enrollPasswordKey({ page, origin, code, password, initial 
     const done = response((initial ? '/enrollment/' : '/') + action + '/finish')
     await page.getByRole('button', { name: label }).click()
     assert.equal((await done).status(), 204)
+  }
+  await page.getByLabel('Kata sandi lokal baru').waitFor()
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    const mode = initial ? 'initial' : 'recovery'
+    await page.screenshot({ path: join(process.env.RUNNER_TEMP, mode + '-form-password-' + width + '.png') })
   }
   await page.getByLabel('Kata sandi lokal baru').fill(password)
   const saved = response(initial ? '/enrollment/password' : '/password')

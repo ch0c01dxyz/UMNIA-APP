@@ -30,7 +30,7 @@ The code expires in ten minutes. If display is interrupted, verify the pending i
 
 ## Redeem a first-enrollment code
 
-Apply Admin migrations through 013. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role. Provision its matching local service account and require PostgreSQL peer authentication on the Admin socket. Keep that role separate from the recovery listener and issuer logins. Give the initial-enrollment and sign-in service accounts read-only access to the permanent transition file through a dedicated group such as `umnia_admin_state_readers`. Set its owner to root, group to that reader group, and mode to `0640`. Grant the service read/traverse access to the state directory. Under `/etc/umnia/admin-enrollment`, install a locally trusted certificate as `tls.crt` and its private key as `tls.key`. Set the directory and key to `root:umnia_admin_initial_redeemer`, with modes `0750` and `0640`, respectively. Install the binary root-owned and run it under the dedicated service account.
+Apply Admin migrations through 020. Keep the host in normal mode. Enable LOGIN for the migration-provisioned `umnia_admin_initial_redeemer` role. Provision its matching local service account and require PostgreSQL peer authentication on the Admin socket. Keep that role separate from the recovery listener and issuer logins. Give the initial-enrollment and sign-in service accounts read-only access to the permanent transition file through a dedicated group such as `umnia_admin_state_readers`. Set its owner to root, group to that reader group, and mode to `0640`. Grant the service read/traverse access to the state directory. Under `/etc/umnia/admin-enrollment`, install a locally trusted certificate as `tls.crt` and its private key as `tls.key`. Set the directory and key to `root:umnia_admin_initial_redeemer`, with modes `0750` and `0640`, respectively. Install the binary root-owned and run it under the dedicated service account.
 
 ~~~sh
 sudo -u umnia_admin_initial_redeemer /usr/local/sbin/admin-recovery-server --initial-enrollment
@@ -52,7 +52,7 @@ If the activation response is interrupted, keep the tab open and select **Aktifk
 
 ## Sign in to the local Admin account
 
-Apply Admin migrations through 018; `configure-postgres.sh` applies every file in `services/admin-api/migrations`, including 017 and 018. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
+Apply Admin migrations through 020; `configure-postgres.sh` applies every file in `services/admin-api/migrations`, including 017 and 018. The staff account must be active, the host marker must be `normal`, and the other browser listeners must be stopped before starting sign-in on the same loopback port.
 
 Provision a dedicated service account named `umnia_admin_signin` with its own primary group. Grant it membership in the state-reader group for the read-only transition lock. Verify read/traverse access to the normal marker and state directory. Enable LOGIN on the matching migration-provisioned database role and require local PostgreSQL peer authentication as the matching OS user. Keep the account outside all enrollment, recovery and issuer credential groups.
 
@@ -87,7 +87,7 @@ A failed or abandoned attempt can leave the new key pending and unusable. Start 
 
 | Event | Operator action |
 | --- | --- |
-| One key lost | Follow [Revoke one lost key](#revoke-one-lost-key), then [Register a replacement key](#register-a-replacement-key). The affected Admin authorizes both changes by verifying the key they kept. |
+| One of two keys lost | Follow [Revoke one lost key](#revoke-one-lost-key), then [Register a replacement key](#register-a-replacement-key). The affected Admin authorizes both changes by verifying the key they kept. |
 | Both keys lost | Have the separate recovery operator verify the staff member locally and authorize suspension and two-key re-enrollment. Never substitute a new account or an initial grant for recovery of the existing identity. |
 | Any UMNIA database restored | Close Admin before the restore, invalidate all earlier Admin access and require fresh credentials for each returning administrator according to the account profile. This also applies to a Business-only restore. |
 | Database outage or service restart | Diagnose service readiness. Key rotation is required when a restore occurs. |
@@ -117,7 +117,7 @@ If the restore fails or is interrupted, the host retains `restore.running` and d
 
 Before an incident, have the database administrator provision a dedicated local login named `umnia_recover_<operator>` with LOGIN, membership only in `umnia_admin_recovery`, and no administrative privileges or grant option. Assign it to a different person from the enrollment operator. Verify its identity against the operator roster after restoring the database.
 
-Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 009 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
+Keep Admin and all enrollment writers stopped. Once the restore has finished and Admin migrations through 020 are installed, run the following at the physical host. Use the UUID from the current external host case file. A case invalidated under migration 003 cannot issue a grant under migration 004. For that upgrade, generate a new host case and repeat invalidation before obtaining approval. If a code predates migration 005, request fresh approval and issuance for the current case. On interruption, retry invalidation using the same case and operator. Use the named operator's matching OS account and local PostgreSQL peer authentication. Replace the example login and enter the case UUID at the prompt.
 
 ~~~sh
 psql -X -h /var/run/postgresql -U umnia_recover_ari -d umnia_admin -v ON_ERROR_STOP=1

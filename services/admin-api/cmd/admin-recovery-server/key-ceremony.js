@@ -132,6 +132,12 @@ export function bindKeys(getToken, initial, forgetToken) {
     event.preventDefault();
     const button = passwordForm.querySelector("button");
     if (passwordForm.hidden || button.disabled) return;
+    const length = Array.from(password.value).length;
+    if (length < 15 || length > 128) {
+      result.textContent = "Gunakan 15 hingga 128 karakter untuk kata sandi lokal.";
+      password.focus();
+      return;
+    }
     button.disabled = true;
     const bearer = getToken();
     const attempt = generation;

@@ -19,7 +19,8 @@
     <button id="activate" hidden>Aktifkan akun Admin</button>
     <form id="set-password" method="post" hidden>
       <label for="new-password">Kata sandi lokal baru</label>
-      <input id="new-password" type="password" autocomplete="new-password" required>
+      <input aria-describedby="password-length" id="new-password" type="password" autocomplete="new-password" required>
+      <small id="password-length">Gunakan 15 hingga 128 karakter.</small>
       <button>Simpan kata sandi</button>
     </form>
   </section>

@@ -105,4 +105,8 @@ Local evidence is under `.local/qa/guest-recovery-pin-20261211/`. The SHA-256 di
 
 The operator completed the Windows Chrome test with their USB YubiKey 4 at the isolated relying party `umnia-key-test.localhost`. Chrome created a non-discoverable ES256 credential and requested an assertion for that credential. The verifier checked user presence at both steps and validated the assertion signature. The local result was recorded at 06:40 UTC with SHA-256 `dc5e2cfb2f31ffa554fbfe1384177ed735dba380ec64e22d84c0ed8b84827175`.
 
-The Admin browser tests for [single-key enrollment and sign-in](https://github.com/ch0c01dxyz/UMNIA-APP/pull/53) and [recovery of one account](https://github.com/ch0c01dxyz/UMNIA-APP/pull/54) passed with virtual U2F devices. Physical enrollment and sign-in at `rootumnia.localhost` remain open.
+The Admin browser tests for [single-key enrollment and sign-in](https://github.com/ch0c01dxyz/UMNIA-APP/pull/53) and [recovery of one account](https://github.com/ch0c01dxyz/UMNIA-APP/pull/54) passed with virtual U2F devices.
+
+At 06:48 UTC, the operator used the same physical key in Windows Chrome at the Admin origin on port 8443. The Admin listener ran on an isolated Ubuntu VM with a disposable PostgreSQL account. Registration, proof of possession, activation and password-plus-key sign-in succeeded. The assertion endpoint returned 204, the session identified the expected principal, and the session endpoint returned 401 after logout. The fixture supplied the initial enrollment grant and password. Physical console issuance and lost-key recovery were outside this walkthrough.
+
+The SHA-256 digest of the application walkthrough result is 247f25e5124d6b7c39aea863cad815fc0230eb0a7eda8c6337b6d41f8cf44f72. The temporary listeners, database service and SSH tunnel were stopped after verification.

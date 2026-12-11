@@ -1,6 +1,6 @@
 import {bindKeys} from "/key-ceremony.js";
 // Keep the bearer in this page's closure. A host cookie would reach other local ports.
-(() => {
+function startRecovery(redeemHeaders = {}, redeemCredentials = "omit", onRedeemError) {
   const form = document.querySelector("form");
   const input = form.elements.code;
   const check = document.querySelector("#check");
@@ -20,14 +20,17 @@ import {bindKeys} from "/key-ceremony.js";
     input.value = "";
     form.querySelector("button").disabled = true;
     try {
-      const response = await fetch("/redeem", {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: new URLSearchParams({code}), credentials: "omit", redirect: "error"});
+      const response = await fetch("/redeem", {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded", ...redeemHeaders}, body: new URLSearchParams({code}), credentials: redeemCredentials, redirect: "error"});
       if (!response.ok) throw Error();
       token = await response.text();
       await verify();
       form.hidden = true;
       check.hidden = false;
       keys.show();
-    } catch { denied(); }
+    } catch {
+      denied();
+      onRedeemError?.();
+    }
     finally { form.querySelector("button").disabled = false; }
   };
-})();
+}

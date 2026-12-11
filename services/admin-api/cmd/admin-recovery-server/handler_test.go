@@ -194,3 +194,17 @@ func TestRegistrationOptions(t *testing.T) {
 		t.Fatal("case rotation failed to withhold options")
 	}
 }
+
+func TestOrdinaryRecoveryRejectsManualPIN(t *testing.T) {
+	h := &handler{current: func() (string, error) { return "case", nil }}
+	for _, code := range []string{"01234567", "0123+4567"} {
+		if w := call(h, post(code)); w.Code != http.StatusBadRequest {
+			t.Fatal("standard recovery accepted a VM-only PIN")
+		}
+	}
+	req := httptest.NewRequest("GET", origin+"/", nil)
+	req.RemoteAddr = "[::1]:6500"
+	if w := call(h, req); len(w.Result().Cookies()) != 0 {
+		t.Fatal("standard recovery set a browser binding")
+	}
+}

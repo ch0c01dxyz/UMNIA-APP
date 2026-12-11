@@ -144,7 +144,14 @@ func run() error {
 	if signin {
 		h.signin = &signinService{db: signinDatabase{pool}}
 	} else {
-		h.store = database{pool: pool, initial: initial}
+		db := database{pool: pool, initial: initial}
+		h.store = db
+		if !initial {
+			h.vm, err = configureVMRecovery(db)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	cert, key, err := recoveryhost.TLSFiles(directory)
 	if err != nil {

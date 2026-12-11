@@ -19,6 +19,7 @@ function resolveReaderPath(fullPath: string): string {
   return workspaceId !== null && fullPath === `${pagePath}#konten` ? pagePath : fullPath
 }
 
+const rupiah = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const amounts = [
   ['total_minor', 'Jumlah harga disepakati'], ['paid_minor', 'Pembayaran tercatat aktif'],
   ['outstanding_minor', 'Sisa plafon acuan']
@@ -195,7 +196,7 @@ onMounted(() => {
         <dl class="amounts">
           <div v-for="[field, label] in amounts" :key="field">
             <dt>{{ label }}</dt>
-            <dd><strong>{{ row[field] }}</strong> <span>unit tarif ({{ row.currency }})</span></dd>
+            <dd><strong>{{ row.currency === 'IDR' ? rupiah.format(BigInt(row[field])) : row[field] }}</strong> <span>unit tarif ({{ row.currency }})</span></dd>
           </div>
         </dl>
         <div class="records">

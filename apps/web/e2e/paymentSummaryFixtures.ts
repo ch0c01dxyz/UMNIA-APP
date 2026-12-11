@@ -176,9 +176,13 @@ export async function holdReads(page: Page, ...ids: string[]): Promise<HeldReads
 
 export const refreshButton = (page: Page): Locator => page.getByRole('main').getByRole('button', { name: 'Muat ulang', exact: true })
 export const returnLink = (page: Page): Locator => page.getByRole('link', { name: 'Kembali ke Draf sewa', exact: true })
-const MONEY = /[0-9]+ unit tarif \([A-Z]{3}\)/g
+const MONEY = /[0-9.]+(?:,00)? unit tarif \([A-Z]{3}\)/g
 function displayFields(row: CurrencyRow): string[] {
-  return [...[row.total_minor, row.paid_minor, row.outstanding_minor].map(value => `${value} unit tarif (${row.currency})`),
+  const money = [row.total_minor, row.paid_minor, row.outstanding_minor].map(value => {
+    const amount = row.currency === 'IDR' ? value.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',00' : value
+    return `${amount} unit tarif (${row.currency})`
+  })
+  return [...money,
     ...[row.payments_count, row.reversals_count, row.pending_payment_proposals_count, row.pending_reversal_proposals_count].map(String)]
 }
 async function readFields(page: Page, text: string): Promise<string[][]> {

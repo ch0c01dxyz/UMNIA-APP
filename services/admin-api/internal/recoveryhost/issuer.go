@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/physicalconsole"
 	"github.com/jackc/pgx/v5"
@@ -35,7 +36,7 @@ func openIssuerConsole(command string, args []string, needsCase bool) (IssuerReq
 	flags.StringVar(&operator, "operator", "", "dedicated issuer login")
 	usage := "supply --operator umnia_issue_NAME --principal UUID (lowercase UUID)"
 	if needsCase {
-		flags.StringVar(&caseID, "case", "", "current restore case")
+		flags.StringVar(&caseID, "case", "", "approved case UUID")
 		usage = "supply --operator umnia_issue_NAME --case UUID --principal UUID (lowercase UUIDs)"
 	}
 	flags.StringVar(&principal, "principal", "", "approved principal")
@@ -100,4 +101,28 @@ func IssueInitialCode(dir string, console io.Writer, commit func([]byte) error) 
 	}
 	defer lock.Close()
 	return IssueCode(console, func() error { return VerifiedNormal(dir) }, commit)
+}
+
+// IssueNormalGrant requires the normal gate for initial enrollment and targeted key loss.
+func IssueNormalGrant(req IssuerRequest, console io.Writer) error {
+	dir, err := StateDirectory()
+	if err != nil {
+		return errors.New("cannot verify the deployed host state directory")
+	}
+	return IssueInitialCode(dir, console, func(digest []byte) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		conn, err := ConnectIssuer(ctx, req.Operator)
+		if err != nil {
+			return err
+		}
+		defer conn.Close(ctx)
+
+		if req.CaseID != "" {
+			_, err = conn.Exec(ctx, "SELECT admin_recovery.issue_password_key_loss($1::text::uuid,$2::text::uuid,$3::bytea)", req.CaseID, req.Principal, digest)
+		} else {
+			_, err = conn.Exec(ctx, "SELECT admin_recovery.issue_initial_grant($1::text::uuid,$2::bytea)", req.Principal, digest)
+		}
+		return err
+	})
 }

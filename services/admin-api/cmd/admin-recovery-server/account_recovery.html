@@ -1,0 +1,27 @@
+<!doctype html><html lang="id">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pemulihan akun Admin UMNIA</title>
+<main>
+  <h1>Pemulihan akun Admin UMNIA</h1>
+  <p>Masukkan kode dari operator untuk akun yang kehilangan YubiKey. Biarkan tab ini terbuka selama pemulihan.</p>
+  <form id="redeem" method="post" autocomplete="off">
+    <label for="code">Kode pemulihan</label>
+    <input id="code" name="code" type="password" required maxlength="43" autocomplete="off" spellcheck="false">
+    <button>Tukar kode</button>
+  </form>
+  <section id="registration" hidden aria-labelledby="key-title">
+    <h2 id="key-title">Kunci keamanan pengganti</h2>
+    <p id="key-step">Hubungkan YubiKey pengganti.</p>
+    <button id="register">Daftarkan kunci utama</button>
+    <button id="prove" hidden>Verifikasi kunci utama</button>
+    <form id="set-password" method="post" hidden>
+      <label for="new-password">Kata sandi lokal baru</label>
+      <input aria-describedby="password-length" id="new-password" type="password" autocomplete="new-password" required>
+      <small id="password-length">Gunakan 15 hingga 128 karakter.</small>
+      <button>Simpan kata sandi</button>
+    </form>
+  </section>
+  <button id="check" hidden>Periksa sesi pemulihan</button>
+  <p id="result" role="status"></p>
+</main>
+<script type="module" src="/recover-account/account-recovery.js"></script></html>

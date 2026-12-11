@@ -1,4 +1,4 @@
-export function bindKeys(getToken, initial, forgetToken) {
+export function bindKeys(getToken, initial, forgetToken, prefix = initial ? "/enrollment" : "") {
   const check = document.querySelector("#check");
   const result = document.querySelector("#result");
   const registration = document.querySelector("#registration");
@@ -16,7 +16,7 @@ export function bindKeys(getToken, initial, forgetToken) {
   async function post(bearer, path, credential) {
     const headers = {Authorization: "Bearer " + bearer};
     if (credential) headers["Content-Type"] = "application/json";
-    const response = await fetch((initial ? "/enrollment" : "") + path, {method: "POST", headers, credentials: "omit",
+    const response = await fetch(prefix + path, {method: "POST", headers, credentials: "omit",
       redirect: "error", body: credential && JSON.stringify(credential)});
     if (!response.ok) throw Error();
     return response;
@@ -142,7 +142,7 @@ export function bindKeys(getToken, initial, forgetToken) {
     const bearer = getToken();
     const attempt = generation;
     try {
-      const request = fetch(initial ? "/enrollment/password" : "/password", {
+      const request = fetch(prefix + "/password", {
         method: "POST", headers: {Authorization: "Bearer " + bearer, "Content-Type": "text/plain"},
         credentials: "omit", redirect: "error", cache: "no-store", body: password.value,
       });
@@ -154,7 +154,7 @@ export function bindKeys(getToken, initial, forgetToken) {
       registration.hidden = true;
       passwordForm.hidden = true;
       check.hidden = true;
-      result.textContent = initial ? "Akun Admin sudah aktif." : "Kata sandi tersimpan. Minta operator mengaktifkan akun dan membuka akses lokal.";
+      result.textContent = initial || prefix === "/recover-account" ? "Akun Admin sudah aktif." : "Kata sandi tersimpan. Minta operator mengaktifkan akun dan membuka akses lokal.";
     } catch {
       if (attempt === generation) result.textContent = "Penyimpanan kata sandi belum terkonfirmasi. Periksa status akun bersama operator lokal.";
     } finally {

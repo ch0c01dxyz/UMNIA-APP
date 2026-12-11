@@ -40,13 +40,15 @@ type vmRecovery interface {
 }
 
 type handler struct {
-	vm         vmRecovery
-	signin     *signinService
-	readNormal func() (io.Closer, error)
-	current    func() (string, error)
-	store      recoveryStore
-	mu         sync.Mutex
-	next       time.Time
+	accountMode   bool
+	accountRoutes http.Handler
+	vm            vmRecovery
+	signin        *signinService
+	readNormal    func() (io.Closer, error)
+	current       func() (string, error)
+	store         recoveryStore
+	mu            sync.Mutex
+	next          time.Time
 }
 
 func (h *handler) allowAttempt() bool {
@@ -122,6 +124,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.signin != nil {
+		if h.accountRoutes != nil && strings.HasPrefix(r.URL.Path, "/recover-account/") {
+			// The outer handler retains its normal-state transition guard for the whole request.
+			h.accountRoutes.ServeHTTP(w, r)
+			return
+		}
 		h.signin.serve(w, r, h.current)
 		return
 	}
@@ -132,7 +139,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "GET" && r.URL.Path == "/":
 		headers.Set("Content-Type", "text/html; charset=utf-8")
-		if initial {
+		if h.accountMode {
+			io.WriteString(w, accountRecoveryPage)
+		} else if initial {
 			io.WriteString(w, enrollmentPage)
 		} else {
 			io.WriteString(w, page)
@@ -143,12 +152,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case initial && r.Method == "GET" && r.URL.Path == "/enrollment.js":
 		headers.Set("Content-Type", "text/javascript; charset=utf-8")
 		io.WriteString(w, enrollmentScript)
-	case !initial && r.Method == "GET" && r.URL.Path == "/recovery.js":
+	case h.accountMode && r.Method == "GET" && r.URL.Path == "/account-recovery.js":
+		headers.Set("Content-Type", "text/javascript; charset=utf-8")
+		io.WriteString(w, script+"\nstartRecovery({}, \"omit\", undefined, \"/recover-account\");")
+	case !initial && !h.accountMode && r.Method == "GET" && r.URL.Path == "/recovery.js":
 		headers.Set("Content-Type", "text/javascript; charset=utf-8")
 		io.WriteString(w, script+"\nstartRecovery();")
 	case r.Method == "POST" && r.URL.Path == "/redeem":
 		if r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" ||
-			(pin && (len(r.Header.Values("Origin")) != 1 || len(r.Header.Values("Content-Type")) != 1)) {
+			((pin || h.accountMode) && (len(r.Header.Values("Origin")) != 1 || len(r.Header.Values("Content-Type")) != 1)) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -290,3 +302,6 @@ var enrollmentScript string
 
 //go:embed key-ceremony.js
 var keyCeremonyScript string
+
+//go:embed account_recovery.html
+var accountRecoveryPage string

@@ -21,6 +21,7 @@ import (
 type database struct {
 	pool    *pgxpool.Pool
 	initial bool
+	account bool
 }
 
 func (db database) query(ctx context.Context, statement string, args ...any) bool {
@@ -31,6 +32,9 @@ func (db database) query(ctx context.Context, statement string, args ...any) boo
 }
 
 func (db database) redeem(ctx context.Context, c string, grant, session [32]byte) bool {
+	if db.account {
+		return db.query(ctx, "SELECT admin_account_recovery.redeem($1,$2)::text", grant[:], session[:])
+	}
 	if db.initial {
 		return db.query(ctx, "SELECT admin_initial.redeem_initial_grant($1,$2)::text", grant[:], session[:])
 	}
@@ -46,13 +50,19 @@ func (db database) activateEnrollment(ctx context.Context, session [32]byte) (bo
 }
 
 func (db database) valid(ctx context.Context, c string, session [32]byte) bool {
+	if db.account {
+		return db.query(ctx, "SELECT admin_account_recovery.principal($1)::text", session[:])
+	}
 	if db.initial {
 		return db.query(ctx, "SELECT admin_initial.enrollment_principal($1)::text", session[:])
 	}
 	return db.query(ctx, "SELECT admin_redemption.recovery_principal($1::text::uuid,$2)::text", c, session[:])
 }
 
-func (db database) keyQuery(ctx context.Context, c, restoreSQL, enrollmentSQL string, args ...any) pgx.Row {
+func (db database) keyQuery(ctx context.Context, c, restoreSQL, enrollmentSQL, accountSQL string, args ...any) pgx.Row {
+	if db.account {
+		return db.pool.QueryRow(ctx, accountSQL, args...)
+	}
 	if db.initial {
 		return db.pool.QueryRow(ctx, enrollmentSQL, args...)
 	}
@@ -65,7 +75,7 @@ func (db database) beginRegistration(ctx context.Context, c string, session, cha
 	var userHandle, excludeID []byte
 	row := db.keyQuery(ctx, c,
 		"SELECT admin_redemption.begin_registration($1::text::uuid,$2,$3), NULL::bytea",
-		"SELECT user_handle,exclude_id FROM admin_initial.begin_registration($1,$2)", session[:], challenge[:])
+		"SELECT user_handle,exclude_id FROM admin_initial.begin_registration($1,$2)", "SELECT admin_account_recovery.begin_registration($1,$2),NULL::bytea", session[:], challenge[:])
 	if err := row.Scan(&userHandle, &excludeID); err != nil {
 		return nil, nil
 	}
@@ -75,15 +85,34 @@ func (db database) finishRegistration(ctx context.Context, c string, session [32
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var accepted bool
-	err := db.keyQuery(ctx, c, "SELECT admin_redemption.finish_registration($1::text::uuid,$2,$3,$4,$5,$6)", "SELECT admin_initial.finish_registration($1,$2,$3,$4,$5)", session[:], reg.challenge[:], reg.id, reg.publicKey, int64(reg.counter)).Scan(&accepted)
+	err := db.keyQuery(ctx, c, "SELECT admin_redemption.finish_registration($1::text::uuid,$2,$3,$4,$5,$6)", "SELECT admin_initial.finish_registration($1,$2,$3,$4,$5)", "SELECT admin_account_recovery.finish_registration($1,$2,$3,$4,$5)", session[:], reg.challenge[:], reg.id, reg.publicKey, int64(reg.counter)).Scan(&accepted)
 	return err == nil && accepted
+}
+
+func openDatabase(directory, role string) (*pgxpool.Pool, error) {
+	cfg, err := recoveryhost.DBConfig(directory, role)
+	if err != nil {
+		return nil, errors.New("verify the dedicated local database configuration")
+	}
+	poolConfig, err := pgxpool.ParseConfig(cfg.ConnString())
+	if err != nil {
+		return nil, errors.New("cannot initialize local database connection pool")
+	}
+	poolConfig.ConnConfig = cfg
+	poolConfig.MaxConns = 4
+	pool, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
+	if err != nil {
+		return nil, errors.New("cannot initialize local database connection pool")
+	}
+	return pool, nil
 }
 
 func run() error {
 	initial := len(os.Args) == 2 && os.Args[1] == "--initial-enrollment"
-	signin := len(os.Args) == 2 && os.Args[1] == "--sign-in"
+	accountRecovery := len(os.Args) == 3 && os.Args[1] == "--sign-in" && os.Args[2] == "--account-recovery"
+	signin := accountRecovery || len(os.Args) == 2 && os.Args[1] == "--sign-in"
 	if len(os.Args) != 1 && !initial && !signin {
-		return errors.New("run admin-recovery-server without arguments, with --initial-enrollment, or with --sign-in")
+		return errors.New("run admin-recovery-server without arguments, with --initial-enrollment, or with --sign-in [--account-recovery]")
 	}
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
@@ -126,23 +155,22 @@ func run() error {
 	} else if _, err := h.current(); err != nil {
 		return errors.New("verify the protected host lock and current restore case")
 	}
-	cfg, err := recoveryhost.DBConfig(directory, role)
+	pool, err := openDatabase(directory, role)
 	if err != nil {
-		return errors.New("verify the dedicated local database configuration")
-	}
-	poolConfig, err := pgxpool.ParseConfig(cfg.ConnString())
-	if err != nil {
-		return errors.New("cannot initialize local database connection pool")
-	}
-	poolConfig.ConnConfig = cfg
-	poolConfig.MaxConns = 4
-	pool, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
-	if err != nil {
-		return errors.New("cannot initialize local database connection pool")
+		return err
 	}
 	defer pool.Close()
 	if signin {
 		h.signin = &signinService{db: signinDatabase{pool}}
+		if accountRecovery {
+			accountPool, err := openDatabase(directory, "umnia_admin_account_redeemer")
+			if err != nil {
+				return err
+			}
+			defer accountPool.Close()
+			scoped := &handler{current: h.current, store: database{pool: accountPool, account: true}, accountMode: true}
+			h.accountRoutes = http.StripPrefix("/recover-account", scoped)
+		}
 	} else {
 		db := database{pool: pool, initial: initial}
 		h.store = db

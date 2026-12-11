@@ -51,6 +51,7 @@ jobs:
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-recovery.exe" ./cmd/admin-issue-recovery
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-enrollment.exe" ./cmd/admin-issue-enrollment
+          GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-issue-key-loss.exe" ./cmd/admin-issue-key-loss
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-reopen-recovery.exe" ./cmd/admin-reopen-recovery
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-recovery-server.exe" ./cmd/admin-recovery-server
       - name: Verify Compose probes and database recovery

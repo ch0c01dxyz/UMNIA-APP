@@ -75,6 +75,7 @@ jobs:
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_redemption.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_keys.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/initial_activation.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/password_key_enrollment.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/signin.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/password_key_signin.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/single_key_loss.sql
@@ -122,6 +123,7 @@ jobs:
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_redemption.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_keys.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/initial_activation.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/password_key_enrollment.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/signin.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/password_key_signin.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/single_key_loss.sql

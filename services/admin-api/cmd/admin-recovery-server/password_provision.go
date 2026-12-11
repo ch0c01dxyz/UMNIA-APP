@@ -41,6 +41,14 @@ func (h *handler) setPassword(w http.ResponseWriter, r *http.Request, c string) 
 		http.Error(w, "Invalid password", http.StatusBadRequest)
 		return
 	}
+	select {
+	case passwordWork <- struct{}{}:
+		defer func() { <-passwordWork }()
+	default:
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "Please retry", http.StatusTooManyRequests)
+		return
+	}
 	encoded, err := adminpassword.Hash(string(body))
 	clear(body)
 	if err != nil {

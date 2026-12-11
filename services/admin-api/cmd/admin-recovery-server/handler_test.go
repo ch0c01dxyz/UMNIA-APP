@@ -221,3 +221,28 @@ func TestOrdinaryRecoveryRejectsManualPIN(t *testing.T) {
 		t.Fatal("standard recovery set a browser binding")
 	}
 }
+func TestPasswordSetupHashLimit(t *testing.T) {
+	token := randomToken()
+	s := &testStore{single: true, verified: true, used: true, caseID: "case", session: sha256.Sum256([]byte(token))}
+	h := &handler{current: func() (string, error) { return "case", nil }, store: s}
+	request := func() *http.Request {
+		r := httptest.NewRequest("POST", origin+"/password", strings.NewReader("unit test password phrase"))
+		r.RemoteAddr = "127.0.0.1:18200"
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "text/plain")
+		return r
+	}
+	func() {
+		for i := 0; i < cap(passwordWork); i++ {
+			passwordWork <- struct{}{}
+			defer func() { <-passwordWork }()
+		}
+		if w := call(h, request()); w.Code != http.StatusTooManyRequests || s.encodedHash != "" {
+			t.Fatal("Saturated password setup did not reject before hashing")
+		}
+	}()
+	if w := call(h, request()); w.Code != http.StatusNoContent || !strings.HasPrefix(s.encodedHash, "$argon2id$") {
+		t.Fatal("Password setup did not persist a verifier")
+	}
+}

@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-// Handler workspace/undangan/audit F1-03. Semua query berjalan dalam
-// transaksi tenant (beginTenant) sehingga RLS PostgreSQL ikut menegakkan
-// isolasi, bukan hanya filter WHERE di aplikasi.
-
 func (s *server) authedSubject(w http.ResponseWriter, r *http.Request) (string, bool) {
 	subject, ok := subjectFromContext(r.Context())
 	if !ok {
@@ -18,6 +14,35 @@ func (s *server) authedSubject(w http.ResponseWriter, r *http.Request) (string, 
 		return "", false
 	}
 	return subject, true
+}
+
+func (s *server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name FROM app.session_workspaces($1) ORDER BY name, id`, hashToken(token))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "daftar workspace gagal dibaca")
+		return
+	}
+	defer rows.Close()
+	type workspace struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	workspaces := []workspace{}
+	for rows.Next() {
+		var item workspace
+		if err := rows.Scan(&item.ID, &item.Name); err != nil {
+			writeError(w, http.StatusInternalServerError, "daftar workspace gagal dibaca")
+			return
+		}
+		workspaces = append(workspaces, item)
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "daftar workspace gagal dibaca")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workspaces": workspaces})
 }
 
 func (s *server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {

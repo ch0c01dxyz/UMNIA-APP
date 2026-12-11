@@ -1,6 +1,5 @@
 <script setup lang="ts">
 // Entri jujur: status layanan via proxy same-origin + tautan masuk/daftar.
-// Tidak ada daftar workspace di slice ini.
 useHead({ title: 'UMNIA — Buku catatan usaha' })
 
 const nuxtApp = useNuxtApp()
@@ -39,19 +38,14 @@ onMounted(async () => {
     <section class="card">
       <h2>Mulai</h2>
       <p v-if="authed">
-        Anda sudah masuk. Buat workspace baru untuk mulai mengelola usaha Anda.
+        Pilih workspace untuk melanjutkan.
       </p>
       <p v-else>
         Buat akun, masuk, lalu buat workspace usaha Anda.
       </p>
       <p>
-        <NuxtLink v-if="authed" class="btn" to="/workspaces/new">Buat workspace</NuxtLink>
+        <NuxtLink v-if="authed" class="btn" to="/workspaces">Pilih workspace</NuxtLink>
         <NuxtLink v-else class="btn" to="/login">Masuk / Daftar</NuxtLink>
-      </p>
-      <p class="small muted">
-        Workspace tidak dapat dicari dari halaman ini: sesudah membuat workspace,
-        simpan alamatnya. Menutup atau memuat ulang halaman mengharuskan Anda
-        masuk kembali.
       </p>
     </section>
   </main>

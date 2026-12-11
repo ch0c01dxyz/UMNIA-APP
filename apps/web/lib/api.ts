@@ -17,6 +17,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // Tujuan sesudah login: hanya rute dikenal + UUID tervalidasi. Absolute,
 // protocol-relative, backslash, dan escape encoded ditolak -> /workspaces/new.
 export function resolveLoginTarget(raw: string | null | undefined): string {
+  if (raw == null || raw === '/workspaces') return '/workspaces'
   const fallback = '/workspaces/new'
   if (!raw || typeof raw !== 'string') return fallback
   if (raw.includes('\\') || raw.includes('%') || !raw.startsWith('/')) return fallback

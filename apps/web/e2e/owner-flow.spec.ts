@@ -90,7 +90,7 @@ async function uiLogin(page: Page, email: string, password = PASSWORD) {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Kata sandi').fill(password)
   await page.locator('form button[type="submit"]').click()
-  await expect(page).toHaveURL(/\/workspaces\/new/)
+  await expect(page).toHaveURL('/workspaces')
 }
 
 async function uiLogout(page: Page) {
@@ -643,7 +643,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByLabel('Email').fill(ownerEmail)
     await page.getByLabel('Kata sandi').fill(PASSWORD)
     await page.locator('form button[type="submit"]').click()
-    await expect(page).toHaveURL(/\/workspaces\/new/)
+    await expect(page).toHaveURL('/workspaces')
   })
 
   test('undang staf: kode tersembunyi, tautan dan kode disalin terpisah', async ({ page }) => {
@@ -685,6 +685,22 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
     await gotoAuthed(page, `/workspaces/${wsB}/modules`, staffEmail)
     await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+  })
+
+  test('login ulang menampilkan workspace bersama dan menyembunyikan workspace akun lain', async ({ page }) => {
+    const shared = page.getByRole('link', { name: `Toko E2E ${RUN}`, exact: true })
+    const second = page.getByRole('link', { name: `Toko E2E Kedua ${RUN}`, exact: true })
+    await uiLogin(page, ownerEmail)
+    await expect(shared).toHaveAttribute('href', `/workspaces/${wsA}/modules`)
+    await expect(second).toHaveAttribute('href', `/workspaces/${wsB}/modules`)
+    await second.click()
+    await expect(page).toHaveURL(`/workspaces/${wsB}/modules`)
+    await uiLogout(page)
+    await uiLogin(page, staffEmail)
+    await expect(shared).toBeVisible()
+    await expect(second).toHaveCount(0)
+    await shared.click()
+    await expect(page).toHaveURL(`/workspaces/${wsA}/modules`)
   })
 
   test('aktivasi tanpa entitlement: 403 jujur', async ({ page }) => {

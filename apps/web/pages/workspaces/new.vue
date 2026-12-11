@@ -92,8 +92,7 @@ async function submit() {
       </form>
       <p class="small muted">
         Sesudah dibuat, Anda diarahkan ke halaman anggota workspace ini.
-        Simpan alamat halaman itu — workspace tidak dapat dicari dari
-        halaman utama.
+        Anda juga dapat membukanya kembali melalui Workspace saya.
       </p>
     </template>
   </main>

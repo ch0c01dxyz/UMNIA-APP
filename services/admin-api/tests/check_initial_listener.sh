@@ -16,7 +16,13 @@ for mode in initial signin; do
   else
     role=umnia_admin_signin
     dir=/etc/umnia/admin-signin
-    flag=--sign-in
+    flag='--sign-in --account-recovery'
+    sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin -c 'ALTER ROLE umnia_admin_account_redeemer LOGIN'
+    ident=$(sudo -u postgres psql -XAtqc 'SHOW ident_file')
+    hba=$(sudo -u postgres psql -XAtqc 'SHOW hba_file')
+    echo 'umnia_case_listener umnia_admin_signin umnia_admin_account_redeemer' | sudo tee -a "$ident" >/dev/null
+    sudo sed -i '1i local umnia_admin umnia_admin_account_redeemer peer map=umnia_case_listener' "$hba"
+    sudo -u postgres psql -XAtqc 'SELECT pg_reload_conf()'
   fi
   sudo useradd --system --user-group --groups umnia_admin_state_readers --no-create-home --shell /usr/sbin/nologin "$role"
   sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d umnia_admin -c "ALTER ROLE $role LOGIN"

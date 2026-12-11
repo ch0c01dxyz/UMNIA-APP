@@ -13,7 +13,7 @@ func (db database) passwordProfile(ctx context.Context, c string, session [32]by
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var single bool
-	err := db.keyQuery(ctx, c, "SELECT admin_redemption.password_profile($1::text::uuid,$2)", "SELECT admin_initial.password_profile($1)", session[:]).Scan(&single)
+	err := db.keyQuery(ctx, c, "SELECT admin_redemption.password_profile($1::text::uuid,$2)", "SELECT admin_initial.password_profile($1)", "SELECT true WHERE admin_account_recovery.principal($1) IS NOT NULL", session[:]).Scan(&single)
 	return single, err == nil
 }
 
@@ -21,7 +21,7 @@ func (db database) setPassword(ctx context.Context, c string, session [32]byte, 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var accepted bool
-	err := db.keyQuery(ctx, c, "SELECT admin_redemption.set_password_key($1::text::uuid,$2,$3)", "SELECT admin_initial.activate_password_key($1,$2)", session[:], encoded).Scan(&accepted)
+	err := db.keyQuery(ctx, c, "SELECT admin_redemption.set_password_key($1::text::uuid,$2,$3)", "SELECT admin_initial.activate_password_key($1,$2)", "SELECT admin_account_recovery.activate($1,$2)", session[:], encoded).Scan(&accepted)
 	return err == nil && accepted
 }
 

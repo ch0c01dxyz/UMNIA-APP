@@ -13,9 +13,11 @@ func TestIssuerCommandsRejectWrongScope(t *testing.T) {
 	if err == nil || err.Error() != "supply --operator umnia_issue_NAME --principal UUID (lowercase UUID)" {
 		t.Fatal("initial enrollment accepted restore case or reached host authentication")
 	}
-	_, _, err = OpenIssuerConsole("admin-issue-recovery", args)
-	if err == nil || err.Error() != "supply --operator umnia_issue_NAME --case UUID --principal UUID (lowercase UUIDs)" {
-		t.Fatal("recovery accepted missing case or reached host authentication")
+	for _, command := range []string{"admin-issue-recovery", "admin-issue-key-loss"} {
+		_, _, err = OpenIssuerConsole(command, args)
+		if err == nil || err.Error() != "supply --operator umnia_issue_NAME --case UUID --principal UUID (lowercase UUIDs)" {
+			t.Fatalf("%s accepted missing case or reached host authentication", command)
+		}
 	}
 }
 

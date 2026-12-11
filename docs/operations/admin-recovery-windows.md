@@ -67,7 +67,7 @@ For a new account using this profile, include `--local-login NAME` in the physic
 
 At `https://rootumnia.localhost:8443/`, exchange the enrollment code, select **Daftarkan YubiKey** and touch the key when prompted. Select **Verifikasi YubiKey** and touch it again. Enter a new local password and select **Simpan kata sandi**. Wait for **Akun Admin sudah aktif.** Switch to the sign-in listener. Sign in with the account name and password, then touch the registered key.
 
-If the key is lost, ask the recovery operator to verify the account holder and approve recovery. If the database was restored, complete the host lock and invalidation steps first. During the approved recovery session, repeat registration and proof with a fresh credential, then set a new password. The operator must activate the recovered account and the console administrator must reopen the host before sign-in. A lost physical key requires another compatible key for future sign-ins. A restore with the key still available can generate a fresh credential on that device.
+If this account loses its only key on a healthy host, follow [Recover a lost YubiKey for one account](#recover-a-lost-yubikey-for-one-account). For a database restore, complete host lockout and invalidation, register a fresh credential, set a new password and complete operator activation and reopening. An available YubiKey can generate a fresh credential after restore.
 
 ### Two-key enrollment
 
@@ -88,6 +88,43 @@ Enable LOGIN on the migration-provisioned `umnia_admin_signin` database role. Re
 ~~~
 
 Open `https://rootumnia.localhost:8443/` on the host, connect either enrolled device and select **Masuk dengan kunci keamanan**. Complete the device's local verification and check the displayed staff identity. Select **Keluar** when finished. Sessions expire after 15 minutes of inactivity or eight hours from sign-in. Stop the sign-in listener before starting restore or enrollment.
+
+### Recover a lost YubiKey for one account
+
+Before the incident, apply the targeted key-loss migration. Build `./cmd/admin-issue-key-loss` under `services/admin-api` for Windows and install the binary in an administrator-controlled directory. Enable LOGIN on `umnia_admin_account_redeemer`, with a unique SCRAM password. Apply the existing sign-in HBA rules to this role, including rejection of unauthenticated local socket and loopback paths inside the container. In the protected directory `C:\Program Files\UMNIA-Admin-Signin`, create `umnia_admin_account_redeemer.secret` with the same owner and explicit private ACL as the sign-in service secret. Only SYSTEM, local Administrators and the service identity `UmniaAdminSignin` need access. The latter needs read access. Use the existing sign-in TLS files and state permissions.
+
+Run the normal loopback listener under `UmniaAdminSignin`:
+
+~~~powershell
+.\admin-recovery-server.exe --sign-in --account-recovery
+~~~
+
+The named recovery operator connects locally using the existing SCRAM login:
+
+~~~powershell
+psql -X -h 127.0.0.1 -p 5433 -U umnia_recover_ari -W -d umnia_admin -v ON_ERROR_STOP=1
+~~~
+
+At the physical console, verify the account holder against the staff roster. Confirm the UUID of the active password-and-YubiKey account. Record the reason and a new lowercase case UUID in the external incident record. Approval immediately disables the target account and revokes its password, registered key, sessions and grants. Other accounts retain their access and the host gate stays normal. The operator records that approval with:
+
+~~~sql
+\prompt 'Key-loss case UUID: ' loss_case
+\prompt 'Verified Admin principal UUID: ' principal
+SELECT admin_recovery.approve_password_key_loss(:'loss_case'::uuid, :'principal'::uuid);
+\q
+~~~
+
+Give the case and principal UUIDs to the issuing OS administrator. Within ten minutes, that administrator enters the same identifiers at the elevated physical console and runs:
+
+~~~powershell
+$lossCase = Read-Host 'Key-loss case UUID'
+$principalId = Read-Host 'Admin principal UUID'
+.\admin-issue-key-loss.exe --operator umnia_issue_ari --case $lossCase --principal $principalId
+~~~
+
+The issuer displays the full one-time code at the local console. It expires ten minutes after issuance. At `https://rootumnia.localhost:8443/recover-account/`, the account holder enters the code, registers a compatible replacement key, touches it again to prove possession and sets a new local password. Complete this session within ten minutes of redemption. Sign in through the normal Admin page with the existing account name, new password and replacement key. Record the case, named operators and outcome. Keep the code and password out of screenshots and incident records.
+
+If code issuance, display or redemption is uncertain, check the account state first. While recovery is pending, the operator can approve the same case again. This invalidates earlier codes and browser sessions and starts a fresh approval window. Successful activation closes the case. If the only key is still missing and a compatible replacement is unavailable, the account stays disabled.
 
 ### Revoke one lost key
 

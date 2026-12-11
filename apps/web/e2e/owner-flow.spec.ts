@@ -693,6 +693,8 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, ownerEmail)
     await expect(shared).toHaveAttribute('href', `/workspaces/${wsA}/modules`)
     await expect(second).toHaveAttribute('href', `/workspaces/${wsB}/modules`)
+    await second.click()
+    await expect(page).toHaveURL(`/workspaces/${wsB}/modules`)
     await uiLogout(page)
     await uiLogin(page, staffEmail)
     await expect(shared).toBeVisible()

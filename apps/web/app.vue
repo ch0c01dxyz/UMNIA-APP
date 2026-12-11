@@ -5,7 +5,7 @@ const authed = computed(() => session.value?.isAuthed.value ?? false)
 
 function logout() {
   session.value?.clear()
-  navigateTo('/login')
+  window.location.replace('/login')
 }
 </script>
 

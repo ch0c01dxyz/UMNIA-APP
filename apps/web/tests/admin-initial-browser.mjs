@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { registerAndProvePair } from './admin-browser-keys.mjs'
+import { checkPasswordKey } from './admin-password-key-browser.mjs'
 import { checkSignin } from './admin-signin-browser.mjs'
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true')
@@ -139,6 +140,7 @@ try {
   await input.waitFor()
   assert.equal(await input.inputValue(), '')
   await checkSignin({ page, origin, principal, sql, cdp, devices })
+  await checkPasswordKey({ browser, origin, sql })
   await page.goto(origin)
   // The CI runner started with a verified normal gate. Leave it closed for the next systemd check.
   execFileSync('sudo', ['flock', '-x', '/etc/umnia/admin-state.transition', 'mv',

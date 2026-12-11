@@ -36,6 +36,16 @@ Apply Admin migrations through 013. Keep the host in normal mode. Enable LOGIN f
 sudo -u umnia_admin_initial_redeemer /usr/local/sbin/admin-recovery-server --initial-enrollment
 ~~~
 
+### One YubiKey 4 and a local password
+
+For a new account using this profile, include `--local-login NAME` in the physical-console enrollment command above. Use a unique lowercase login beginning with a letter. Give the account holder the login name. The holder sets the password in the local browser.
+
+At `https://rootumnia.localhost:8443/`, exchange the enrollment code, select **Daftarkan YubiKey** and touch the key when prompted. Select **Verifikasi YubiKey** and touch it again. Enter a new local password and select **Simpan kata sandi**. Wait for **Akun Admin sudah aktif.** Switch to the sign-in listener. Sign in with the account name and password, then touch the registered key.
+
+If the key is lost, ask the recovery operator to verify the account holder and approve recovery. If the database was restored, complete the host lock and invalidation steps first. During the approved recovery session, repeat registration and proof with a fresh credential, then set a new password. The operator must activate the recovered account and the console administrator must reopen the host before sign-in. A lost physical key requires another compatible key for future sign-ins. A restore with the key still available can generate a fresh credential on that device.
+
+### Two-key enrollment
+
 On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. Connect the primary device and select **Daftarkan kunci utama**. Remove it and use a different device for **Daftarkan kunci cadangan**. Reconnect the primary for **Verifikasi kunci utama**, then the spare for **Verifikasi kunci cadangan**. Complete each device's user verification prompt. After both proofs, select **Aktifkan akun Admin**. Wait for **Akun Admin sudah aktif.** Activation makes both verified credentials available for this account and ends the enrollment session. Stop the enrollment listener and switch to the sign-in listener for everyday use.
 
 If the activation response is interrupted, keep the tab open and select **Aktifkan akun Admin** again before the original enrollment session expires. If the tab is gone or confirmation expires, have the local database administrator check the principal's current status and authorization version against the successful `initial_principal_activated` audit event for that staff UUID before restarting enrollment. If activation has not occurred and the identity is still pending, verify the person again and issue a fresh code. This revokes the previous enrollment session and retires its staged keys. Repeat both registrations and proofs with fresh device-generated key pairs. Stop this listener before starting a restore.
@@ -79,7 +89,7 @@ A failed or abandoned attempt can leave the new key pending and unusable. Start 
 | --- | --- |
 | One key lost | Follow [Revoke one lost key](#revoke-one-lost-key), then [Register a replacement key](#register-a-replacement-key). The affected Admin authorizes both changes by verifying the key they kept. |
 | Both keys lost | Have the separate recovery operator verify the staff member locally and authorize suspension and two-key re-enrollment. Never substitute a new account or an initial grant for recovery of the existing identity. |
-| Any UMNIA database restored | Close Admin before the restore, invalidate all earlier Admin access and require new primary and spare credential pairs for every returning administrator. This also applies to a Business-only restore. |
+| Any UMNIA database restored | Close Admin before the restore, invalidate all earlier Admin access and require fresh credentials for each returning administrator according to the account profile. This also applies to a Business-only restore. |
 | Database outage or service restart | Diagnose service readiness. Key rotation is required when a restore occurs. |
 
 ## Close Admin for a restore
@@ -169,7 +179,7 @@ Open `https://rootumnia.localhost:8443/` in the browser at the physical host. Ve
 
 After redemption, connect the primary security key and choose **Daftarkan kunci utama**. Complete the local browser prompt on that device. Remove it, connect a different physical device, and choose **Daftarkan kunci cadangan**. Each device generates a fresh key pair. Record the outcome only. If the tab closes or a save is uncertain, obtain fresh approval and a new code, then register both keys again.
 
-In the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped until the recovery operator activates the approved principals and the OS administrator releases the gate.
+For a one-key account, follow the password and YubiKey steps above. For a two-key account, in the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped until the recovery operator activates the approved principals and the OS administrator releases the gate.
 
 ## Activate and reopen
 
@@ -195,7 +205,7 @@ Verify the release outcome locally before restarting the normal Admin service th
 
 The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Leave Admin stopped until the activation and reopening checks above succeed.
 
-Require evidence that pre-restore keys, sessions, grants and challenges are rejected. Re-enroll verified operators at the physical console with two new device-generated key pairs each. Only the local one-use grant may be displayed. Keep shell recording, SSH, screen sharing and redirection out of the ceremony. Record operator identities and outcomes without the grant.
+Require evidence that pre-restore keys, sessions, grants and challenges are rejected. Re-enroll verified operators at the physical console with fresh device-generated credentials for their account profile. Only the local one-use grant may be displayed. Keep shell recording, SSH, screen sharing and redirection out of the ceremony. Record operator identities and outcomes without the grant.
 
 Release only after verifying the new keys locally, rejection of old access, interruption safety, loopback-only IPv4/IPv6 bindings and denial from a second host and the public Business origin. Use the deployment's approved startup configuration after recovery authorization. A successful health/readiness probe alone proves only process and database availability.
 

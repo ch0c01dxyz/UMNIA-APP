@@ -61,6 +61,16 @@ Sign in locally as `UmniaInitialRedeemer` and run the trusted executable in a st
 .\admin-recovery-server.exe --initial-enrollment
 ~~~
 
+### One YubiKey 4 and a local password
+
+For a new account using this profile, include `--local-login NAME` in the physical-console enrollment command above. Use a unique lowercase login beginning with a letter. Give the account holder the login name. The holder sets the password in the local browser.
+
+At `https://rootumnia.localhost:8443/`, exchange the enrollment code, select **Daftarkan YubiKey** and touch the key when prompted. Select **Verifikasi YubiKey** and touch it again. Enter a new local password and select **Simpan kata sandi**. Wait for **Akun Admin sudah aktif.** Switch to the sign-in listener. Sign in with the account name and password, then touch the registered key.
+
+If the key is lost, ask the recovery operator to verify the account holder and approve recovery. If the database was restored, complete the host lock and invalidation steps first. During the approved recovery session, repeat registration and proof with a fresh credential, then set a new password. The operator must activate the recovered account and the console administrator must reopen the host before sign-in. A lost physical key requires another compatible key for future sign-ins. A restore with the key still available can generate a fresh credential on that device.
+
+### Two-key enrollment
+
 On the same host, visit `https://rootumnia.localhost:8443/`, enter the code in **Kode pendaftaran** and select **Tukar kode**. The tab can check the restricted enrollment session for up to ten minutes. Closing or refreshing the tab loses the session handle. Connect the primary device and select **Daftarkan kunci utama**. Remove it and use a different device for **Daftarkan kunci cadangan**. Reconnect the primary for **Verifikasi kunci utama**, then the spare for **Verifikasi kunci cadangan**. Complete each device's user verification prompt. After both proofs, select **Aktifkan akun Admin**. Wait for **Akun Admin sudah aktif.** Activation makes both verified credentials available for this account and ends the enrollment session. Stop the enrollment listener and switch to the sign-in listener for everyday use.
 
 If the activation response is interrupted, keep the tab open and select **Aktifkan akun Admin** again before the original enrollment session expires. If the tab is gone or confirmation expires, have the local database administrator check the principal's current status and authorization version against the successful `initial_principal_activated` audit event for that staff UUID before restarting enrollment. If activation has not occurred and the identity is still pending, verify the person again and issue a fresh code. This revokes the previous enrollment session and retires its staged keys. Repeat both registrations and proofs with fresh device-generated key pairs. Stop this listener before starting a restore.
@@ -188,7 +198,7 @@ Open `https://rootumnia.localhost:8443/` in the browser at the physical host. Ve
 
 After redemption, connect the primary security key and choose **Daftarkan kunci utama**. Complete the local browser prompt on that device. Remove it, connect a different physical device, and choose **Daftarkan kunci cadangan**. Each device generates a fresh key pair. Record the outcome only. If the tab closes or a save is uncertain, obtain fresh approval and a new code, then register both keys again.
 
-In the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped until the recovery operator activates the approved principals and the OS administrator releases the gate.
+For a one-key account, follow the password and YubiKey steps above. For a two-key account, in the same tab, reconnect the primary device and choose **Verifikasi kunci utama**. Follow its PIN or biometric prompt. After confirmation, disconnect it, connect the spare, and choose **Verifikasi kunci cadangan**. Each device must sign its own fresh challenge. If the result is uncertain or the recovery session has expired, request a fresh approval and code and repeat the ceremony with both devices. Record the case UUID and the two verification outcomes only. Keep the normal Admin service stopped until the recovery operator activates the approved principals and the OS administrator releases the gate.
 
 ## Activate and reopen
 
@@ -214,7 +224,7 @@ Verify the release outcome locally before restarting the normal Admin service th
 
 The database step disables every principal, revokes credentials, grants and sessions, consumes open challenges and records the case. Keep the host marker locked. Startup refuses a locked or missing state, and a running service returns HTTP 503 for new requests while closed. Leave Admin stopped until the activation and reopening checks above succeed.
 
-The recovery operator must verify invalidation and identify each returning person locally. Each person must register and verify two freshly generated credential pairs. Old keys, cookies and unused grants must fail. Interrupting or repeating recovery must keep the gate closed and a second restore must invalidate the newly issued credentials again. Record results, not secret values.
+The recovery operator must verify invalidation and identify each returning person locally. Each person must register and verify fresh credentials for their account profile. Old keys, cookies and unused grants must fail. Interrupting or repeating recovery must keep the gate closed and a second restore must invalidate the newly issued credentials again. Record results, not secret values.
 
 Before reopening Admin, check on the host that only the approved loopback listener is published and that the public site and a second machine cannot reach Admin or its recovery screen. A probe from the host is only a service availability check. Read the grant at the physical console only. Keep screen sharing, recording and remote assistance off throughout the ceremony.
 

@@ -1,4 +1,4 @@
-export function bindKeys(getToken, initial) {
+export function bindKeys(getToken, initial, forgetToken) {
   const check = document.querySelector("#check");
   const result = document.querySelector("#result");
   const registration = document.querySelector("#registration");
@@ -6,6 +6,9 @@ export function bindKeys(getToken, initial) {
   const prove = document.querySelector("#prove");
   const activate = initial ? document.querySelector("#activate") : null;
   const step = document.querySelector("#key-step");
+  const passwordForm = document.querySelector("#set-password");
+  const password = document.querySelector("#new-password");
+  let singleKey = false;
   let saved = 0;
   let primaryProved = false;
   let generation = 0;
@@ -36,7 +39,12 @@ export function bindKeys(getToken, initial) {
       await post(bearer, "/registration/finish", response);
       if (attempt !== generation) return;
       saved++;
-      if (saved === 1) {
+      if (singleKey) {
+        register.hidden = true;
+        prove.hidden = false;
+        step.textContent = "Sentuh kembali YubiKey saat browser meminta verifikasi.";
+        result.textContent = "Kunci tersimpan.";
+      } else if (saved === 1) {
         step.textContent = "Lepas kunci utama, lalu hubungkan kunci cadangan yang berbeda.";
         register.textContent = "Daftarkan kunci cadangan";
         result.textContent = "Kunci utama tersimpan.";
@@ -51,8 +59,8 @@ export function bindKeys(getToken, initial) {
       if (sending) {
         register.hidden = true;
         result.textContent = initial
-          ? "Penyimpanan belum terkonfirmasi. Minta kode baru dari konsol lokal, lalu buka ulang halaman untuk mendaftarkan kedua kunci dari awal."
-          : "Penyimpanan belum terkonfirmasi. Minta persetujuan dan kode baru sebelum mengulang pendaftaran kedua kunci.";
+          ? "Penyimpanan belum terkonfirmasi. Minta kode baru dari konsol lokal, lalu buka ulang halaman untuk mengulangi pendaftaran kunci."
+          : "Penyimpanan belum terkonfirmasi. Minta persetujuan dan kode baru sebelum mengulang pendaftaran kunci.";
       } else {
         result.textContent = "Pendaftaran belum selesai. Periksa sesi " + sessionName + " dan coba lagi.";
       }
@@ -81,7 +89,12 @@ export function bindKeys(getToken, initial) {
       sending = true;
       await post(bearer, "/proof/finish", response);
       if (attempt !== generation) return;
-      if (primaryProved) {
+      if (singleKey) {
+        prove.hidden = true;
+        passwordForm.hidden = false;
+        step.textContent = "Buat kata sandi untuk masuk bersama YubiKey ini.";
+        result.textContent = "YubiKey berhasil diverifikasi.";
+      } else if (primaryProved) {
         prove.hidden = true;
         step.textContent = initial
           ? "Kedua kunci sudah diverifikasi. Akun Admin masih menunggu aktivasi."
@@ -100,7 +113,7 @@ export function bindKeys(getToken, initial) {
         prove.hidden = true;
         step.hidden = true;
         result.textContent = initial
-          ? "Hasil verifikasi belum terkonfirmasi. Minta kode baru dari konsol lokal, lalu buka ulang halaman untuk mendaftarkan kedua kunci dari awal."
+          ? "Hasil verifikasi belum terkonfirmasi. Minta kode baru dari konsol lokal, lalu buka ulang halaman untuk mengulangi pendaftaran kunci."
           : "Hasil verifikasi belum terkonfirmasi. Minta persetujuan dan kode baru sebelum mengulang pemulihan.";
       } else {
         result.textContent = "Verifikasi belum selesai. Periksa kunci yang terhubung dan sesi " + sessionName + ", lalu coba lagi.";
@@ -109,13 +122,48 @@ export function bindKeys(getToken, initial) {
       if (attempt !== generation) return;
       check.disabled = false;
       prove.disabled = false;
-      if (activate && !activate.hidden) activate.focus();
+      if (!passwordForm.hidden) password.focus();
+      else if (activate && !activate.hidden) activate.focus();
       else if (prove.hidden) check.focus();
       else prove.focus();
     }
   };
+  passwordForm.onsubmit = async event => {
+    event.preventDefault();
+    const button = passwordForm.querySelector("button");
+    if (passwordForm.hidden || button.disabled) return;
+    button.disabled = true;
+    const bearer = getToken();
+    const attempt = generation;
+    try {
+      const request = fetch(initial ? "/enrollment/password" : "/password", {
+        method: "POST", headers: {Authorization: "Bearer " + bearer, "Content-Type": "text/plain"},
+        credentials: "omit", redirect: "error", cache: "no-store", body: password.value,
+      });
+      password.value = "";
+      const response = await request;
+      if (attempt !== generation) return;
+      if (response.status !== 204) throw Error();
+      forgetToken();
+      registration.hidden = true;
+      passwordForm.hidden = true;
+      check.hidden = true;
+      result.textContent = initial ? "Akun Admin sudah aktif." : "Kata sandi tersimpan. Minta operator mengaktifkan akun dan membuka akses lokal.";
+    } catch {
+      if (attempt === generation) result.textContent = "Penyimpanan kata sandi belum terkonfirmasi. Periksa status akun bersama operator lokal.";
+    } finally {
+      button.disabled = false;
+    }
+  };
   return {
-    show() {
+    show(profile) {
+      if (!["password-key", "dual-key"].includes(profile)) throw Error();
+      singleKey = profile === "password-key";
+      if (registration.hidden && singleKey) {
+        step.textContent = "Hubungkan YubiKey dan sentuh saat diminta browser.";
+        register.textContent = "Daftarkan YubiKey";
+        prove.textContent = "Verifikasi YubiKey";
+      }
       if (registration.hidden) {
         registration.hidden = false;
         register.focus();
@@ -124,6 +172,9 @@ export function bindKeys(getToken, initial) {
     reset() {
       if (activate) activate.hidden = true;
       generation++;
+      password.value = "";
+      passwordForm.hidden = true;
+      singleKey = false;
       saved = 0;
       primaryProved = false;
       registration.hidden = true;

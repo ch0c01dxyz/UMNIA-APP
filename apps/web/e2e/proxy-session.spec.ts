@@ -169,7 +169,8 @@ test.describe.serial('proxy + sesi', () => {
 
   test('proxy: allowlist menolak method/path/query/segmen', async ({ request }) => {
     const cases: Array<[string, string, number]> = [
-      ['GET', '/api/workspaces', 404],
+      ['GET', '/api/workspaces', 401],
+      ['GET', '/api/workspaces?subject_id=other', 400],
       ['PUT', '/api/auth/login', 404],
       ['GET', '/api/admin/users', 404],
       ['GET', `/api/workspaces/${wsId}/modules?foo=bar`, 400],

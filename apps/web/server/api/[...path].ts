@@ -17,6 +17,7 @@ const ALLOWLIST: Route[] = [
   { method: 'GET', segments: ['healthz'] },
   { method: 'POST', segments: ['auth', 'register'] },
   { method: 'POST', segments: ['auth', 'login'] },
+  { method: 'GET', segments: ['workspaces'], noStore: true },
   { method: 'POST', segments: ['workspaces'] },
   { method: 'GET', segments: ['workspaces', 'uuid'] },
   PAYMENT_SUMMARY_ROUTE,

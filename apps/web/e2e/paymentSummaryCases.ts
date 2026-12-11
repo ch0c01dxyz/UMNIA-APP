@@ -82,7 +82,7 @@ async function joinWorkspace(h: PaymentSummaryHelpers, page: Page, seed: Workspa
 }
 async function enterSession(h: PaymentSummaryHelpers, page: Page, email: string) {
   await h.uiLogin(page, email)
-  await expect(page.getByLabel('Nama workspace')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Workspace saya' })).toBeVisible()
   return mountedReader(page)
 }
 async function seedUsdPayment(h: PaymentSummaryHelpers, page: Page, seed: PaymentSeed, manager: string): Promise<void> {

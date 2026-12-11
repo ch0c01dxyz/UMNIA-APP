@@ -21,6 +21,7 @@ func run() error {
 	principal := flag.String("principal", "", "stable UUID assigned to this staff enrollment")
 	label := flag.String("label", "", "staff display label")
 	reason := flag.String("reason", "", "case reference (no secrets)")
+	login := flag.String("local-login", "", "login name for a new password and single U2F key account")
 	flag.Parse()
 	if *checkConsole {
 		if flag.NArg() != 0 || flag.NFlag() != 1 {
@@ -44,6 +45,9 @@ func run() error {
 			return errors.New("clear PG environment overrides except PGPASSFILE")
 		}
 	}
+	if *login != "" && !regexp.MustCompile(`^[a-z][a-z0-9._-]{2,63}$`).MatchString(*login) {
+		return errors.New("local login must be 3 to 64 lowercase ASCII letters, digits, periods, underscores or hyphens, starting with a letter")
+	}
 	console, err := openLocalConsole()
 	if err != nil {
 		return errors.New("an active physical console with direct input and output is required")
@@ -62,7 +66,11 @@ func run() error {
 	defer conn.Close(context.Background())
 	var handle [32]byte
 	rand.Read(handle[:])
-	_, err = conn.Exec(ctx, "SELECT admin_provision.register_pending($1::text::uuid,$2,$3,$4)", *principal, *label, handle[:], *reason)
+	if *login == "" {
+		_, err = conn.Exec(ctx, "SELECT admin_provision.register_pending($1::text::uuid,$2,$3,$4)", *principal, *label, handle[:], *reason)
+	} else {
+		_, err = conn.Exec(ctx, "SELECT admin_provision.register_pending_u2f($1::text::uuid,$2,$3,$4,$5)", *principal, *label, handle[:], *reason, *login)
+	}
 	if err != nil {
 		return errors.New("registration was not confirmed; verify the operator and pending principal before retrying")
 	}

@@ -6,10 +6,11 @@ function startRecovery(redeemHeaders = {}, redeemCredentials = "omit", onRedeemE
   const check = document.querySelector("#check");
   const result = document.querySelector("#result");
   let token;
-  const keys = bindKeys(() => token, false);
+  const keys = bindKeys(() => token, false, () => { token = undefined; });
   async function verify() {
     const response = await fetch("/session", {headers: {Authorization: "Bearer " + token}, credentials: "omit", redirect: "error"});
     if (!response.ok) throw Error();
+    keys.show(response.headers.get("X-UMNIA-Admin-Profile"));
     result.textContent = "Sesi pemulihan aktif. Akses Admin tetap terkunci.";
   }
   function denied() { result.textContent = "Sesi pemulihan tidak dapat dikonfirmasi."; }
@@ -26,7 +27,6 @@ function startRecovery(redeemHeaders = {}, redeemCredentials = "omit", onRedeemE
       await verify();
       form.hidden = true;
       check.hidden = false;
-      keys.show();
     } catch {
       denied();
       onRedeemError?.();

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { checkKeyReplacement } from './admin-key-replacement-browser.mjs'
 
-function switchMode(previous, next) {
+export function switchMode(previous, next) {
   execFileSync('sudo', ['systemctl', 'stop', 'umnia-test-' + previous])
   execFileSync('sudo', ['systemctl', 'start', 'umnia-test-' + next])
   execFileSync('curl', ['--noproxy', '*', '--resolve', 'rootumnia.localhost:8443:127.0.0.1',

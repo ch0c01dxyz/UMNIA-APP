@@ -14,12 +14,19 @@ type signinCredential struct {
 	version int64
 }
 type signinIdentity struct {
+	PasswordKey bool      `json:"password_key,omitempty"`
 	PrincipalID string    `json:"principal_id"`
 	Label       string    `json:"display_label"`
 	Role        string    `json:"platform_role"`
 	Expires     time.Time `json:"expires_at"`
 }
+type passwordKeyStore interface {
+	passwordOptions(context.Context, signinChallenge, string) (string, []byte, error)
+	passwordKey(context.Context, signinChallenge, []byte) (signinCredential, []byte, error)
+	finishPassword(context.Context, signinChallenge, []byte, []byte, signinCredential, uint32, [32]byte, [32]byte, []byte) (bool, error)
+}
 type signinStore interface {
+	passwordKeyStore
 	keyLossStore
 	replacementStore
 	begin(context.Context, signinChallenge) (bool, error)
@@ -55,7 +62,7 @@ func (db signinDatabase) fail(ctx context.Context, c signinChallenge) error {
 }
 func (db signinDatabase) whoami(ctx context.Context, digest [32]byte) (*signinIdentity, error) {
 	var i signinIdentity
-	err := db.pool.QueryRow(ctx, "SELECT principal_id::text,display_label,platform_role,expires_at FROM admin_signin.whoami($1)", digest[:]).Scan(&i.PrincipalID, &i.Label, &i.Role, &i.Expires)
+	err := db.pool.QueryRow(ctx, "SELECT principal_id::text,display_label,platform_role,expires_at, admin_signin.is_password_key_session($1) FROM admin_signin.whoami($1)", digest[:]).Scan(&i.PrincipalID, &i.Label, &i.Role, &i.Expires, &i.PasswordKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -64,5 +71,29 @@ func (db signinDatabase) whoami(ctx context.Context, digest [32]byte) (*signinId
 func (db signinDatabase) logout(ctx context.Context, digest [32]byte, csrf []byte) (bool, error) {
 	var ok bool
 	err := db.pool.QueryRow(ctx, "SELECT admin_signin.logout($1,$2)", digest[:], csrf).Scan(&ok)
+	return ok, err
+}
+
+func (db signinDatabase) passwordOptions(ctx context.Context, c signinChallenge, name string) (string, []byte, error) {
+	var hash string
+	var id []byte
+	err := db.pool.QueryRow(ctx, "SELECT password_hash,credential_id FROM admin_signin.password_key_options($1,$2,$3,$4)", name, c.challenge[:], c.browser[:], origin).Scan(&hash, &id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, nil
+	}
+	return hash, id, err
+}
+func (db signinDatabase) passwordKey(ctx context.Context, c signinChallenge, id []byte) (signinCredential, []byte, error) {
+	var k signinCredential
+	var handle []byte
+	err := db.pool.QueryRow(ctx, "SELECT public_key_cose,user_handle,authorization_version FROM admin_signin.password_key_lookup($1,$2,$3,$4)", c.challenge[:], c.browser[:], origin, id).Scan(&k.key, &handle, &k.version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return signinCredential{}, nil, nil
+	}
+	return k, handle, err
+}
+func (db signinDatabase) finishPassword(ctx context.Context, c signinChallenge, id, handle []byte, k signinCredential, count uint32, session, csrf [32]byte, previous []byte) (bool, error) {
+	var ok bool
+	err := db.pool.QueryRow(ctx, "SELECT admin_signin.finish_password_key($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", c.challenge[:], c.browser[:], origin, id, handle, k.key, k.version, int64(count), session[:], csrf[:], previous).Scan(&ok)
 	return ok, err
 }

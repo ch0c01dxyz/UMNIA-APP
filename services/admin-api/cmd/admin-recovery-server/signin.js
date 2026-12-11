@@ -1,4 +1,9 @@
 const login = document.querySelector("#login");
+const passwordForm = document.querySelector("#password-form");
+const passwordLogin = document.querySelector("#password-login");
+const password = document.querySelector("#password");
+const account = document.querySelector("#account");
+const operatorRecovery = document.querySelector("#operator-recovery");
 const logout = document.querySelector("#logout");
 const identity = document.querySelector("#identity");
 const status = document.querySelector("#status");
@@ -46,6 +51,10 @@ function signedOut(message) {
   showReplacement(false);
   for (const field of identity.querySelectorAll("#name, #principal, #role, time")) field.textContent = "";
   expires.removeAttribute("datetime");
+  operatorRecovery.hidden = true;
+  passwordForm.hidden = false;
+  password.value = "";
+  passwordLogin.disabled = false;
   login.hidden = false;
   login.disabled = false;
   status.textContent = message;
@@ -67,16 +76,28 @@ async function showSession() {
   expires.textContent = new Date(info.expires_at).toLocaleString("id-ID");
   login.hidden = true;
   identity.hidden = false;
-  showReplacement(true);
+  passwordForm.hidden = true;
+  password.value = "";
+  report.hidden = !!info.password_key;
+  operatorRecovery.hidden = !info.password_key;
+  showReplacement(!info.password_key);
   status.textContent = "";
   logout.focus();
 }
 
-login.onclick = async () => {
+async function signIn(withPassword) {
+  const base = withPassword ? "/auth/password-key/" : "/auth/login/";
+  passwordLogin.disabled = true;
   login.disabled = true;
   status.textContent = "Ikuti permintaan verifikasi kunci keamanan di browser.";
   try {
-    const options = await request("/auth/login/options", {method: "POST"});
+    const init = {method: "POST"};
+    if (withPassword) {
+      init.headers = {"Content-Type": "application/json"};
+      init.body = JSON.stringify({account: account.value, password: password.value});
+      password.value = "";
+    }
+    const options = await request(base + "options", init);
     if (options.status === 429) {
       status.textContent = "Tunggu sebentar sebelum mencoba masuk kembali.";
       return;
@@ -85,16 +106,22 @@ login.onclick = async () => {
     const credential = await navigator.credentials.get({
       publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(await options.json()),
     });
-    const response = await request("/auth/login/finish", {
+    const response = await request(base + "finish", {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(credential.toJSON()),
     });
     if (response.status !== 204) throw Error();
     await showSession();
   } catch {
-    signedOut("Belum berhasil masuk. Periksa kunci keamanan dan coba lagi.");
+    signedOut(withPassword ? "Belum berhasil masuk. Periksa nama akun, kata sandi, dan YubiKey Anda." : "Belum berhasil masuk. Periksa kunci keamanan dan coba lagi.");
   } finally {
     login.disabled = false;
+    passwordLogin.disabled = false;
   }
+}
+login.onclick = () => signIn(false);
+passwordForm.onsubmit = event => {
+  event.preventDefault();
+  if (!passwordLogin.disabled) signIn(true);
 };
 report.onclick = () => {
   showKeyLoss(true);

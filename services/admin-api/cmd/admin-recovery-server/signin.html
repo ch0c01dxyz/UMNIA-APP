@@ -6,6 +6,13 @@
 <link rel="stylesheet" href="/signin.css">
 <main>
   <h1>Masuk Admin UMNIA</h1>
+  <form id="password-form" method="post" hidden>
+    <label for="account">Nama akun Admin</label>
+    <input id="account" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+    <label for="password">Kata sandi lokal</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button id="password-login">Masuk dengan kata sandi dan YubiKey</button>
+  </form>
   <button id="login" disabled>Masuk dengan kunci keamanan</button>
   <section id="identity" aria-label="Identitas Admin" hidden>
     <dl>
@@ -15,6 +22,7 @@
       <dt>Sesi berlaku sampai</dt><dd><time id="expires"></time></dd>
     </dl>
     <button id="logout">Keluar</button>
+    <p id="operator-recovery" hidden>Jika YubiKey hilang, hubungi operator pemulihan di konsol lokal.</p>
     <button id="report" aria-controls="key-loss" aria-expanded="false">Laporkan kunci hilang</button>
     <section id="key-loss" aria-labelledby="key-loss-heading" hidden>
       <h2 id="key-loss-heading">Cabut akses kunci yang hilang?</h2>

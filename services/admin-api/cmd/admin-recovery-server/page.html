@@ -14,6 +14,12 @@
     <p id="key-step">Hubungkan kunci utama. Simpan kunci cadangan untuk langkah berikutnya.</p>
     <button id="register">Daftarkan kunci utama</button>
     <button id="prove" hidden>Verifikasi kunci utama</button>
+    <form id="set-password" method="post" hidden>
+      <label for="new-password">Kata sandi lokal baru</label>
+      <input aria-describedby="password-length" id="new-password" type="password" autocomplete="new-password" required>
+      <small id="password-length">Gunakan 15 hingga 128 karakter.</small>
+      <button>Simpan kata sandi</button>
+    </form>
   </section>
   <button id="check" hidden>Periksa sesi pemulihan</button>
   <p id="result" role="status"></p>

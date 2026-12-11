@@ -13,6 +13,8 @@ import (
 )
 
 type testStore struct {
+	single         bool
+	encodedHash    string
 	activate       func([32]byte) (bool, error)
 	excludeID      []byte
 	code, session  [32]byte
@@ -23,6 +25,17 @@ type testStore struct {
 	proofChallenge [32]byte
 	key            []byte
 	verified       bool
+}
+
+func (s *testStore) passwordProfile(ctx context.Context, c string, session [32]byte) (bool, bool) {
+	return s.single, s.valid(ctx, c, session)
+}
+func (s *testStore) setPassword(ctx context.Context, c string, session [32]byte, hash string) bool {
+	if !s.single || !s.verified || !s.valid(ctx, c, session) {
+		return false
+	}
+	s.encodedHash = hash
+	return true
 }
 
 func (s *testStore) redeem(_ context.Context, c string, grant, session [32]byte) bool {
@@ -206,5 +219,30 @@ func TestOrdinaryRecoveryRejectsManualPIN(t *testing.T) {
 	req.RemoteAddr = "[::1]:6500"
 	if w := call(h, req); len(w.Result().Cookies()) != 0 {
 		t.Fatal("standard recovery set a browser binding")
+	}
+}
+func TestPasswordSetupHashLimit(t *testing.T) {
+	token := randomToken()
+	s := &testStore{single: true, verified: true, used: true, caseID: "case", session: sha256.Sum256([]byte(token))}
+	h := &handler{current: func() (string, error) { return "case", nil }, store: s}
+	request := func() *http.Request {
+		r := httptest.NewRequest("POST", origin+"/password", strings.NewReader("unit test password phrase"))
+		r.RemoteAddr = "127.0.0.1:18200"
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "text/plain")
+		return r
+	}
+	func() {
+		for i := 0; i < cap(passwordWork); i++ {
+			passwordWork <- struct{}{}
+			defer func() { <-passwordWork }()
+		}
+		if w := call(h, request()); w.Code != http.StatusTooManyRequests || s.encodedHash != "" {
+			t.Fatal("Saturated password setup did not reject before hashing")
+		}
+	}()
+	if w := call(h, request()); w.Code != http.StatusNoContent || !strings.HasPrefix(s.encodedHash, "$argon2id$") {
+		t.Fatal("Password setup did not persist a verifier")
 	}
 }

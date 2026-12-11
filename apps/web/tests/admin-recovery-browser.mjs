@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypt
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
+import { enrollPasswordKey } from './admin-password-key-browser.mjs'
 import { registerAndProvePair } from './admin-browser-keys.mjs'
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true')
@@ -43,7 +44,7 @@ try {
   async function submit() {
     await page.locator('[name=code]').fill(code)
     const response = page.waitForResponse(res => res.url() === origin + '/redeem')
-    await page.locator('form').getByRole('button').click()
+    await page.locator('#redeem').getByRole('button').click()
     return (await response).status()
   }
   const session = page.waitForResponse(res => res.url() === origin + '/session')
@@ -71,6 +72,21 @@ try {
   assert.equal(replay, 403, 'the same code must fail on replay')
   assert.deepEqual(await page.context().cookies(), [])
   assert.equal(sql(`SELECT count(*) FROM admin_auth.sessions WHERE principal_id='${principal}'`), '0')
+  const target = randomUUID()
+  const oneKeyCode = randomBytes(32).toString('base64url')
+  const oneKeyDigest = createHash('sha256').update(oneKeyCode).digest('hex')
+  sql(`BEGIN;
+    INSERT INTO admin_auth.principals(id,user_handle,display_label,platform_role,status)
+      VALUES ('${target}',sha256('${target}'),'Recovery USB fixture','PLATFORM_OWNER','disabled');
+    INSERT INTO admin_signin.password_profiles(principal_id,account_name) VALUES ('${target}','key-${target}');
+    INSERT INTO admin_auth.enrollment_grants(grant_digest,principal_id,purpose,expires_at)
+      VALUES (decode('${oneKeyDigest}','hex'),'${target}','recover',now()+interval '10 minutes');
+    COMMIT;`)
+  const oneKeyPage = await browser.newPage()
+  await enrollPasswordKey({ page: oneKeyPage, origin, code: oneKeyCode, password: randomBytes(24).toString('base64url'), initial: false })
+  assert.equal(sql(`SELECT status FROM admin_auth.principals WHERE id='${target}'`), 'disabled')
+  assert.equal(sql(`SELECT admin_recovery.activate_restored_principal('${caseId}','${target}')`, 'umnia_recover_ci'), 't')
+  assert.equal(sql(`SELECT count(*) FROM admin_auth.credentials WHERE principal_id='${target}' AND verified_at IS NOT NULL AND revoked_at IS NULL`), '1')
 } finally {
   await browser.close()
 }

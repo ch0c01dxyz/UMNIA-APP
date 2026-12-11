@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/adminpassword"
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 	"io"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 )
 
 type signinFixture struct {
+	passwordKeyStore
 	keyLossStore
 	replacementStore
 	active        signinChallenge
@@ -235,5 +237,93 @@ func TestSigninCookieCeremony(t *testing.T) {
 		if w := call(h, signinRequest("GET", path, nil, session)); w.Code != 503 {
 			t.Fatal("served while locked")
 		}
+	}
+}
+
+type passwordFixture struct {
+	*signinFixture
+	hash string
+}
+
+func (f *passwordFixture) passwordOptions(ctx context.Context, c signinChallenge, account string) (string, []byte, error) {
+	if account != "local-admin" {
+		return "", nil, nil
+	}
+	f.active = c
+	return f.hash, []byte("primary"), nil
+}
+func (f *passwordFixture) passwordKey(ctx context.Context, c signinChallenge, id []byte) (signinCredential, []byte, error) {
+	if c != f.active || string(id) != "primary" {
+		return signinCredential{}, nil, nil
+	}
+	return f.k, f.handle[:], nil
+}
+func (f *passwordFixture) finishPassword(ctx context.Context, c signinChallenge, id, handle []byte, k signinCredential, count uint32, session, csrf [32]byte, previous []byte) (bool, error) {
+	if !bytes.Equal(handle, f.handle[:]) {
+		return false, nil
+	}
+	return f.finish(ctx, c, id, handle, k, count, session, csrf, previous)
+}
+func TestPasswordKeyLogin(t *testing.T) {
+	const password = "local test phrase for authentication"
+	hash, err := adminpassword.Hash(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := webauthncbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: private.X.FillBytes(make([]byte, 32)), -3: private.Y.FillBytes(make([]byte, 32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := &passwordFixture{&signinFixture{k: signinCredential{key: key, version: 1}, handle: sha256.Sum256([]byte("bound account"))}, hash}
+	s := &signinService{db: db}
+	post := func(step string, body []byte, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		r := signinRequest("POST", "/auth/password-key/"+step, body, cookies...)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.serve(w, r, func() (string, error) { return "", nil })
+		return w
+	}
+	options := func(name, pw string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{"account": name, "password": pw})
+		return post("options", body)
+	}
+	for _, pair := range [][2]string{{"local-admin", "some other test password"}, {"unknown-admin", password}} {
+		w := options(pair[0], pair[1])
+		if w.Code != 403 || len(w.Result().Cookies()) != 0 || db.active != (signinChallenge{}) {
+			t.Fatal("invalid first factor obtained a challenge")
+		}
+	}
+	for _, test := range []struct {
+		flags  byte
+		handle []byte
+		status int
+	}{{0, nil, 403}, {1, make([]byte, 32), 403}, {1, nil, 204}} {
+		w := options("local-admin", password)
+		var opts struct {
+			Challenge        string
+			UserVerification string
+			AllowCredentials []struct{ ID, Type string }
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &opts) != nil || opts.UserVerification != "discouraged" || len(opts.AllowCredentials) != 1 || opts.AllowCredentials[0].ID != base64.RawURLEncoding.EncodeToString([]byte("primary")) || opts.AllowCredentials[0].Type != "public-key" {
+			t.Fatal("invalid bound challenge")
+		}
+		cookies := w.Result().Cookies()
+		if len(cookies) != 1 || cookies[0].Name != challengeCookie || db.session != ([32]byte{}) {
+			t.Fatal("password alone issued session")
+		}
+		body := assertionForLogin(t, private, opts.Challenge, test.flags, test.handle)
+		if w = post("finish", body, cookies...); w.Code != test.status {
+			t.Fatalf("expected %d got %d", test.status, w.Code)
+		}
+		if w = post("finish", body, cookies...); w.Code != 403 {
+			t.Fatal("replay accepted")
+		}
+	}
+	if db.session == ([32]byte{}) {
+		t.Fatal("missing session after successful proof")
 	}
 }

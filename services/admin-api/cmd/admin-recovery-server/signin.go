@@ -8,8 +8,10 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/ch0c01dxyz/umnia/services/admin-api/internal/adminpassword"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +29,9 @@ var signinStyle string
 
 //go:embed signin.js
 var signinScript string
+
+var passwordWork = make(chan struct{}, 2)
+var accountNamePattern = regexp.MustCompile(`^[a-z][a-z0-9._-]{2,63}$`)
 
 type signinService struct {
 	db       signinStore
@@ -109,7 +114,7 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 			denied(w)
 			return
 		}
-		if r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
+		if r.URL.Path != "/auth/password-key/options" && r.URL.Path != "/auth/password-key/finish" && r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
 			http.Error(w, "Unexpected body", 400)
 			return
 		}
@@ -124,14 +129,15 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 	case r.Method == "GET" && r.URL.Path == "/signin.js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		io.WriteString(w, signinScript)
-	case r.Method == "POST" && (r.URL.Path == "/auth/login/options" || r.URL.Path == "/auth/login/finish"):
+	case r.Method == "POST" && (r.URL.Path == "/auth/login/options" || r.URL.Path == "/auth/login/finish" || r.URL.Path == "/auth/password-key/options" || r.URL.Path == "/auth/password-key/finish"):
 		if !s.allow(time.Now()) {
 			w.Header().Set("Retry-After", "60")
 			http.Error(w, "Please retry", 429)
 			return
 		}
-		if r.URL.Path == "/auth/login/finish" {
-			s.finishLogin(ctx, w, r, normal)
+		passwordKey := strings.HasPrefix(r.URL.Path, "/auth/password-key/")
+		if strings.HasSuffix(r.URL.Path, "/finish") {
+			s.finishLogin(ctx, w, r, normal, passwordKey)
 			return
 		}
 		browser, _, valid := preauth(r)
@@ -144,22 +150,32 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 		}
 		next := randomToken()
 		raw, c := challengeFor(browser, next)
-		ok, err := s.db.begin(ctx, c)
-		if err != nil {
-			unavailable(w)
-			return
-		}
-		if !ok {
-			w.Header().Set("Retry-After", "60")
-			http.Error(w, "Please retry", 429)
-			return
+		options := map[string]any{"challenge": base64.RawURLEncoding.EncodeToString(raw), "rpId": rpID, "timeout": 300000, "userVerification": "required"}
+		if passwordKey {
+			id, ok := s.passwordOptions(ctx, w, r, c)
+			if !ok {
+				return
+			}
+			options["userVerification"] = "discouraged"
+			options["allowCredentials"] = []map[string]string{{"type": "public-key", "id": base64.RawURLEncoding.EncodeToString(id)}}
+		} else {
+			ok, err := s.db.begin(ctx, c)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			if !ok {
+				w.Header().Set("Retry-After", "60")
+				http.Error(w, "Please retry", 429)
+				return
+			}
 		}
 		if !normal() {
 			return
 		}
 		setSecureCookie(w, challengeCookie, browser+"."+next, 300)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"challenge": base64.RawURLEncoding.EncodeToString(raw), "rpId": rpID, "timeout": 300000, "userVerification": "required"})
+		json.NewEncoder(w).Encode(options)
 	case r.Method == "GET" && r.URL.Path == "/auth/session":
 		token := cookieValue(r, sessionCookie)
 		if token == "" {
@@ -216,7 +232,42 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 		http.NotFound(w, r)
 	}
 }
-func (s *signinService) finishLogin(ctx context.Context, w http.ResponseWriter, r *http.Request, normal func() bool) {
+func (s *signinService) passwordOptions(ctx context.Context, w http.ResponseWriter, r *http.Request, c signinChallenge) ([]byte, bool) {
+	var input struct {
+		Account  string `json:"account"`
+		Password string `json:"password"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != "application/json" || dec.Decode(&input) != nil || dec.Decode(&struct{}{}) != io.EOF || !accountNamePattern.MatchString(input.Account) {
+		denied(w)
+		return nil, false
+	}
+	select {
+	case passwordWork <- struct{}{}:
+		defer func() { <-passwordWork }()
+	default:
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "Please retry", 429)
+		return nil, false
+	}
+	hash, id, err := s.db.passwordOptions(ctx, c, input.Account)
+	if err != nil {
+		unavailable(w)
+		return nil, false
+	}
+	if !adminpassword.Verify(hash, input.Password) || len(id) == 0 || len(id) > 1023 {
+		if err := s.db.fail(ctx, c); err != nil {
+			unavailable(w)
+			return nil, false
+		}
+		denied(w)
+		return nil, false
+	}
+	return id, true
+}
+
+func (s *signinService) finishLogin(ctx context.Context, w http.ResponseWriter, r *http.Request, normal func() bool, passwordKey bool) {
 	browser, challengeToken, valid := preauth(r)
 	if !valid || browser == "" {
 		denied(w)
@@ -241,17 +292,30 @@ func (s *signinService) finishLogin(ctx context.Context, w http.ResponseWriter, 
 		return
 	}
 	assertion, challenge := parseAssertion(body)
-	if assertion == nil || !bytes.Equal(raw, challenge) || len(assertion.Response.UserHandle) != 32 {
+	if assertion == nil || !bytes.Equal(raw, challenge) || (!passwordKey && len(assertion.Response.UserHandle) != 32) {
 		reject()
 		return
 	}
 	id, handle := assertion.RawID, assertion.Response.UserHandle
-	k, err := s.db.key(ctx, c, id, handle)
+	var k signinCredential
+	finish := s.db.finish
+	if passwordKey {
+		var boundHandle []byte
+		k, boundHandle, err = s.db.passwordKey(ctx, c, id)
+		if err == nil && (len(boundHandle) != 32 || (len(handle) > 0 && !bytes.Equal(handle, boundHandle))) {
+			reject()
+			return
+		}
+		handle = boundHandle
+		finish = s.db.finishPassword
+	} else {
+		k, err = s.db.key(ctx, c, id, handle)
+	}
 	if err != nil {
 		unavailable(w)
 		return
 	}
-	if len(k.key) == 0 || verifyAssertion(assertion, base64.RawURLEncoding.EncodeToString(raw), k.key) != nil {
+	if len(k.key) == 0 || verifyAssertionUV(assertion, base64.RawURLEncoding.EncodeToString(raw), k.key, !passwordKey) != nil {
 		reject()
 		return
 	}
@@ -261,7 +325,7 @@ func (s *signinService) finishLogin(ctx context.Context, w http.ResponseWriter, 
 		previous = d[:]
 	}
 	session := randomToken()
-	ok, err := s.db.finish(ctx, c, id, handle, k, assertion.Response.AuthenticatorData.Counter, sha256.Sum256([]byte(session)), sha256.Sum256([]byte(csrfToken(session))), previous)
+	ok, err := finish(ctx, c, id, handle, k, assertion.Response.AuthenticatorData.Counter, sha256.Sum256([]byte(session)), sha256.Sum256([]byte(csrfToken(session))), previous)
 	if err != nil {
 		unavailable(w)
 		return

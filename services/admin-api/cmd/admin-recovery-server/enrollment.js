@@ -8,7 +8,7 @@ import {bindKeys} from "/key-ceremony.js";
   const result = document.querySelector("#result");
   let token;
   let pageGeneration = 0;
-  const keys = bindKeys(() => token, true);
+  const keys = bindKeys(() => token, true, () => { token = undefined; });
 
   async function checkSession(accepted) {
     const bearer = token;
@@ -30,7 +30,7 @@ import {bindKeys} from "/key-ceremony.js";
         return;
       }
       if (response.status !== 204) throw Error();
-      keys.show();
+      keys.show(response.headers.get("X-UMNIA-Admin-Profile"));
       result.textContent = accepted
         ? "Kode diterima. Pendaftaran Admin masih menunggu penyelesaian."
         : "Sesi pendaftaran aktif. Pendaftaran Admin masih menunggu penyelesaian.";

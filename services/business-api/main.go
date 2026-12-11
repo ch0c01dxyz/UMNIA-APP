@@ -82,8 +82,8 @@ func checkDatabase(db *sql.DB) string {
 	var count int
 	// Operator-only markers are checked by their grant routines.
 	err := db.QueryRowContext(ctx,
-		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns')`).Scan(&count)
-	if err != nil || count != 15 {
+		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory')`).Scan(&count)
+	if err != nil || count != 16 {
 		return "error"
 	}
 	return "ok"
@@ -120,6 +120,7 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("/readyz", handleReadyz)
 	mux.HandleFunc("POST /auth/register", srv.handleRegister)
 	mux.HandleFunc("POST /auth/login", srv.handleLogin)
+	mux.HandleFunc("GET /workspaces", srv.authMiddleware(srv.handleListWorkspaces))
 	mux.HandleFunc("POST /workspaces", srv.authMiddleware(srv.handleCreateWorkspace))
 	mux.HandleFunc("GET /workspaces/{id}", srv.authMiddleware(srv.handleGetWorkspace))
 	mux.HandleFunc("GET /workspaces/{id}/members", srv.authMiddleware(srv.handleListMembers))

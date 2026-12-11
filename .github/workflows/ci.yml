@@ -162,10 +162,11 @@ jobs:
             -f services/business-api/migrations/014_finance_operator_entitlement.sql \
             -f services/business-api/migrations/015_inventory_basic.sql \
             -f services/business-api/migrations/016_rental_late_fee_settings.sql \
-            -f services/business-api/migrations/017_rental_component_returns.sql
+            -f services/business-api/migrations/017_rental_component_returns.sql \
+            -f services/business-api/migrations/018_workspace_directory.sql
           # Fixture DB bisnis (F1-OPERATOR-ENTITLEMENT-CI-FIX): skema
-          # penuh 001-017, seperti deployment (configure-postgres.sh
-          # selalu menerapkan 001-017 ke umnia_business). Preflight
+          # penuh 001-018, seperti deployment (configure-postgres.sh
+          # selalu menerapkan 001-018 ke umnia_business). Preflight
           # configure-postgres.sh memeriksa kepemilikan/hak terhadap DB
           # bisnis bila ada, dan subtes table-privilege/custom-parent
           # memberi hak pada tabel workspaces di sana — DB kosong
@@ -188,7 +189,8 @@ jobs:
             -f services/business-api/migrations/014_finance_operator_entitlement.sql \
             -f services/business-api/migrations/015_inventory_basic.sql \
             -f services/business-api/migrations/016_rental_late_fee_settings.sql \
-            -f services/business-api/migrations/017_rental_component_returns.sql
+            -f services/business-api/migrations/017_rental_component_returns.sql \
+            -f services/business-api/migrations/018_workspace_directory.sql
           # Fixture negatif readiness: database yang berhenti di 002
           # (tanpa registry 003) harus dilaporkan belum siap.
           PGPASSWORD=ci-bootstrap-only psql -h localhost -U postgres -d umnia_partial \
@@ -286,6 +288,7 @@ jobs:
             -f services/business-api/migrations/015_inventory_basic.sql \
             -f services/business-api/migrations/016_rental_late_fee_settings.sql \
             -f services/business-api/migrations/017_rental_component_returns.sql \
+            -f services/business-api/migrations/018_workspace_directory.sql \
             -c "INSERT INTO schema_migrations (version) VALUES ('999_future') ON CONFLICT (version) DO NOTHING;"
       # Bukti klaster tunggal: jalur TCP (yang dipakai tes/snapshot) dan
       # jalur peer lokal (yang dipakai configure-postgres.sh via
@@ -390,7 +393,7 @@ jobs:
       # Password di bawah HANYA fixture CI yang dibuang tiap run, bukan
       # rahasia produksi. DB terisolasi umnia_e2e (bukan umnia_test) supaya
       # fixture E2E tidak bercampur dengan gate integrasi Go.
-      - name: Prepare E2E database (001-017)
+      - name: Prepare E2E database (001-018)
         run: |
           for i in $(seq 1 30); do
             pg_isready -h localhost -p 5432 -U postgres && break || sleep 2
@@ -421,7 +424,8 @@ jobs:
             -f services/business-api/migrations/014_finance_operator_entitlement.sql \
             -f services/business-api/migrations/015_inventory_basic.sql \
             -f services/business-api/migrations/016_rental_late_fee_settings.sql \
-            -f services/business-api/migrations/017_rental_component_returns.sql
+            -f services/business-api/migrations/017_rental_component_returns.sql \
+            -f services/business-api/migrations/018_workspace_directory.sql
       - name: Build + start business-api
         run: |
           go build -o /tmp/umnia-business-api .

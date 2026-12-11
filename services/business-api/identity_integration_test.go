@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +94,43 @@ func createWorkspace(t *testing.T, srv *httptest.Server, token, name string) str
 		t.Fatalf("create workspace: id kosong (%v)", body)
 	}
 	return id
+}
+
+func TestWorkspaceDirectory(t *testing.T) {
+	env := setupActivation(t, nil)
+	private := createWorkspace(t, env.srv, env.ownerToken, "Second business")
+	sharedRow := map[string]any{"id": env.wsA, "name": "Usaha B3 A"}
+	privateRow := map[string]any{"id": private, "name": "Second business"}
+
+	check := func(token string, expected ...map[string]any) {
+		t.Helper()
+		code, body := doJSON(t, env.srv, "GET", "/workspaces", token, nil)
+		rows, ok := body["workspaces"].([]any)
+		if code != http.StatusOK || !ok || len(rows) != len(expected) {
+			t.Fatalf("workspace directory: status %d, got %v, want %v", code, body, expected)
+		}
+		for i := range expected {
+			if !reflect.DeepEqual(rows[i], expected[i]) {
+				t.Fatalf("workspace directory row %d: got %v, want %v", i, rows[i], expected[i])
+			}
+		}
+	}
+	check(env.ownerToken, privateRow, sharedRow)
+	check(env.mgrToken, sharedRow)
+	check(env.otherToken, map[string]any{"id": env.wsB, "name": "Usaha B3 B"})
+	check(registerAndLogin(t, env.srv, fmt.Sprintf("no-workspaces-%d@example.test", time.Now().UnixNano())))
+	for _, status := range []string{"pending", "suspended"} {
+		if _, err := env.boot.Exec(`UPDATE workspace_memberships SET status=$3 WHERE workspace_id=$1 AND subject_id=$2`, env.wsA, env.mgrID, status); err != nil {
+			t.Fatal(err)
+		}
+		check(env.mgrToken)
+	}
+	check(env.ownerToken, privateRow, sharedRow)
+	for _, token := range []string{"", "not-a-session"} {
+		if code, _ := doJSON(t, env.srv, "GET", "/workspaces", token, nil); code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated directory: got %d", code)
+		}
+	}
 }
 
 func TestCrossTenantRejected(t *testing.T) {

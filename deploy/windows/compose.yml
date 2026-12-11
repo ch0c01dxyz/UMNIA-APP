@@ -171,6 +171,8 @@ services:
       - /migrations/016_rental_late_fee_settings.sql
       - -f
       - /migrations/017_rental_component_returns.sql
+      - -f
+      - /migrations/018_workspace_directory.sql
     depends_on:
       postgres-business:
         condition: service_healthy

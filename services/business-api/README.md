@@ -72,6 +72,7 @@ Endpoint (semua kecuali `/auth/*` memakai `Authorization: Bearer <token>`):
 ```bash
 POST /auth/register   # {email, password>=8} -> 201 {id, email}
 POST /auth/login      # -> 200 {token, subject_id}; token berlaku 24 jam
+GET  /workspaces      # {workspaces: [{id, name}]} for active memberships of the signed-in account
 POST /workspaces      # {name} -> 201; pembuat jadi owner + anggota aktif
 GET  /workspaces/{id} # anggota saja; non-anggota -> 403 (bukan 404)
 GET  /workspaces/{id}/members

@@ -1,6 +1,6 @@
 # Admin recovery ceremony acceptance
 
-Status: **PARTIAL**. On 2026-12-10, the Windows Compose run against exact commit [`8597fc3`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/8597fc3592b464d75d533ebbc932c35b364c184e) passed steps 1-11, except for the second-machine probes in step 10. Automated Linux restore, browser and network checks passed on a Hyper-V VM. The [follow-up Windows probes](#windows-deployment-ports-2026-12-11) cover the live sign-in and database ports. Physical-console issuance and reopening on Linux remain outstanding.
+Status: **PARTIAL**. On 2026-12-10, the Windows Compose run against exact commit [`8597fc3`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/8597fc3592b464d75d533ebbc932c35b364c184e) passed steps 1-11, except for the second-machine probes in step 10. Automated Linux restore, browser and network checks passed on a Hyper-V VM. The [follow-up Windows probes](#windows-deployment-ports-2026-12-11) cover the live sign-in and database ports. The [Linux VM console follow-up](#linux-vm-console-recovery-2026-12-11) covers issuance, reopening and sign-in with two virtual keys. Physical FIDO2 device acceptance remains open.
 
 ## Windows environment
 
@@ -68,7 +68,7 @@ The disposable Hyper-V guest ran Ubuntu 24.04.5 and native PostgreSQL 16.16. The
 | Boot with a locked gate | After the powered-off VM started again, the case matched the pre-shutdown record and `restore.lock` persisted. Starting the Admin API returned exit 78. Both sign-in and initial enrollment refused startup. |
 | Network and audit | Windows reached the guest SSH positive control over IPv4 and link-local IPv6. The four tested Admin and database ports refused or timed out on both addresses. Runtime roles were denied updates and deletes on the audit table. |
 
-Positive issuance and reopening at the physical console and physical FIDO2 devices still need acceptance. The Windows Admin stack was offline during this run. The VM was retained in its locked state. The early post-teardown preflight was run while services were deployed and does not establish a teardown result.
+This run ended before positive console issuance and reopening. The Windows Admin stack was offline during this run. The VM was retained in its locked state. The early post-teardown preflight was run while services were deployed and does not establish a teardown result.
 
 Local evidence is under `.local/qa/admin-recovery-acceptance-20261210T021508Z/linux/evidence/`. The SHA-256 of the manifest covering 25 scanned files is `854cac8fa23db2becd454346a8790a9865fca0b1031d8e434290e13d638a4379`. See `host/locked-boot.txt`, `host/fixture-results.txt`, `host/remote-exposure-from-host.txt` and `vm/restore-cases.txt`.
 
@@ -90,3 +90,13 @@ The Windows acceptance deployment used a fresh Admin PostgreSQL volume and the d
 | Admin sign-in (8443) | HTTPS GET at `https://rootumnia.localhost:8443/` returned 200 with certificate and hostname validation. | Timed out / timed out |
 
 The guest resolved the Windows link-layer neighbor for both addresses. Local evidence is under `.local/qa/windows-deployment-probe-20261211/`. SHA-256 digests are `4515238a994380d63d832b89c561a374762e31a4f8cfab02791b0c010ecd1b4e` for `5433.txt` and `1bdf27bdc6915ce180bd320982d038399469a7e4ffdf580aff560fc3d983ff4a` for `8443.txt`.
+
+## Linux VM console recovery (2026-12-11)
+
+On the Ubuntu Hyper-V guest `umnia-acc`, the operator used the VMConnect basic console and the [VM-only recovery build from PR 51](https://github.com/ch0c01dxyz/UMNIA-APP/pull/51) at `2ec6268`. The operator entered the eight-digit PIN into the approved browser tab. Both replacement virtual keys completed registration and proof. Activation returned true and the account had two verified keys.
+
+After the operator ran `op5`, the host marker was `normal` and `restore.lock` was absent. The normal Admin API readiness endpoint returned 204 and the sign-in page returned HTTPS 200. Separate primary and spare sign-ins each returned 204 and established a session that returned 200. The test driver then discarded both virtual keys.
+
+With normal sign-in running, the in-guest checks observed only loopback bindings for PostgreSQL, the Business API, the Admin API and the Admin sign-in listener. PostgreSQL denied the Business role access to the Admin database and the Admin role access to the Business database. GET and POST returned 404 for all seven tested Admin paths on the Business API. The native web frontend was outside this probe.
+
+Local evidence is under `.local/qa/guest-recovery-pin-20261211/`. The SHA-256 digests are `93daf047f119d627545f019cc52f86ea4a1b9716edb91034b925d0d4567a3b83` for `acceptance.txt` and `3f4dcd0f9d37b4bbadeb8dc0465704d20b3335cd525c742ae9644f2ee2abfb05` for `post-reopen.txt`.

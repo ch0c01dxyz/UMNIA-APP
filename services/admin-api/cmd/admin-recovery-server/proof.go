@@ -13,7 +13,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 )
 
-func (h *handler) proofOptions(w http.ResponseWriter, r *http.Request, c string, session, challenge [32]byte) {
+func (h *handler) proofOptions(w http.ResponseWriter, r *http.Request, c string, session, challenge [32]byte, selection string) {
 	id := h.store.beginProof(r.Context(), c, session, sha256.Sum256(challenge[:]))
 	if len(id) == 0 || len(id) > 1023 {
 		http.Error(w, "Recovery denied", http.StatusForbidden)
@@ -26,14 +26,15 @@ func (h *handler) proofOptions(w http.ResponseWriter, r *http.Request, c string,
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"challenge": base64.RawURLEncoding.EncodeToString(challenge[:]),
-		"rpId":      rpID, "userVerification": "required", "timeout": 300000,
+		"rpId":      rpID, "userVerification": selection, "timeout": 300000,
 		"allowCredentials": []map[string]string{{"type": "public-key", "id": base64.RawURLEncoding.EncodeToString(id)}},
 	})
 }
 
 func (h *handler) verifyProof(w http.ResponseWriter, r *http.Request, c string) {
 	session, ok := sessionDigest(r)
-	if !ok || r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/json" || !h.store.valid(r.Context(), c, session) {
+	single, valid := h.store.passwordProfile(r.Context(), c, session)
+	if !ok || r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/json" || !valid {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -55,7 +56,7 @@ func (h *handler) verifyProof(w http.ResponseWriter, r *http.Request, c string) 
 		http.Error(w, "Recovery denied", http.StatusForbidden)
 		return
 	}
-	err = verifyAssertion(p, p.Response.CollectedClientData.Challenge, key)
+	err = verifyAssertionUV(p, p.Response.CollectedClientData.Challenge, key, !single)
 	if err != nil || !h.store.finishProof(r.Context(), c, session, digest, p.RawID, p.Response.AuthenticatorData.Counter) {
 		http.Error(w, "Recovery denied", http.StatusForbidden)
 		return

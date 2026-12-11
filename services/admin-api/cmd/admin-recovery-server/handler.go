@@ -21,6 +21,8 @@ const host = rpID + ":8443"
 const origin = "https://" + host
 
 type recoveryStore interface {
+	passwordProfile(context.Context, string, [32]byte) (singleKey bool, valid bool)
+	setPassword(context.Context, string, [32]byte, string) bool
 	activateEnrollment(context.Context, [32]byte) (bool, error)
 	redeem(context.Context, string, [32]byte, [32]byte) bool
 	valid(context.Context, string, [32]byte) bool
@@ -182,7 +184,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, session)
 	case r.Method == "GET" && r.URL.Path == "/session":
 		session, ok := sessionDigest(r)
-		if !ok || !h.store.valid(r.Context(), c, session) {
+		single, valid := h.store.passwordProfile(r.Context(), c, session)
+		if !ok || !valid {
 			http.Error(w, "Recovery denied", http.StatusForbidden)
 			return
 		}
@@ -190,7 +193,14 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Recovery unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		profile := "dual-key"
+		if single {
+			profile = "password-key"
+		}
+		headers.Set("X-UMNIA-Admin-Profile", profile)
 		w.WriteHeader(http.StatusNoContent)
+	case r.Method == "POST" && r.URL.Path == keyPrefix+"/password":
+		h.setPassword(w, r, c)
 	case initial && r.Method == "POST" && r.URL.Path == "/enrollment/activate":
 		session, ok := emptySessionRequest(w, r)
 		if !ok {
@@ -214,10 +224,19 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		single, valid := h.store.passwordProfile(r.Context(), c, session)
+		if !valid {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		selection := "required"
+		if single {
+			selection = "discouraged"
+		}
 		var challenge [32]byte
 		rand.Read(challenge[:])
 		if r.URL.Path == keyPrefix+"/proof/options" {
-			h.proofOptions(w, r, c, session, challenge)
+			h.proofOptions(w, r, c, session, challenge, selection)
 			return
 		}
 		userHandle, excludeID := h.store.beginRegistration(r.Context(), c, session, sha256.Sum256(challenge[:]))
@@ -240,8 +259,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"attestation":      "none",
 			"authenticatorSelection": map[string]string{
 				"authenticatorAttachment": "cross-platform",
-				"residentKey":             "required",
-				"userVerification":        "required",
+				"residentKey":             selection,
+				"userVerification":        selection,
 			},
 		}
 		if len(excludeID) > 0 {

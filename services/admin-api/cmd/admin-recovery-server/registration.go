@@ -18,6 +18,10 @@ type registration struct {
 }
 
 func parseRegistration(body []byte) *registration {
+	return parseRegistrationUV(body, true)
+}
+
+func parseRegistrationUV(body []byte, requireUV bool) *registration {
 	p, err := protocol.ParseCredentialCreationResponseBytes(body)
 	if err != nil {
 		return nil
@@ -38,7 +42,7 @@ func parseRegistration(body []byte) *registration {
 	// Only the challenge digest is retained. finish_registration compares it to
 	// the issued digest while consuming the challenge and storing the credential.
 	if _, err := p.Verify(client.Challenge, rpID, []string{origin}, nil, nil, protocol.TopOriginExplicitVerificationMode,
-		false, true, true, nil, params, protocol.AttestationPolicy{}, protocol.SignaturePolicy{}); err != nil {
+		false, requireUV, true, nil, params, protocol.AttestationPolicy{}, protocol.SignaturePolicy{}); err != nil {
 		return nil
 	}
 	key, err := webauthncose.ParsePublicKey(auth.AttData.CredentialPublicKey)
@@ -60,8 +64,9 @@ func parseRegistration(body []byte) *registration {
 
 func (h *handler) finishRegistration(w http.ResponseWriter, r *http.Request, c string) {
 	session, ok := sessionDigest(r)
+	single, valid := h.store.passwordProfile(r.Context(), c, session)
 	if !ok || r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/json" ||
-		!h.store.valid(r.Context(), c, session) {
+		!valid {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -70,7 +75,7 @@ func (h *handler) finishRegistration(w http.ResponseWriter, r *http.Request, c s
 		http.Error(w, "Invalid registration", http.StatusBadRequest)
 		return
 	}
-	reg := parseRegistration(body)
+	reg := parseRegistrationUV(body, !single)
 	if reg == nil {
 		http.Error(w, "Invalid registration", http.StatusBadRequest)
 		return

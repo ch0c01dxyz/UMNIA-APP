@@ -13,6 +13,8 @@ import (
 )
 
 type testStore struct {
+	single         bool
+	encodedHash    string
 	activate       func([32]byte) (bool, error)
 	excludeID      []byte
 	code, session  [32]byte
@@ -23,6 +25,17 @@ type testStore struct {
 	proofChallenge [32]byte
 	key            []byte
 	verified       bool
+}
+
+func (s *testStore) passwordProfile(ctx context.Context, c string, session [32]byte) (bool, bool) {
+	return s.single, s.valid(ctx, c, session)
+}
+func (s *testStore) setPassword(ctx context.Context, c string, session [32]byte, hash string) bool {
+	if !s.single || !s.verified || !s.valid(ctx, c, session) {
+		return false
+	}
+	s.encodedHash = hash
+	return true
 }
 
 func (s *testStore) redeem(_ context.Context, c string, grant, session [32]byte) bool {

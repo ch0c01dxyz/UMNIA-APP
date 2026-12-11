@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
@@ -30,7 +31,7 @@ func TestFinishRegistration(t *testing.T) {
 		status int
 	}{
 		{"success", 204}, {"replay", 403}, {"changed case", 503}, {"stale challenge", 403}, {"foreign origin", 400}, {"cross-origin", 400},
-		{"wrong RP", 400}, {"wrong ceremony", 400}, {"no UV", 400}, {"no UP", 400},
+		{"wrong RP", 400}, {"wrong ceremony", 400}, {"no UV", 400}, {"no UP", 400}, {"CTAP1 presence", 204}, {"CTAP1 missing presence", 400},
 		{"backup eligible", 400}, {"backup state", 400}, {"invalid point", 400}, {"wrong algorithm", 400}, {"mismatched ID", 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,7 +49,9 @@ func TestFinishRegistration(t *testing.T) {
 				rp = "other.localhost"
 			case "wrong ceremony":
 				client["type"] = "webauthn.get"
-			case "no UV":
+			case "CTAP1 missing presence":
+				flags &^= 5
+			case "no UV", "CTAP1 presence":
 				flags &^= 4
 			case "no UP":
 				flags &^= 1
@@ -87,7 +90,7 @@ func TestFinishRegistration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := &testStore{used: true, caseID: "fixture", session: sha256.Sum256([]byte(token)), challenge: sha256.Sum256(challenge)}
+			s := &testStore{single: strings.HasPrefix(tc.name, "CTAP1"), used: true, caseID: "fixture", session: sha256.Sum256([]byte(token)), challenge: sha256.Sum256(challenge)}
 			if tc.name == "stale challenge" {
 				s.challenge = [32]byte{}
 			}

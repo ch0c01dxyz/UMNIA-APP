@@ -100,3 +100,9 @@ After the operator ran `op5`, the host marker was `normal` and `restore.lock` wa
 With normal sign-in running, the in-guest checks observed only loopback bindings for PostgreSQL, the Business API, the Admin API and the Admin sign-in listener. PostgreSQL denied the Business role access to the Admin database and the Admin role access to the Business database. GET and POST returned 404 for all seven tested Admin paths on the Business API. The native web frontend was outside this probe.
 
 Local evidence is under `.local/qa/guest-recovery-pin-20261211/`. The SHA-256 digests are `93daf047f119d627545f019cc52f86ea4a1b9716edb91034b925d0d4567a3b83` for `acceptance.txt` and `3f4dcd0f9d37b4bbadeb8dc0465704d20b3335cd525c742ae9644f2ee2abfb05` for `post-reopen.txt`.
+
+## Physical YubiKey 4 compatibility (2026-12-11)
+
+The operator completed the Windows Chrome test with their USB YubiKey 4 at the isolated relying party `umnia-key-test.localhost`. Chrome created a non-discoverable ES256 credential and requested an assertion for that credential. The verifier checked user presence at both steps and validated the assertion signature. The local result was recorded at 06:40 UTC with SHA-256 `dc5e2cfb2f31ffa554fbfe1384177ed735dba380ec64e22d84c0ed8b84827175`.
+
+The Admin browser tests for [single-key enrollment and sign-in](https://github.com/ch0c01dxyz/UMNIA-APP/pull/53) and [recovery of one account](https://github.com/ch0c01dxyz/UMNIA-APP/pull/54) passed with virtual U2F devices. Physical enrollment and sign-in at `rootumnia.localhost` remain open.

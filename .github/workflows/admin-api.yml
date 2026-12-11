@@ -45,6 +45,7 @@ jobs:
         working-directory: services/admin-api
         run: |
           go test ./...
+          go test -tags umnia_vm_pin ./internal/vmpin ./cmd/admin-issue-recovery ./cmd/admin-recovery-server
           go test -c -o "$RUNNER_TEMP/recoveryhost.test" ./internal/recoveryhost
           sudo "$RUNNER_TEMP/recoveryhost.test" -test.run '^TestInitialCodeProtectedGate$' -test.v
           GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/admin-enroll.exe" ./cmd/admin-enroll

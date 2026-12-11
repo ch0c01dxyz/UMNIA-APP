@@ -30,7 +30,15 @@ type recoveryStore interface {
 	proofKey(context.Context, string, [32]byte, [32]byte, []byte) ([]byte, []byte)
 	finishProof(context.Context, string, [32]byte, [32]byte, []byte, uint32) bool
 }
+
+// vmRecovery is installed only in the dedicated QA guest's recovery listener.
+type vmRecovery interface {
+	serve(http.ResponseWriter, *http.Request, string) bool
+	redeem(*http.Request, string, string, [32]byte) bool
+}
+
 type handler struct {
+	vm         vmRecovery
 	signin     *signinService
 	readNormal func() (io.Closer, error)
 	current    func() (string, error)
@@ -115,6 +123,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.signin.serve(w, r, h.current)
 		return
 	}
+	pin := !initial && h.vm != nil
+	if pin && h.vm.serve(w, r, c) {
+		return
+	}
 	switch {
 	case r.Method == "GET" && r.URL.Path == "/":
 		headers.Set("Content-Type", "text/html; charset=utf-8")
@@ -131,15 +143,16 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, enrollmentScript)
 	case !initial && r.Method == "GET" && r.URL.Path == "/recovery.js":
 		headers.Set("Content-Type", "text/javascript; charset=utf-8")
-		io.WriteString(w, script)
+		io.WriteString(w, script+"\nstartRecovery();")
 	case r.Method == "POST" && r.URL.Path == "/redeem":
-		if r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
+		if r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" ||
+			(pin && (len(r.Header.Values("Origin")) != 1 || len(r.Header.Values("Content-Type")) != 1)) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 128))
 		fields, parseErr := url.ParseQuery(string(body))
-		if err != nil || parseErr != nil || len(fields) != 1 || len(fields["code"]) != 1 || !validToken(fields.Get("code")) {
+		if err != nil || parseErr != nil || len(fields) != 1 || len(fields["code"]) != 1 || (!pin && !validToken(fields.Get("code"))) {
 			http.Error(w, "Invalid code", http.StatusBadRequest)
 			return
 		}
@@ -149,7 +162,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		session := randomToken()
-		if !h.store.redeem(r.Context(), c, sha256.Sum256([]byte(fields.Get("code"))), sha256.Sum256([]byte(session))) {
+		sessionHash := sha256.Sum256([]byte(session))
+		code := fields.Get("code")
+		var accepted bool
+		if pin {
+			accepted = h.vm.redeem(r, c, code, sessionHash)
+		} else {
+			accepted = h.store.redeem(r.Context(), c, sha256.Sum256([]byte(code)), sessionHash)
+		}
+		if !accepted {
 			http.Error(w, "Recovery denied", http.StatusForbidden)
 			return
 		}

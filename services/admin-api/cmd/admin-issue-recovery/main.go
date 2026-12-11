@@ -39,10 +39,7 @@ func run() error {
 		return err
 	}
 	defer conn.Close(ctx)
-	return recoveryhost.IssueCode(console, func() error { return checkCase(dir, caseID) }, func(digest []byte) error {
-		_, err := conn.Exec(ctx, "SELECT admin_recovery.issue_restore_grant($1::text::uuid,$2::text::uuid,$3)", caseID, principal, digest)
-		return err
-	})
+	return issueGrant(ctx, conn, console, dir, caseID, principal)
 }
 
 func main() {

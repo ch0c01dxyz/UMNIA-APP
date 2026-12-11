@@ -116,5 +116,9 @@ func parseAssertion(body []byte) (*protocol.ParsedCredentialAssertionData, []byt
 }
 
 func verifyAssertion(p *protocol.ParsedCredentialAssertionData, challenge string, key []byte) error {
-	return p.Verify(challenge, rpID, "", []string{origin}, nil, nil, protocol.TopOriginExplicitVerificationMode, false, true, true, key, protocol.SignaturePolicy{})
+	return verifyAssertionUV(p, challenge, key, true)
+}
+
+func verifyAssertionUV(p *protocol.ParsedCredentialAssertionData, challenge string, key []byte, requireUV bool) error {
+	return p.Verify(challenge, rpID, "", []string{origin}, nil, nil, protocol.TopOriginExplicitVerificationMode, false, requireUV, true, key, protocol.SignaturePolicy{})
 }

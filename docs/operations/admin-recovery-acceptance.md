@@ -113,4 +113,8 @@ The SHA-256 digest of the application walkthrough result is 247f25e5124d6b7c39ae
 
 At 06:54 UTC, the operator completed the targeted key-loss scenario on the same disposable account. Approval disabled the account and revoked its existing credential. The operator registered and proved a fresh credential on the same physical YubiKey 4. Sign-in with the new password and credential returned the original principal, and logout ended the session. The fixture verified that the old credential stayed revoked. The SHA-256 digest of the recovery result is `3a56f97350d4cc82b95b444cb7e82cf348b45b66284960785883f62346e525af`.
 
-The fixture used separate PostgreSQL approval and issuance roles. Issuance at a physical console and replacement with a second physical device remain unverified by this test. The two-account isolation check used virtual keys in PR #54.
+The fixture used separate PostgreSQL approval and issuance roles. The operator reused one physical device for this test. The two-account isolation check used virtual keys in PR #54.
+
+In a separate targeted recovery case, the operator ran the merged issuer as root at the Ubuntu guest console through Hyper-V VMConnect and confirmed that the code appeared. The same command had refused to run through SSH. The database recorded one successful approval by the recovery role and one successful issuance by the issuer role for the same case and principal. The approval was consumed. The unused test grant was revoked before the disposable database was stopped. The original Admin API and sign-in service remained active.
+
+Console verification result SHA-256: `2f529033f7e0eb902444ad2b728fc8e853fb244b6305d193c75d9b337892533b`. This run verified guest-console issuance. Redemption and physical-key re-enrollment were exercised in the preceding run with a separately issued test grant.

@@ -33,6 +33,7 @@ type inventoryStock struct {
 }
 
 type inventoryMovement struct {
+	ItemName    string `json:"item_name,omitempty"`
 	ID          string `json:"id"`
 	WorkspaceID string `json:"workspace_id"`
 	ItemID      string `json:"catalog_item_id"`
@@ -60,12 +61,13 @@ type inventoryRequest struct {
 const inventoryMovementColumns = `id, workspace_id, catalog_item_id, unit, kind, delta,
 	source_reference, COALESCE(reverses_id::text, ''), COALESCE(reason, ''), recorded_by, recorded_at`
 
-func scanInventoryMovement(row interface{ Scan(...any) error }) (inventoryMovement, error) {
+func scanInventoryMovement(row interface{ Scan(...any) error }, extra ...any) (inventoryMovement, error) {
 	var m inventoryMovement
 	var delta int64
 	var at time.Time
-	err := row.Scan(&m.ID, &m.WorkspaceID, &m.ItemID, &m.Unit, &m.Kind, &delta,
-		&m.Reference, &m.ReversesID, &m.Reason, &m.RecordedBy, &at, &m.Reversed)
+	fields := []any{&m.ID, &m.WorkspaceID, &m.ItemID, &m.Unit, &m.Kind, &delta,
+		&m.Reference, &m.ReversesID, &m.Reason, &m.RecordedBy, &at, &m.Reversed}
+	err := row.Scan(append(fields, extra...)...)
 	m.Delta = strconv.FormatInt(delta, 10)
 	m.Quantity = strings.TrimPrefix(m.Delta, "-")
 	m.RecordedAt = formatRentalTimeUTC(at)
@@ -176,8 +178,9 @@ func (s *server) handleListInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := tx.Query(`SELECT `+inventoryMovementColumns+`,
-		EXISTS(SELECT 1 FROM inventory_movements r WHERE r.workspace_id = m.workspace_id AND r.reverses_id = m.id)
-		FROM inventory_movements m WHERE workspace_id = $1 ORDER BY recorded_at DESC, id DESC LIMIT $2 OFFSET $3`, wsID, limit, offset)
+		EXISTS(SELECT 1 FROM inventory_movements r WHERE r.workspace_id = m.workspace_id AND r.reverses_id = m.id),
+        (SELECT c.name FROM catalog_items c WHERE c.workspace_id = m.workspace_id AND c.id = m.catalog_item_id)
+        FROM inventory_movements m WHERE workspace_id = $1 ORDER BY recorded_at DESC, id DESC LIMIT $2 OFFSET $3`, wsID, limit, offset)
 	if err != nil {
 		fail()
 		return
@@ -185,7 +188,9 @@ func (s *server) handleListInventory(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []inventoryMovement{}
 	for rows.Next() {
-		item, err := scanInventoryMovement(rows)
+		var itemName string
+		item, err := scanInventoryMovement(rows, &itemName)
+		item.ItemName = itemName
 		if err != nil {
 			fail()
 			return

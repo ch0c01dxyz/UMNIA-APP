@@ -22,10 +22,15 @@ const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
 const members = ref<MemberRow[]>([])
-const myRole = computed(() => {
-  const me = members.value.find(m => m.subject_id === session?.subjectId.value)
-  return me?.role ?? null
-})
+const myRole = ref<string | null>(null)
+const memberHeaders = ['Email', 'Peran', 'Status']
+const memberCells = (row: MemberRow) => [row.email, ROLE_LABEL[row.role] ?? row.role, row.status === 'active' ? 'Aktif' : row.status]
+const pageSize = 50
+const pageOffset = ref(0)
+const more = ref(false)
+const paging = ref(false)
+const pagingError = ref('')
+let generation = 0
 const canInvite = computed(() => myRole.value === 'owner' || myRole.value === 'manager')
 
 const inviteEmail = ref('')
@@ -48,20 +53,22 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  generation++
   inviteResult.value = null
 })
 
 async function load() {
   const s = session
   if (!s) return
+  const gen = ++generation
   loading.value = true
   pageError.value = null
   noPermission.value = false
   try {
     const ws = await apiFetch<Workspace>(s, `/api/workspaces/${wsId.value}`)
+    if (generation !== gen) return
     workspace.value = ws.data
-    const list = await apiFetch<{ members: MemberRow[] }>(s, `/api/workspaces/${wsId.value}/members`)
-    members.value = list.data.members
+    await loadMembers(0)
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       redirectToLogin(s, route.fullPath)
@@ -76,6 +83,33 @@ async function load() {
     else pageError.value = 'Terjadi kesalahan. Coba lagi.'
   } finally {
     loading.value = false
+  }
+}
+
+async function loadMembers(offset: number) {
+  const s = session
+  if (!s || paging.value) return
+  const gen = generation
+  const token = s.token.value
+  const ws = wsId.value
+  const current = () => gen === generation && ws === wsId.value && token === s.token.value
+  paging.value = true
+  pagingError.value = ''
+  try {
+    const { data } = await apiFetch<{ members: MemberRow[], current_role: string }>(s, `/api/workspaces/${ws}/members?limit=${pageSize}&offset=${offset}`)
+    if (!current()) return
+    myRole.value = data.current_role
+    more.value = data.members.length === pageSize
+    if (offset > pageOffset.value && !data.members.length) return
+    members.value = data.members
+    pageOffset.value = offset
+  } catch (e) {
+    if (!current()) return
+    if (e instanceof ApiError && e.status === 401) redirectToLogin(s, route.fullPath)
+    else if (e instanceof ApiError && e.status === 403) { noPermission.value = true; myRole.value = null; members.value = [] }
+    else pagingError.value = e instanceof ApiError ? e.message : 'Daftar anggota belum dapat dimuat.'
+  } finally {
+    if (current()) paging.value = false
   }
 }
 
@@ -160,11 +194,12 @@ function closeInvite() {
 
         <section class="card" aria-labelledby="members-heading">
           <h2 id="members-heading">Anggota</h2>
-          <ul class="plain">
-            <li v-for="m in members" :key="m.subject_id">
-              {{ m.email }} — {{ ROLE_LABEL[m.role] ?? m.role }}<span v-if="m.status !== 'active'"> ({{ m.status }})</span>
-            </li>
-          </ul>
+          <WorkspaceDataTable v-if="members.length" caption="Anggota workspace" :headers="memberHeaders">
+            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/members`" filename="anggota" :headers="memberHeaders" :cells="memberCells" collection="members" /></template>
+            <tr v-for="m in members" :key="m.subject_id"><td>{{ m.email }}</td><td>{{ ROLE_LABEL[m.role] ?? m.role }}</td><td>{{ m.status === 'active' ? 'Aktif' : m.status }}</td></tr>
+          </WorkspaceDataTable>
+          <p v-if="pagingError" role="alert">{{ pagingError }} <button type="button" class="btn btn-secondary" @click="loadMembers(pageOffset)">Coba lagi</button></p>
+          <TablePager :offset="pageOffset" :size="pageSize" :more="more" :busy="paging" @previous="loadMembers(pageOffset - pageSize)" @next="loadMembers(pageOffset + pageSize)" />
         </section>
 
         <section v-if="canInvite" class="card" aria-labelledby="invite-heading">

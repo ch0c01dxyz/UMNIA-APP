@@ -6,6 +6,7 @@ useHead({ title: 'Stok — UMNIA' })
 interface CatalogItem { id: string, sku: string, name: string, unit: string, status: string }
 interface Stock { catalog_item_id: string, sku: string, name: string, unit: string, quantity: string }
 interface Movement {
+  item_name?: string
   id: string
   catalog_item_id: string
   unit: string
@@ -32,18 +33,23 @@ const session = useNuxtApp().$session ?? null
 const wsId = computed(() => String(route.params.id ?? ''))
 const root = computed(() => `/api/workspaces/${wsId.value}`)
 const pageSize = 50
+const stockHeaders = ['Barang', 'Kode barang', 'Saldo', 'Satuan']
+const movementHeaders = ['Barang', 'Jenis mutasi', 'Jumlah', 'Satuan', 'Referensi', 'Waktu (UTC)', 'Alasan', 'Mutasi asal', 'Status']
+const stockCells = (row: Stock) => [row.name, row.sku, row.quantity, row.unit]
+const movementCells = (row: Movement) => [row.item_name ?? itemNames.value.get(row.catalog_item_id) ?? row.catalog_item_id,
+  labels[row.kind], row.delta, row.unit, row.source_reference, row.recorded_at, row.reason ?? '', row.reverses_id ?? '',
+  row.reversed ? 'Sudah dibalik' : 'Tercatat']
 const maxQuantity = '9223372036854775807'
 const labels = { receipt: 'Barang masuk', issue: 'Barang keluar', reversal: 'Pembalikan' }
-const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
 let generation = 0
 
 const stock = ref<Stock[]>([])
 const history = ref<Movement[]>([])
 const catalog = ref<CatalogItem[]>([])
 const sections = reactive({
-  stock: { loading: false, error: '', more: false },
-  history: { loading: false, error: '', more: false },
-  catalog: { loading: false, error: '', more: false }
+  stock: { loading: false, error: '', more: false, offset: 0 },
+  history: { loading: false, error: '', more: false, offset: 0 },
+  catalog: { loading: false, error: '', more: false, offset: 0 }
 })
 type Section = keyof typeof sections
 const access = ref(false)
@@ -88,7 +94,7 @@ function reset() {
   stock.value = []
   history.value = []
   catalog.value = []
-  for (const state of Object.values(sections)) Object.assign(state, { loading: false, error: '', more: false })
+  for (const state of Object.values(sections)) Object.assign(state, { loading: false, error: '', more: false, offset: 0 })
   access.value = canPost.value = canReverse.value = saving.value = false
   pending.value = original.value = null
   opener = null
@@ -103,11 +109,12 @@ function reset() {
   void load('catalog')
 }
 
-async function load(section: Section, append = false) {
+async function load(section: Section, append = false, back = false) {
   const ctx = context()
   const state = sections[section]
   if (!ctx || state.loading) return
-  const offset = append ? (section === 'stock' ? stock.value.length : section === 'history' ? history.value.length : catalog.value.length) : 0
+  const offset = back ? Math.max(0, state.offset - pageSize)
+    : append ? (section === 'catalog' ? catalog.value.length : state.offset + pageSize) : 0
   const query = `?limit=${pageSize}&offset=${offset}`
   state.loading = true
   state.error = ''
@@ -115,7 +122,12 @@ async function load(section: Section, append = false) {
     if (section === 'stock') {
       const { data } = await apiFetch<{ items: Stock[], can_post: boolean, can_reverse: boolean }>(ctx.session, `${ctx.path}/inventory/stock${query}`)
       if (!ctx.current()) return
-      stock.value = append ? [...stock.value, ...data.items] : data.items
+      if (append && data.items.length === 0) {
+        state.more = false
+        return
+      }
+      state.offset = offset
+      stock.value = data.items
       access.value = true
       canPost.value = data.can_post
       canReverse.value = data.can_reverse
@@ -123,7 +135,12 @@ async function load(section: Section, append = false) {
     } else if (section === 'history') {
       const { data } = await apiFetch<{ items: Movement[] }>(ctx.session, `${ctx.path}/inventory/movements${query}`)
       if (!ctx.current()) return
-      history.value = append ? [...history.value, ...data.items] : data.items
+      if (append && data.items.length === 0) {
+        state.more = false
+        return
+      }
+      state.offset = offset
+      history.value = data.items
       state.more = data.items.length === pageSize
     } else {
       const { data } = await apiFetch<{ items: CatalogItem[] }>(ctx.session, `${ctx.path}/catalog/items${query}`)
@@ -326,17 +343,16 @@ async function save() {
       <NuxtLink v-if="sections.stock.error && !access" :to="`/workspaces/${wsId}/modules`">Buka pengaturan fitur</NuxtLink>
       <template v-if="access">
         <p v-if="!stock.length && !sections.stock.loading">Belum ada barang yang tercatat.</p>
-        <ul class="records">
-          <li v-for="item in stock" :key="item.catalog_item_id">
-            <span>{{ item.name }} · {{ item.sku }}</span>
-            <strong>{{ item.quantity }} {{ item.unit }}</strong>
-          </li>
-        </ul>
+        <WorkspaceDataTable v-if="stock.length" caption="Saldo stok" :headers="stockHeaders">
+          <template #tools><TableExcelButton :path="root + '/inventory/stock'" filename="saldo-stok" :headers="stockHeaders" :cells="stockCells" /></template>
+          <tr v-for="item in stock" :key="item.catalog_item_id">
+            <td>{{ item.name }}</td><td>{{ item.sku }}</td><td>{{ item.quantity }}</td><td>{{ item.unit }}</td>
+          </tr>
+        </WorkspaceDataTable>
       </template>
-      <button v-if="sections.stock.more || sections.stock.error" type="button" class="btn btn-secondary"
-        :disabled="saving || sections.stock.loading" @click="load('stock', access && stock.length > 0)">
-        {{ sections.stock.error ? 'Muat ulang saldo' : 'Muat saldo berikutnya' }}
-      </button>
+      <button v-if="sections.stock.error" type="button" class="btn btn-secondary" :disabled="saving || sections.stock.loading" @click="load('stock')">Muat ulang saldo</button>
+      <TablePager :offset="sections.stock.offset" :size="pageSize" :more="sections.stock.more" :busy="saving || sections.stock.loading"
+        next-label="Muat saldo berikutnya" @previous="load('stock', false, true)" @next="load('stock', true)" />
     </section>
 
     <section class="card" aria-labelledby="stock-history">
@@ -344,36 +360,29 @@ async function save() {
       <p v-if="sections.history.loading" role="status">Memuat riwayat…</p>
       <p v-if="sections.history.error" role="alert">{{ sections.history.error }}</p>
       <p v-if="!history.length && !sections.history.loading && !sections.history.error">Belum ada mutasi.</p>
-      <ul class="records">
-        <li v-for="movement in history" :id="`movement-${movement.id}`" :key="movement.id" tabindex="-1">
-          <strong>{{ labels[movement.kind] }} · {{ movement.delta }} {{ movement.unit }}</strong>
-          <span>{{ itemNames.get(movement.catalog_item_id) ?? movement.catalog_item_id }} · {{ movement.source_reference }}</span>
-          <small><time :datetime="movement.recorded_at">{{ dateFormat.format(new Date(movement.recorded_at)) }}</time></small>
-          <span v-if="movement.reason">{{ movement.reason }}</span>
-          <span v-if="movement.reverses_id">
-            Mutasi asal
-            <a v-if="movementReferences.has(movement.reverses_id)" :href="`#movement-${movement.reverses_id}`">
-              {{ movementReferences.get(movement.reverses_id) }}
-            </a>
-            <template v-else>{{ movement.reverses_id }}</template>
-          </span>
-          <span v-if="movement.reversed">Sudah dibalik</span>
-          <button v-if="access && canReverse && !movement.reversed && movement.kind !== 'reversal'" type="button" class="btn btn-secondary"
-            :disabled="!!original || !!pending || saving" @click="openReversal(movement, $event)">Balik mutasi</button>
-        </li>
-      </ul>
-      <button v-if="sections.history.more || sections.history.error || pending?.uncertain" type="button" class="btn btn-secondary"
-        :disabled="saving || sections.history.loading" @click="load('history', sections.history.more && !pending?.uncertain)">
-        {{ sections.history.more && !pending?.uncertain ? 'Muat riwayat berikutnya' : 'Muat ulang riwayat' }}
-      </button>
+      <WorkspaceDataTable v-if="history.length" caption="Riwayat mutasi" :headers="[...movementHeaders, 'Tindakan']">
+        <template #tools><TableExcelButton :path="root + '/inventory/movements'" filename="riwayat-mutasi" :headers="movementHeaders" :cells="movementCells" /></template>
+        <tr v-for="movement in history" :id="`movement-${movement.id}`" :key="movement.id" tabindex="-1">
+          <td>{{ movement.item_name ?? itemNames.get(movement.catalog_item_id) ?? movement.catalog_item_id }}</td>
+          <td>{{ labels[movement.kind] }}</td><td>{{ movement.delta }}</td><td>{{ movement.unit }}</td>
+          <td>{{ movement.source_reference }}</td><td><time :datetime="movement.recorded_at">{{ movement.recorded_at }}</time></td>
+          <td>{{ movement.reason || '—' }}</td>
+          <td><a v-if="movement.reverses_id && movementReferences.has(movement.reverses_id)" :href="`#movement-${movement.reverses_id}`">{{ movementReferences.get(movement.reverses_id) }}</a>
+            <template v-else>{{ movement.reverses_id || '—' }}</template></td>
+          <td>{{ movement.reversed ? 'Sudah dibalik' : 'Tercatat' }}</td>
+          <td><button v-if="access && canReverse && !movement.reversed && movement.kind !== 'reversal'" type="button" class="btn btn-secondary"
+            :disabled="!!original || !!pending || saving" @click="openReversal(movement, $event)">Balik mutasi</button></td>
+        </tr>
+      </WorkspaceDataTable>
+      <button v-if="sections.history.error || pending?.uncertain" type="button" class="btn btn-secondary" :disabled="saving || sections.history.loading" @click="load('history')">Muat ulang riwayat</button>
+      <TablePager :offset="sections.history.offset" :size="pageSize" :more="sections.history.more" :busy="saving || sections.history.loading"
+        next-label="Muat riwayat berikutnya" @previous="load('history', false, true)" @next="load('history', true)" />
     </section>
   </main>
 </template>
 
 <style scoped>
-.records { list-style: none; padding: 0; margin: 0; }
-.records li { display: grid; justify-items: start; gap: .25rem; padding: .75rem 0; border-top: 1px solid var(--line); }
-li, dd { overflow-wrap: anywhere; }
+dd { overflow-wrap: anywhere; }
 dt { font-weight: 600; }
 dd { margin: 0 0 .5rem; }
 button + button { margin-inline-start: .5rem; }

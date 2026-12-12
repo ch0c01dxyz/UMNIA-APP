@@ -148,6 +148,7 @@ const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
 const items = ref<PriceRow[]>([])
+const pageOffset = ref(0)
 const nextOffset = ref(0)
 const hasMore = ref(false)
 const loadingMore = ref(false)
@@ -281,6 +282,7 @@ function denyRead(message: string) {
   catalogOffset.value = 0
   catalogExhausted.value = false
   catalogError.value = null
+  pageOffset.value = 0
   nextOffset.value = 0
   hasMore.value = false
   selectedItemId.value = ''
@@ -454,6 +456,7 @@ watch(selectedItemId, async (next, prev) => {
   loadingMore.value = false
   loadMoreError.value = null
   items.value = []
+  pageOffset.value = 0
   nextOffset.value = 0
   hasMore.value = false
   listLoaded.value = false
@@ -480,6 +483,7 @@ async function loadPricesPage(gen: number) {
     if (stale(gen)) return
     validateHistory(list.data.items)
     items.value = list.data.items
+    pageOffset.value = 0
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
     listLoaded.value = true
@@ -512,12 +516,12 @@ async function loadPricesPage(gen: number) {
   }
 }
 
-async function loadMore() {
+async function loadMore(back = false) {
   const s = session
-  if (!s || loadingMore.value || !hasMore.value || !selectedItemId.value) return
+  if (!s || loadingMore.value || (back ? pageOffset.value === 0 : !hasMore.value) || !selectedItemId.value) return
   const gen = listGen
   const myLoad = ++loadMoreGen
-  const wantOffset = nextOffset.value
+  const wantOffset = back ? Math.max(0, pageOffset.value - PAGE_LIMIT) : nextOffset.value
   const itemId = selectedItemId.value
   loadingMore.value = true
   loadMoreError.value = null
@@ -525,14 +529,12 @@ async function loadMore() {
     const res = await apiFetch<{ items: PriceRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items/${itemId}/prices?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
     if (stale(gen)) return
     validateHistory(res.data.items)
-    const seen = new Set(items.value.map(i => i.id))
-    for (const row of res.data.items) {
-      if (!seen.has(row.id)) {
-        items.value.push(row)
-        seen.add(row.id)
-      }
+    if (!back && res.data.items.length === 0) {
+      hasMore.value = false
+      return
     }
-    // Kursor dari jumlah mentah yang diterima, bukan panjang render.
+    items.value = res.data.items
+    pageOffset.value = wantOffset
     nextOffset.value = wantOffset + res.data.items.length
     hasMore.value = res.data.items.length === PAGE_LIMIT
   } catch (err) {
@@ -581,6 +583,7 @@ async function refreshPrices(failureMessage: string) {
     if (stale(gen)) return
     validateHistory(list.data.items)
     items.value = list.data.items
+    pageOffset.value = 0
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
     listLoaded.value = true
@@ -667,6 +670,7 @@ async function confirmSave(row: PriceRow, gen: number) {
   // Riwayat dikosongkan untuk dimuat ulang: tandai belum termuat supaya
   // jeda refresh tidak ditampilkan sebagai "Belum ada tarif.".
   listLoaded.value = false
+  pageOffset.value = 0
   nextOffset.value = 0
   hasMore.value = false
   await nextTick()
@@ -918,6 +922,10 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
+const tableHeaders = ['Harga', 'Periode', 'Berlaku sejak (UTC)', 'Berakhir (UTC)']
+function exportCells(row: PriceRow): string[] {
+  return [formatRateAmount(row.amount_minor, row.currency), periodLabels[row.billing_period], row.valid_from, row.valid_to ?? 'Sampai diganti']
+}
 </script>
 
 <template>
@@ -1152,18 +1160,17 @@ async function resendCreate() {
             </p>
             <p v-if="refreshing" role="status">Memuat daftar…</p>
             <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
-            <ul v-else class="plain">
-              <li v-for="p in items" :key="p.id">
-                <strong>{{ formatRateAmount(p.amount_minor, p.currency) }}</strong> · {{ periodLabels[p.billing_period] }}<br>
-                Berlaku {{ p.valid_from }} <template v-if="p.valid_to">sampai sebelum {{ p.valid_to }}</template><template v-else>sampai diganti</template> (UTC)
-              </li>
-            </ul>
+            <WorkspaceDataTable v-else caption="Riwayat tarif" :headers="tableHeaders">
+            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/catalog/items/${selectedItemId}/prices`" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
+            <tr v-for="row in items" :key="row.id">
+                <td>{{ formatRateAmount(row.amount_minor, row.currency) }}</td>
+                <td>{{ periodLabels[row.billing_period] }}</td>
+                <td>{{ row.valid_from }}</td>
+                <td>{{ row.valid_to ?? 'Sampai diganti' }}</td>
+            </tr>
+          </WorkspaceDataTable>
             <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-            <p v-if="hasMore">
-              <button type="button" class="btn btn-secondary" :disabled="loadingMore" @click="loadMore">
-                {{ loadingMore ? 'Memuat…' : 'Muat lebih' }}
-              </button>
-            </p>
+            <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
           </template>
         </section>
       </template>

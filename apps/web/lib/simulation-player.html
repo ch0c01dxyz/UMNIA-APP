@@ -7,8 +7,10 @@
 body.dark{--canvas:#1a1816;--card:#252321;--ink:#faf5f0;--muted:#c9c0b9;--line:#49413a;--action:#ffae70}
 header{display:flex;justify-content:space-between;gap:1rem;align-items:center;border-bottom:1px solid var(--line);padding:.85rem 1rem;background:var(--card)}header strong{letter-spacing:.12em}header small{color:var(--action);font-weight:700}main{max-width:52rem;margin:auto;padding:1.2rem}h1{font-size:clamp(1.3rem,4vw,2rem);margin:.3rem 0}p{color:var(--muted);margin:.3rem 0 1rem}button{color:var(--action);background:var(--card);border:1px solid var(--line);border-radius:.6rem;font:inherit;font-weight:650;min-height:44px;padding:.6rem 1rem}article{background:var(--card);border:1px solid var(--line);border-radius:.7rem;padding:1rem;margin:.6rem 0}ul{list-style:none;padding:0;margin:0;max-height:10rem;overflow:auto}li{display:flex;justify-content:space-between;gap:1rem;padding:.4rem 0;border-bottom:1px solid var(--line)}li span{overflow-wrap:anywhere}li strong{white-space:nowrap}h2{font-size:1rem;margin:.1rem 0 .5rem}.metric{font-size:1.4rem;color:var(--action)}
 #cursor{position:fixed;top:0;left:0;z-index:2;width:17px;height:23px;background:#dc5c0b;clip-path:polygon(0 0,100% 70%,55% 70%,35% 100%);pointer-events:none;transform:translate(24px,24px);transition:transform .65s ease-in-out}.selected{outline:3px solid var(--action)}@media(prefers-reduced-motion:reduce){#cursor{display:none}*{scroll-behavior:auto}}
+.entry{display:grid;gap:.3rem;font-size:.85rem;font-weight:650;margin:.65rem 0}.entry span{font-size:1rem;font-weight:500;background:var(--canvas);padding:.45rem .75rem;border-radius:.5rem;border:1px solid var(--line)}
+#section{font-size:.85rem;font-weight:650;color:var(--action)}#section:empty{display:none}
 </style></head>
-<body><header><strong>UMNIA</strong><small>DATA PERCOBAAN</small></header><main><p id="source"></p><h1 id="title"></h1><p id="hint"></p><div id="screen"></div><button type="button" id="next"></button></main><div id="cursor" aria-hidden="true"></div>
+<body><header><strong>UMNIA</strong><small>DATA PERCOBAAN</small></header><main><p id="source"></p><div id="section"></div><h1 id="title"></h1><p id="hint"></p><div id="screen"></div><button type="button" id="next"></button></main><div id="cursor" aria-hidden="true"></div>
 <script>
 'use strict'
 const modules = {
@@ -19,10 +21,35 @@ const modules = {
 const sources={workspace:'Salinan usaha Anda',example:'Contoh latihan',ai:'Contoh dari AI'}
 const byId=id=>document.getElementById(id)
 const currency=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR'})
-let dataset=null, step=0, timer=0, playing=true
+let dataset=null, step=0, timer=0, playing=true, fieldIndex=0
 function tell(type){parent.postMessage({type,step},'*')}
 function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
 function render(){
+  if(dataset.lesson){
+    fieldIndex=0
+    const lesson=dataset.lesson, current=lesson.steps[step]
+    byId('source').textContent='Contoh latihan'
+    byId('section').textContent=lesson.title+' · '+(step+1)+' / '+lesson.steps.length
+    byId('title').textContent=current.title
+    byId('hint').textContent=current.hint
+    byId('next').textContent=current.action
+    const screen=byId('screen')
+    screen.replaceChildren()
+    if(current.fields){
+      const card=document.createElement('article')
+      for(const [label,value] of current.fields){
+        const row=element('div',label)
+        row.className='entry'
+        const field=element('span',step===lesson.steps.length-1?value:'…')
+        field.dataset.value=value
+        row.append(field)
+        card.append(row)
+      }
+      screen.append(card)
+    }
+    tell('position')
+    return
+  }
   const [name,measure,unit]=modules[dataset.module]
   const inventory=dataset.module==='inventory.basic'
   byId('source').textContent=sources[dataset.source]
@@ -57,31 +84,43 @@ function render(){
 function schedule(){
   clearTimeout(timer)
   if(!playing||!dataset)return
+  const fields=dataset.lesson&&step<dataset.lesson.steps.length-1?byId('screen').querySelectorAll('.entry span'):[]
+  const field=fields[fieldIndex]
+  const target=field||byId('next')
+  const delay=field?1000:dataset.lesson?Math.max(4200,dataset.lesson.steps[step].hint.length*48):step===2?4500:2400
   timer=setTimeout(()=>{
-    const button=byId('next')
-    button.scrollIntoView({block:'nearest'})
-    const r=button.getBoundingClientRect()
+    target.scrollIntoView({block:'nearest'})
+    const r=target.getBoundingClientRect()
     byId('cursor').style.transform='translate('+Math.round(r.left+r.width*.65)+'px,'+Math.round(r.top+r.height*.6)+'px)'
-    button.classList.add('selected')
-    timer=setTimeout(()=>button.click(),850)
-  },step===2?4500:2400)
+    target.classList.add('selected')
+    timer=setTimeout(()=>{
+      target.classList.remove('selected')
+      if(field){
+        field.textContent=field.dataset.value
+        fieldIndex++
+        schedule()
+      }else target.click()
+    },750)
+  },delay)
 }
 byId('next').addEventListener('click',()=>{
   clearTimeout(timer)
   byId('next').classList.remove('selected')
   if(!dataset)return
-  if(step===2){dataset=null;document.body.replaceChildren();tell('complete');return}
+  if(step===(dataset.lesson?.steps.length??3)-1){dataset=null;document.body.replaceChildren();tell('complete');return}
   step++;render();schedule()
 })
 window.addEventListener('message',event=>{
   if(event.source!==parent)return
   const {type,payload}=event.data||{}
   if(type==='start'&&!dataset){
-    if(!payload||!Object.hasOwn(modules,payload.module)||!Object.hasOwn(sources,payload.source)||!Array.isArray(payload.items)||
+    if(!payload||!(Object.hasOwn(modules,payload.module)||(payload.lesson&&payload.module==='core'))||!Object.hasOwn(sources,payload.source)||!Array.isArray(payload.items)||
        !payload.items.every(r=>r&&typeof r.label==='string'&&Number.isSafeInteger(r.quantity)&&r.quantity>=0&&Number.isSafeInteger(r.unitPrice)&&r.unitPrice>=0))return
+    if(payload.lesson&&(!Array.isArray(payload.lesson.steps)||!payload.lesson.steps.length))return
     dataset=payload;document.body.classList.toggle('dark',payload.dark);render()
   }else if(!dataset)return
-  else if(type==='pause'){playing=false;clearTimeout(timer);byId('next').classList.remove('selected');return}
+  else if(type==='pause'){playing=false;clearTimeout(timer);document.querySelector('.selected')?.classList.remove('selected');return}
+  else if(type==='previous'){playing=false;clearTimeout(timer);step=Math.max(0,step-1);byId('next').classList.remove('selected');render();return}
   else if(type==='replay'){playing=true;step=0;byId('next').classList.remove('selected');render()}
   else if(type==='play')playing=true
   else return

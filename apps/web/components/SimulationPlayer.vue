@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import playerDocument from '~/lib/simulation-player.html?raw'
 
+import { trainingLessons, type TrainingLessonId } from '~/lib/trainingLessons'
+
 interface Dataset {
-  module: 'rental.basic' | 'inventory.basic' | 'finance.basic'
+  module: 'rental.basic' | 'inventory.basic' | 'finance.basic' | 'core'
   source: 'workspace' | 'example' | 'ai'
   items: { label: string, quantity: number, unitPrice: number }[]
 }
-const props = defineProps<{ dataset: Dataset }>()
+const props = defineProps<{ dataset: Dataset; lessonId?: TrainingLessonId }>()
+const lesson = computed(() => trainingLessons.find(item => item.id === props.lessonId))
 const emit = defineEmits<{ stop: [], complete: [] }>()
 const frame = ref<HTMLIFrameElement>()
 const playing = ref(true)
@@ -20,6 +23,7 @@ function start() {
   if (!active.value) return
   send('start', { module: props.dataset.module, source: props.dataset.source,
     items: props.dataset.items.map(({ label, quantity, unitPrice }) => ({ label, quantity, unitPrice })),
+    lesson: lesson.value ? JSON.parse(JSON.stringify(lesson.value)) : undefined,
     dark: document.documentElement.dataset.theme === 'dark' })
 }
 function end(reason: 'complete' | 'stop') {
@@ -47,8 +51,9 @@ onBeforeUnmount(() => window.removeEventListener('message', receive))
   <section v-if="active" class="demo-player" aria-label="Pemutar simulasi">
     <iframe ref="frame" title="Demonstrasi alur usaha" sandbox="allow-scripts" referrerpolicy="no-referrer" :srcdoc="playerDocument" @load="start" />
     <div class="player-controls">
-      <span aria-live="polite">Langkah {{ position + 1 }} dari 3</span>
+      <span aria-live="polite">Langkah {{ position + 1 }} dari {{ lesson?.steps.length ?? 3 }}</span>
       <button type="button" class="btn btn-secondary" :disabled="!ready" @click="toggle">{{ playing ? 'Jeda' : 'Lanjutkan' }}</button>
+      <button type="button" class="btn btn-secondary" :disabled="!ready || position === 0" @click="playing = false; send('previous')">Sebelumnya</button>
       <button type="button" class="btn btn-secondary" :disabled="!ready" @click="playing = true; send('replay')">Ulangi</button>
       <button type="button" class="btn" @click="end('stop')">Akhiri simulasi</button>
     </div>

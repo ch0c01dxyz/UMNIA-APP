@@ -116,6 +116,11 @@ async function prepare() {
       summary.push('Kondisi · '+outcomes[form.condition])
       step(contract+'/return',{outcome:form.condition},'return_client_request_id')
     }else if(kind.value==='handover'){
+      const from=Date.parse(selectedContract.value?.starts_at || '')
+      const to=Date.parse(selectedContract.value?.ends_at || '')
+      if(!Number.isFinite(from) || !Number.isFinite(to)) throw new Error('Periode sewa belum dapat diverifikasi.')
+      const now=Date.now()
+      if(now<from || now>=to) throw new Error('Serah terima dapat disimpan selama periode sewa. Periksa waktu mulai dan selesai kontrak.')
       const {data:agreed}=await apiFetch<{workspace_id:string,rental_contract_id:string}>(session,contract+'/agreed-price')
       if(agreed.workspace_id!==props.workspace || agreed.rental_contract_id!==picks.contract)throw new Error('Pastikan harga sewa sudah disepakati.')
       try {

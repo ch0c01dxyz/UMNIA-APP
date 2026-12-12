@@ -5002,11 +5002,11 @@ test.describe.serial('alur pemilik', () => {
 
   test('harga draf: uang eksak di atas 2^53 + nol + maksimum; batas 24 jam mikrodetik', async ({ page }) => {
     const { email, ws, token, customer } = await priceSetup(page, 'hp7b')
-    const cases: Array<{ tag: string, amount: string, from: string, to: string, unitsText: string, totalText: string }> = [
-      { tag: 'big', amount: '9007199254740993', from: '2047-01-01T00:00:00Z', to: '2047-01-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: Rp 9.007.199.254.740.993,00' },
-      { tag: 'zero', amount: '0', from: '2047-02-01T00:00:00Z', to: '2047-02-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: Rp 0,00' },
-      { tag: 'max', amount: '9223372036854775807', from: '2047-03-01T00:00:00Z', to: '2047-03-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: Rp 9.223.372.036.854.775.807,00' },
-      { tag: 'micro', amount: '150000', from: '2047-04-01T00:00:00Z', to: '2047-04-02T00:00:00.000001Z', unitsText: '2 unit 24 jam', totalText: 'Total: Rp 300.000,00' }
+    const cases: Array<{ tag: string, amount: string, from: string, to: string, units: number, totalText: string }> = [
+      { tag: 'big', amount: '9007199254740993', from: '2047-01-01T00:00:00Z', to: '2047-01-02T00:00:00Z', units: 1, totalText: 'Total: Rp 9.007.199.254.740.993,00' },
+      { tag: 'zero', amount: '0', from: '2047-02-01T00:00:00Z', to: '2047-02-02T00:00:00Z', units: 1, totalText: 'Total: Rp 0,00' },
+      { tag: 'max', amount: '9223372036854775807', from: '2047-03-01T00:00:00Z', to: '2047-03-02T00:00:00Z', units: 1, totalText: 'Total: Rp 9.223.372.036.854.775.807,00' },
+      { tag: 'micro', amount: '150000', from: '2047-04-01T00:00:00Z', to: '2047-04-02T00:00:00.000001Z', units: 2, totalText: 'Total: Rp 300.000,00' }
     ]
     await uiLogin(page, email)
     for (let i = 0; i < cases.length; i++) {
@@ -5016,14 +5016,14 @@ test.describe.serial('alur pemilik', () => {
       await seedPriceOne(page.request, ws, token, item.id, c.from.slice(0, 8) + '01T00:00:00Z', '2047-12-01T00:00:00Z', c.amount)
       const draft = await seedDraftOne(page.request, ws, token, customer.id, item.id, c.from, c.to)
       await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, email)
-      await expect(page.getByText(c.unitsText)).toBeVisible()
+      await expect(page.getByText(`${c.units} unit 24 jam`)).toBeVisible()
       await expect(page.getByText(c.totalText)).toBeVisible()
       await page.getByRole('button', { name: 'Catat harga ini' }).click()
       await page.getByRole('button', { name: 'Catat harga ini' }).click()
       await expect(page.getByRole('heading', { name: 'Harga tercatat' })).toBeVisible()
       const fact = await getFact(page, ws, draft.id, email)
       expect(fact.status).toBe(200)
-      expect(fact.body.total_minor).toBe(c.totalText.split(': ')[1].split(' unit')[0])
+      expect(fact.body.total_minor).toBe((BigInt(c.amount) * BigInt(c.units)).toString())
     }
   })
 

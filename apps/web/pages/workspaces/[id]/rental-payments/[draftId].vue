@@ -62,11 +62,13 @@ interface DraftRow { id: string, workspace_id: string, customer_id: string, cata
 interface CustomerRow { id: string, workspace_id: string, display_name: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 interface FactRow { id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, billing_period?: BillingPeriod, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
-interface PaymentProposalRow { id: string, rental_contract_id: string, rental_agreed_price_id: string, amount_minor: string, currency: string, method: string, reference: string | null, proposed_by: string, proposed_at: string, client_request_id: string, status: string }
-interface PaymentRow { id: string, rental_contract_id: string, rental_agreed_price_id: string, proposal_id: string, amount_minor: string, currency: string, method: string, reference: string | null, proposed_by: string, proposed_at: string, approved_by: string, approved_at: string, client_request_id: string, reversed: boolean, reversal_id: string | null }
+type ExcessAction = 'change' | 'deposit'
+interface Allocation { tendered_minor?: string, excess_action?: ExcessAction }
+interface PaymentProposalRow extends Allocation { id: string, rental_contract_id: string, rental_agreed_price_id: string, amount_minor: string, currency: string, method: string, reference: string | null, proposed_by: string, proposed_at: string, client_request_id: string, status: string }
+interface PaymentRow extends Allocation { id: string, rental_contract_id: string, rental_agreed_price_id: string, proposal_id: string, amount_minor: string, currency: string, method: string, reference: string | null, proposed_by: string, proposed_at: string, approved_by: string, approved_at: string, client_request_id: string, reversed: boolean, reversal_id: string | null }
 interface ReversalProposalRow { id: string, payment_id: string, rental_contract_id: string, reason: string, proposed_by: string, proposed_at: string, client_request_id: string, status: string }
 interface ReversalRow { id: string, payment_id: string, rental_contract_id: string, reversal_proposal_id: string, reason: string, proposed_by: string, proposed_at: string, approved_by: string, approved_at: string, client_request_id: string }
-interface HistoryRow { rental_contract_id: string, rental_agreed_price_id: string, currency: string, total_minor: string, paid_minor: string, outstanding_minor: string, payments: PaymentRow[], reversals: ReversalRow[], pending_payment_proposals: PaymentProposalRow[], pending_reversal_proposals: ReversalProposalRow[] }
+interface HistoryRow { customer_deposit_balance_minor?: string, rental_contract_id: string, rental_agreed_price_id: string, currency: string, total_minor: string, paid_minor: string, outstanding_minor: string, payments: PaymentRow[], reversals: ReversalRow[], pending_payment_proposals: PaymentProposalRow[], pending_reversal_proposals: ReversalProposalRow[] }
 
 const PAGE_LIMIT = 50
 const PICKER_PAGE = 100
@@ -195,13 +197,26 @@ function isValidFactRow(row: unknown, ws: string, draftId: string): row is FactR
   return true
 }
 
+function validAllocation(p: PaymentProposalRow | PaymentRow): boolean {
+  if (p.tendered_minor === undefined && p.excess_action === undefined) return true
+  return isPositiveMoney(p.tendered_minor) && BigInt(p.tendered_minor) > BigInt(p.amount_minor) &&
+    (p.excess_action === 'deposit' || (p.method === 'cash' && p.excess_action === 'change'))
+}
+
+function allocationText(a: Allocation, applied: string, currency: string): string {
+  if (!a.tendered_minor || !a.excess_action) return ''
+  const excess = (BigInt(a.tendered_minor) - BigInt(applied)).toString()
+  const label = a.excess_action === 'change' ? 'Kembalian tunai' : 'Deposit pelanggan'
+  return `Diterima ${formatRateAmount(a.tendered_minor, currency)} · ${label} ${formatRateAmount(excess, currency)}`
+}
+
 function isValidPaymentProposalRow(row: unknown, draftId: string): row is PaymentProposalRow {
   if (!row || typeof row !== 'object') return false
   const p = row as PaymentProposalRow
   if (typeof p.id !== 'string' || !UUID_RE.test(p.id)) return false
   if (typeof p.rental_contract_id !== 'string' || p.rental_contract_id.toLowerCase() !== draftId.toLowerCase()) return false
   if (typeof p.rental_agreed_price_id !== 'string' || !UUID_RE.test(p.rental_agreed_price_id)) return false
-  if (!isPositiveMoney(p.amount_minor)) return false
+  if (!isPositiveMoney(p.amount_minor) || !validAllocation(p)) return false
   if (typeof p.currency !== 'string' || !CURRENCY_RE.test(p.currency)) return false
   if (p.method !== 'cash' && p.method !== 'transfer') return false
   if (!isValidReference(p.reference)) return false
@@ -227,7 +242,7 @@ function isValidPaymentRow(row: unknown, draftId: string): row is PaymentRow {
   if (typeof p.rental_contract_id !== 'string' || p.rental_contract_id.toLowerCase() !== draftId.toLowerCase()) return false
   if (typeof p.rental_agreed_price_id !== 'string' || !UUID_RE.test(p.rental_agreed_price_id)) return false
   if (typeof p.proposal_id !== 'string' || !UUID_RE.test(p.proposal_id)) return false
-  if (!isPositiveMoney(p.amount_minor)) return false
+  if (!isPositiveMoney(p.amount_minor) || !validAllocation(p)) return false
   if (typeof p.currency !== 'string' || !CURRENCY_RE.test(p.currency)) return false
   if (p.method !== 'cash' && p.method !== 'transfer') return false
   if (!isValidReference(p.reference)) return false
@@ -301,6 +316,7 @@ function isValidHistoryRow(row: unknown, draftId: string, expectedFact: FactRow 
   if (expectedFact && (!sameId(h.rental_agreed_price_id, expectedFact.id) ||
     h.currency !== expectedFact.currency || h.total_minor !== expectedFact.total_minor)) return false
   if (typeof h.currency !== 'string' || !CURRENCY_RE.test(h.currency)) return false
+  if (h.customer_deposit_balance_minor !== undefined && (typeof h.customer_deposit_balance_minor !== 'string' || !MONEY_RE.test(h.customer_deposit_balance_minor))) return false
   if (!isCanonicalMoney(h.total_minor) || !isCanonicalMoney(h.paid_minor) || !isCanonicalMoney(h.outstanding_minor)) return false
   if (!Array.isArray(h.payments) || !Array.isArray(h.reversals) ||
     !Array.isArray(h.pending_payment_proposals) || !Array.isArray(h.pending_reversal_proposals)) return false
@@ -350,7 +366,7 @@ function isValidDraftBasic(row: unknown, ws: string, draftId: string): row is Dr
 // (sukses, galat, nextTick, refresh) tidak boleh menyentuh halaman/sesi/
 // daftar pengganti. *LoadGen: kepemilikan flag busy — finally basi tidak
 // boleh menghapus busy milik permintaan baru.
-interface PropAttempt {
+interface PropAttempt extends Allocation {
   key: string
   workspaceId: string
   draftId: string
@@ -366,7 +382,7 @@ interface PropAttempt {
   toIso: string
 }
 
-interface ApprAttempt {
+interface ApprAttempt extends Allocation {
   key: string
   workspaceId: string
   draftId: string
@@ -423,6 +439,7 @@ function isValidProposalForAttempt(row: unknown, a: PropAttempt): row is Payment
   const p = row as PaymentProposalRow
   return p.client_request_id === a.key &&
     p.rental_agreed_price_id.toLowerCase() === a.factId.toLowerCase() &&
+    p.tendered_minor === a.tendered_minor && p.excess_action === a.excess_action &&
     p.amount_minor === a.amount && p.currency === a.currency &&
     p.method === a.method && p.reference === a.reference &&
     p.proposed_by === a.actorId
@@ -430,6 +447,7 @@ function isValidProposalForAttempt(row: unknown, a: PropAttempt): row is Payment
 
 function matchesPaymentFields(row: PaymentProposalRow | PaymentRow, attempt: ApprAttempt): boolean {
   return sameId(row.rental_contract_id, attempt.draftId) && sameId(row.rental_agreed_price_id, attempt.factId) &&
+    row.tendered_minor === attempt.tendered_minor && row.excess_action === attempt.excess_action &&
     row.amount_minor === attempt.amount && row.currency === attempt.currency &&
     row.method === attempt.method && row.reference === attempt.reference &&
     sameId(row.proposed_by, attempt.proposedBy) && parseServerInstant(row.proposed_at) === parseServerInstant(attempt.proposedAt)
@@ -541,6 +559,13 @@ const catalogStarted = ref(false)
 const catalogById = computed(() => new Map(catalogRows.value.map(r => [r.id, r])))
 
 const amountInput = ref('')
+const cashExcessAction = ref<ExcessAction | null>(null)
+const enteredExcess = computed(() => {
+  const amount = amountInput.value.trim()
+  if (!history.value || !isPositiveMoney(amount)) return 0n
+  const excess = BigInt(amount) - BigInt(history.value.outstanding_minor)
+  return excess > 0n ? excess : 0n
+})
 const methodInput = ref<'cash' | 'transfer'>('cash')
 const referenceInput = ref('')
 const reversalReasonInput = ref('')
@@ -872,6 +897,7 @@ function resetState() {
   catalogLoading.value = false
   catalogStarted.value = false
   amountInput.value = ''
+  cashExcessAction.value = null
   methodInput.value = 'cash'
   referenceInput.value = ''
   reversalReasonInput.value = ''
@@ -1377,6 +1403,7 @@ async function completeStage(stage: PaymentStage, gen: number, source: Completio
 function confirmProp(gen: number, source: CompletionSource): Promise<void> {
   clearPropStage()
   amountInput.value = ''
+  cashExcessAction.value = null
   referenceInput.value = ''
   return completeStage('proposal', gen, source)
 }
@@ -1419,6 +1446,23 @@ function clearApprovalNotices(): void {
   paymentReversedElsewhere.value = null
 }
 
+function proposalNeedsNewSplit(p: PaymentProposalRow): boolean {
+  if (!history.value) return false
+  const due = BigInt(history.value.outstanding_minor)
+  return BigInt(p.amount_minor) > due || (!!p.excess_action && BigInt(p.amount_minor) !== due)
+}
+
+async function prepareReplacement(p: PaymentProposalRow) {
+  if (!writeReadsReady.value || propAttempt.value || !proposalNeedsNewSplit(p) || history.value?.outstanding_minor === '0') return
+  amountInput.value = p.tendered_minor ?? p.amount_minor
+  methodInput.value = p.method === 'cash' ? 'cash' : 'transfer'
+  cashExcessAction.value = null
+  referenceInput.value = p.reference ?? ''
+  propFormError.value = null
+  await nextTick()
+  document.getElementById('pay-amount')?.focus()
+}
+
 function openPropConfirmation() {
   if (!writeReadsReady.value || propAttempt.value) return
   const ctx = attemptContext()
@@ -1426,6 +1470,15 @@ function openPropConfirmation() {
   const amount = amountInput.value.trim()
   if (!isPositiveMoney(amount)) {
     propFormError.value = 'Nominal wajib angka kanonis positif (tanpa nol di depan, tanpa pemisah).'
+    return
+  }
+  if (history.value.outstanding_minor === '0') {
+    propFormError.value = 'Tagihan sewa ini sudah lunas.'
+    return
+  }
+  const excessAction = methodInput.value === 'transfer' ? 'deposit' : cashExcessAction.value
+  if (enteredExcess.value > 0n && !excessAction) {
+    propFormError.value = 'Pilih kembalian tunai atau deposit pelanggan.'
     return
   }
   const reference = referenceInput.value === '' ? null : referenceInput.value
@@ -1439,7 +1492,8 @@ function openPropConfirmation() {
     draftId: draftId.value,
     actorId: session?.subjectId.value ?? '',
     factId: fact.value.id,
-    amount,
+    amount: enteredExcess.value > 0n ? history.value.outstanding_minor : amount,
+    ...(enteredExcess.value > 0n && excessAction ? { tendered_minor: amount, excess_action: excessAction } : {}),
     currency: fact.value.currency,
     method: methodInput.value,
     reference,
@@ -1457,7 +1511,7 @@ function openPropConfirmation() {
 }
 
 function openApprConfirmation(p: PaymentProposalRow) {
-  if (apprAttempt.value || !writeReadsReady.value) return
+  if (apprAttempt.value || !writeReadsReady.value || proposalNeedsNewSplit(p)) return
   if (!isOwner.value) return
   const ctx = attemptContext()
   if (!ctx) return
@@ -1471,6 +1525,8 @@ function openApprConfirmation(p: PaymentProposalRow) {
     proposedBy: p.proposed_by,
     proposedAt: p.proposed_at,
     amount: p.amount_minor,
+    tendered_minor: p.tendered_minor,
+    excess_action: p.excess_action,
     currency: p.currency,
     method: p.method,
     reference: p.reference,
@@ -1619,7 +1675,7 @@ async function submitProp(resend = false) {
   try {
     const { status, data } = await apiFetch<PaymentProposalRow>(s, `/api/workspaces/${a.workspaceId}/rental/contracts/${a.draftId}/payment-proposals`, {
       method: 'POST',
-      body: { amount_minor: a.amount, currency: a.currency, method: a.method, reference: a.reference },
+      body: { tendered_minor: a.tendered_minor, excess_action: a.excess_action, amount_minor: a.amount, currency: a.currency, method: a.method, reference: a.reference },
       idempotencyKey: a.key
     })
     if (staleProp(gen) || !isCurrentAttempt(a)) return
@@ -1972,7 +2028,7 @@ async function resendRevAppr() {
           <h2 id="payments-heading" ref="paymentsHeading" tabindex="-1">Pembayaran</h2>
           <div role="status" aria-atomic="true">
             <p v-if="paymentPostedElsewhere">
-              Usulan {{ paymentPostedElsewhere.amount }} unit tarif · {{ paymentPostedElsewhere.currency }} (ID: {{ paymentPostedElsewhere.proposalId }}).
+              Usulan {{ formatRateAmount(paymentPostedElsewhere.amount, paymentPostedElsewhere.currency) }} (ID: {{ paymentPostedElsewhere.proposalId }}).
               <span>Pembayaran untuk usulan ini sudah dicatat melalui permintaan lain.</span>
             </p>
             <p v-if="paymentReversedElsewhere">
@@ -1985,9 +2041,10 @@ async function resendRevAppr() {
           </p>
           <p v-if="historyLoading" role="status">Memuat riwayat pembayaran…</p>
           <div v-else-if="history && historyLinksVerified">
-            <p>Jumlah harga disepakati (plafon acuan internal): {{ history.total_minor }} unit tarif · {{ history.currency }}</p>
-            <p>Pembayaran posted aktif: {{ history.paid_minor }} unit tarif · {{ history.currency }}</p>
-            <p>Sisa plafon acuan: {{ history.outstanding_minor }} unit tarif · {{ history.currency }}</p>
+            <p>Harga sewa: {{ formatRateAmount(history.total_minor, history.currency) }}</p>
+            <p>Sudah dibayar: {{ formatRateAmount(history.paid_minor, history.currency) }}</p>
+            <p>Sisa tagihan: {{ formatRateAmount(history.outstanding_minor, history.currency) }}</p>
+            <p v-if="history.customer_deposit_balance_minor !== undefined">Saldo deposit pelanggan: {{ formatRateAmount(history.customer_deposit_balance_minor, history.currency) }}</p>
             <p class="hint">
               Total dihitung server dari catatan yang sudah dicatat untuk draf ini. Usulan yang masih menunggu
               persetujuan tidak menambah total posted. Pembalikan membatalkan catatan pembayaran (bukan
@@ -1998,9 +2055,13 @@ async function resendRevAppr() {
               <h3>Usulan pembayaran menunggu persetujuan</h3>
               <ul>
                 <li v-for="p in history.pending_payment_proposals" :key="p.id">
-                  <p>Usulan pembayaran: {{ p.amount_minor }} unit tarif · {{ p.currency }} — {{ methodLabel(p.method) }}<span v-if="p.reference"> · {{ p.reference }}</span><br>Diusulkan: {{ p.proposed_at }} (UTC)</p>
-                  <p v-if="!isOwner">Menunggu persetujuan Pemilik.</p>
-                  <p v-if="isOwner && !apprAttempt" data-payment-stage="approval">
+                  <p>Usulan pembayaran: {{ formatRateAmount(p.amount_minor, p.currency) }} — {{ methodLabel(p.method) }} <span v-if="p.excess_action">· {{ allocationText(p, p.amount_minor, p.currency) }}</span><span v-if="p.reference"> · {{ p.reference }}</span><br>Diusulkan: {{ p.proposed_at }} (UTC)</p>
+                  <template v-if="proposalNeedsNewSplit(p)">
+                    <p>Nominal usulan lama berbeda dari sisa tagihan.</p>
+                    <button v-if="history.outstanding_minor !== '0'" type="button" class="btn btn-secondary" :disabled="!writeReadsReady || !!propAttempt" @click="prepareReplacement(p)">Atur kelebihan pembayaran</button>
+                  </template>
+                  <p v-else-if="!isOwner">Menunggu persetujuan Pemilik.</p>
+                  <p v-else-if="!apprAttempt" data-payment-stage="approval">
                     <button type="button" class="btn" :disabled="!writeReadsReady || apprBusy" @click="openApprConfirmation(p)">Setujui</button>
                   </p>
                 </li>
@@ -2011,7 +2072,7 @@ async function resendRevAppr() {
               <h3>Pembayaran yang sudah dicatat</h3>
               <ul>
                 <li v-for="pay in history.payments" :key="pay.id">
-                  <p>{{ pay.amount_minor }} unit tarif · {{ pay.currency }} — {{ methodLabel(pay.method) }}<span v-if="pay.reference"> · {{ pay.reference }}</span><br>Disetujui: {{ pay.approved_at }} (UTC)</p>
+                  <p>{{ formatRateAmount(pay.amount_minor, pay.currency) }} — {{ methodLabel(pay.method) }} <span v-if="pay.excess_action">· {{ allocationText(pay, pay.amount_minor, pay.currency) }}</span><span v-if="pay.reference"> · {{ pay.reference }}</span><br>Disetujui: {{ pay.approved_at }} (UTC)</p>
                   <p v-if="pay.reversed"><strong>Dibatalkan</strong></p>
                   <p v-if="!pay.reversed && !revPropAttempt" data-payment-stage="reversal-proposal">
                     <button type="button" class="btn" :disabled="!writeReadsReady || revPropBusy" @click="openRevPropConfirmation(pay)">Usulkan pembalikan</button>
@@ -2053,7 +2114,7 @@ async function resendRevAppr() {
 
           <div v-if="(historyLinksVerified || historyLoading) && fact" data-payment-stage="proposal">
             <p>
-              <label for="pay-amount">Nominal (unit tersimpan)</label>
+              <label for="pay-amount">Jumlah diterima</label>
               <input id="pay-amount" v-model="amountInput" inputmode="numeric" :disabled="propBusy || !!propAttempt">
             </p>
             <p>
@@ -2063,6 +2124,15 @@ async function resendRevAppr() {
                 <option value="transfer">Transfer</option>
               </select>
             </p>
+            <template v-if="history && enteredExcess > 0n && history.outstanding_minor !== '0'">
+              <p>Untuk sewa {{ formatRateAmount(history.outstanding_minor, history.currency) }} · Kelebihan {{ formatRateAmount(enteredExcess.toString(), history.currency) }}</p>
+              <fieldset v-if="methodInput === 'cash'" :disabled="propBusy || !!propAttempt">
+                <legend>Penanganan kelebihan tunai</legend>
+                <label><input v-model="cashExcessAction" type="radio" name="excess-action" value="change"> Kembalian tunai</label>
+                <label><input v-model="cashExcessAction" type="radio" name="excess-action" value="deposit"> Deposit pelanggan</label>
+              </fieldset>
+              <p v-else>Kelebihan transfer masuk ke deposit pelanggan setelah pembayaran disetujui.</p>
+            </template>
             <p>
               <label for="pay-reference">Referensi (opsional)</label>
               <input id="pay-reference" v-model="referenceInput" :disabled="propBusy || !!propAttempt">
@@ -2078,7 +2148,7 @@ async function resendRevAppr() {
                 {{ propAttempt.customerLabel }} — {{ propAttempt.itemLabel }}. Periode yang dicatat:
                 mulai {{ propAttempt.fromIso }}; berakhir {{ propAttempt.toIso }} (UTC).
               </p>
-              <p>Nominal: {{ propAttempt.amount }} unit tarif · {{ propAttempt.currency }} — {{ methodLabel(propAttempt.method) }}<span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span></p>
+              <p>Nominal: {{ formatRateAmount(propAttempt.amount, propAttempt.currency) }} — {{ methodLabel(propAttempt.method) }} <span v-if="propAttempt.excess_action">· {{ allocationText(propAttempt, propAttempt.amount, propAttempt.currency) }}</span><span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span></p>
               <p>
                 Usulan pembayaran mencatat pembayaran untuk draf ini. Pembayaran hanya tercatat sesudah
                 disetujui Pemilik.
@@ -2102,7 +2172,7 @@ async function resendRevAppr() {
               </p>
               <p v-if="propAttempt">
                 Permintaan yang belum pasti: {{ propAttempt.customerLabel }} — {{ propAttempt.itemLabel }}.
-                Nominal: {{ propAttempt.amount }} unit tarif · {{ propAttempt.currency }} — {{ methodLabel(propAttempt.method) }}<span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span>.
+                Nominal: {{ formatRateAmount(propAttempt.amount, propAttempt.currency) }} — {{ methodLabel(propAttempt.method) }} <span v-if="propAttempt.excess_action">· {{ allocationText(propAttempt, propAttempt.amount, propAttempt.currency) }}</span><span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span>.
                 Periode yang dicatat: mulai {{ propAttempt.fromIso }}; berakhir {{ propAttempt.toIso }} (UTC).
               </p>
               <p v-if="propReplayError" class="field-error">Kirim ulang ditolak: {{ propReplayError }}</p>
@@ -2123,7 +2193,7 @@ async function resendRevAppr() {
               </p>
               <p v-if="propAttempt">
                 Permintaan yang belum pasti: {{ propAttempt.customerLabel }} — {{ propAttempt.itemLabel }}.
-                Nominal: {{ propAttempt.amount }} unit tarif · {{ propAttempt.currency }} — {{ methodLabel(propAttempt.method) }}<span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span>.
+                Nominal: {{ formatRateAmount(propAttempt.amount, propAttempt.currency) }} — {{ methodLabel(propAttempt.method) }} <span v-if="propAttempt.excess_action">· {{ allocationText(propAttempt, propAttempt.amount, propAttempt.currency) }}</span><span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span>.
                 Periode yang dicatat: mulai {{ propAttempt.fromIso }}; berakhir {{ propAttempt.toIso }} (UTC).
               </p>
               <p>
@@ -2139,7 +2209,7 @@ async function resendRevAppr() {
                 {{ apprAttempt.customerLabel }} — {{ apprAttempt.itemLabel }}. Periode yang dicatat:
                 mulai {{ apprAttempt.fromIso }}; berakhir {{ apprAttempt.toIso }} (UTC).
               </p>
-              <p>Nominal: {{ apprAttempt.amount }} unit tarif · {{ apprAttempt.currency }} — {{ methodLabel(apprAttempt.method) }}<span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span></p>
+              <p>Nominal: {{ formatRateAmount(apprAttempt.amount, apprAttempt.currency) }} — {{ methodLabel(apprAttempt.method) }} <span v-if="apprAttempt.excess_action">· {{ allocationText(apprAttempt, apprAttempt.amount, apprAttempt.currency) }}</span><span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span></p>
               <p>
                 Persetujuan mencatat pembayaran ini sebagai pembayaran posted aktif. Pastikan nominal,
                 metode, dan referensi sudah benar sebelum menyetujui.
@@ -2163,7 +2233,7 @@ async function resendRevAppr() {
               </p>
               <p v-if="apprAttempt">
                 Permintaan yang belum pasti: {{ apprAttempt.customerLabel }} — {{ apprAttempt.itemLabel }}.
-                Nominal: {{ apprAttempt.amount }} unit tarif · {{ apprAttempt.currency }} — {{ methodLabel(apprAttempt.method) }}<span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span>.
+                Nominal: {{ formatRateAmount(apprAttempt.amount, apprAttempt.currency) }} — {{ methodLabel(apprAttempt.method) }} <span v-if="apprAttempt.excess_action">· {{ allocationText(apprAttempt, apprAttempt.amount, apprAttempt.currency) }}</span><span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span>.
                 Periode yang dicatat: mulai {{ apprAttempt.fromIso }}; berakhir {{ apprAttempt.toIso }} (UTC).
               </p>
               <p v-if="apprReplayError" class="field-error">Kirim ulang ditolak: {{ apprReplayError }}</p>
@@ -2184,7 +2254,7 @@ async function resendRevAppr() {
               </p>
               <p v-if="apprAttempt">
                 Permintaan yang belum pasti: {{ apprAttempt.customerLabel }} — {{ apprAttempt.itemLabel }}.
-                Nominal: {{ apprAttempt.amount }} unit tarif · {{ apprAttempt.currency }} — {{ methodLabel(apprAttempt.method) }}<span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span>.
+                Nominal: {{ formatRateAmount(apprAttempt.amount, apprAttempt.currency) }} — {{ methodLabel(apprAttempt.method) }} <span v-if="apprAttempt.excess_action">· {{ allocationText(apprAttempt, apprAttempt.amount, apprAttempt.currency) }}</span><span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span>.
                 Periode yang dicatat: mulai {{ apprAttempt.fromIso }}; berakhir {{ apprAttempt.toIso }} (UTC).
               </p>
               <p>
@@ -2200,7 +2270,7 @@ async function resendRevAppr() {
                 {{ revPropAttempt.customerLabel }} — {{ revPropAttempt.itemLabel }}. Periode yang dicatat:
                 mulai {{ revPropAttempt.fromIso }}; berakhir {{ revPropAttempt.toIso }} (UTC).
               </p>
-              <p>Pembayaran: {{ revPropAttempt.paymentAmount }} unit tarif · {{ revPropAttempt.currency }}</p>
+              <p>Pembayaran: {{ formatRateAmount(revPropAttempt.paymentAmount, revPropAttempt.currency) }}</p>
               <p>
                 Pembalikan penuh membatalkan catatan pembayaran ini. Ini bukan pengembalian uang, dan
                 pembalikan hanya tercatat sesudah disetujui Pemilik.
@@ -2229,7 +2299,7 @@ async function resendRevAppr() {
               </p>
               <p v-if="revPropAttempt">
                 Permintaan yang belum pasti: {{ revPropAttempt.customerLabel }} — {{ revPropAttempt.itemLabel }}.
-                Pembayaran: {{ revPropAttempt.paymentAmount }} unit tarif · {{ revPropAttempt.currency }}.
+                Pembayaran: {{ formatRateAmount(revPropAttempt.paymentAmount, revPropAttempt.currency) }}.
                 Alasan: {{ revPropAttempt.reason }}.
                 Periode yang dicatat: mulai {{ revPropAttempt.fromIso }}; berakhir {{ revPropAttempt.toIso }} (UTC).
               </p>
@@ -2251,7 +2321,7 @@ async function resendRevAppr() {
               </p>
               <p v-if="revPropAttempt">
                 Permintaan yang belum pasti: {{ revPropAttempt.customerLabel }} — {{ revPropAttempt.itemLabel }}.
-                Pembayaran: {{ revPropAttempt.paymentAmount }} unit tarif · {{ revPropAttempt.currency }}.
+                Pembayaran: {{ formatRateAmount(revPropAttempt.paymentAmount, revPropAttempt.currency) }}.
                 Alasan: {{ revPropAttempt.reason }}.
                 Periode yang dicatat: mulai {{ revPropAttempt.fromIso }}; berakhir {{ revPropAttempt.toIso }} (UTC).
               </p>

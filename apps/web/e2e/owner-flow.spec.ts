@@ -1,3 +1,4 @@
+import { formatRateAmount } from '../lib/billingPeriod'
 // Alur pemilik end-to-end di browser NYATA melawan web + business-api +
 // PG native terisolasi (umnia_e2e). Langkah pengguna memakai UI +
 // proxy same-origin; psql HANYA untuk setup/fault injection. Grant
@@ -6661,15 +6662,15 @@ test.describe.serial('alur pemilik', () => {
       .and(page.locator(`a[href="/workspaces/${ws}/rental-payments/${draft.id}"]`)).click()
     await expect(page).toHaveURL(new RegExp(`/workspaces/${ws}/rental-payments/${draft.id}`))
     await expect(page.locator('h1')).toHaveText('Pembayaran')
-    await expect(page.getByText('Jumlah harga disepakati (plafon acuan internal): 300000 unit tarif · IDR')).toBeVisible()
-    await expect(page.getByText('Pembayaran posted aktif: 0 unit tarif · IDR')).toBeVisible()
-    await expect(page.getByText('Sisa plafon acuan: 300000 unit tarif · IDR')).toBeVisible()
-    await page.getByLabel('Nominal (unit tersimpan)').fill('100000')
+    await expect(page.getByText('Harga sewa: Rp 300.000,00')).toBeVisible()
+    await expect(page.getByText('Sudah dibayar: Rp 0,00')).toBeVisible()
+    await expect(page.getByText('Sisa tagihan: Rp 300.000,00')).toBeVisible()
+    await page.getByLabel('Jumlah diterima').fill('100000')
     await page.getByLabel('Metode').selectOption('transfer')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi usulan pembayaran' })).toBeVisible()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
-    await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Usulan pembayaran: Rp 100.000,00')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Setujui' })).toHaveCount(0)
     await expect(page.getByText('Menunggu persetujuan Pemilik.')).toBeVisible()
     const hist1 = await getPayments(page, ws, draft.id, email)
@@ -6679,12 +6680,12 @@ test.describe.serial('alur pemilik', () => {
     await uiLogout(page)
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
-    await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Usulan pembayaran: Rp 100.000,00')).toBeVisible()
     await page.getByRole('button', { name: 'Setujui' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi persetujuan pembayaran' })).toBeVisible()
     await page.getByRole('button', { name: 'Setujui' }).click()
-    await expect(page.getByText('Pembayaran posted aktif: 100000 unit tarif · IDR')).toBeVisible()
-    await expect(page.getByText('Sisa plafon acuan: 200000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Sudah dibayar: Rp 100.000,00')).toBeVisible()
+    await expect(page.getByText('Sisa tagihan: Rp 200.000,00')).toBeVisible()
     const hist2 = await getPayments(page, ws, draft.id, email)
     expect(hist2.status).toBe(200)
     const h2 = hist2.body as PaymentsHistoryDTO
@@ -6699,6 +6700,49 @@ test.describe.serial('alur pemilik', () => {
     expect(countAudits(ws, 'rental_payment_posted')).toBe(1)
   })
 
+  for (const scenario of ['cash-change', 'cash-deposit', 'transfer-deposit'] as const) {
+    test(`pembayaran: kelebihan ${scenario} dicatat setelah disetujui`, async ({ page }) => {
+      const { email, ws, draft } = await seedPaymentReady(page, scenario)
+      const manager = `py-${scenario}-${RUN}@e2e.umnia.local`
+      await inviteManager(page, ws, manager, email)
+      await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, manager)
+      const method = scenario.startsWith('cash') ? 'cash' : 'transfer'
+      const action = scenario === 'cash-change' ? 'change' : 'deposit'
+      if (scenario === 'cash-change') {
+        const legacy = await proposePayment(page, ws, draft.id, manager, randomUUID(), { amount_minor: '400000', currency: 'IDR', method: 'cash', reference: 'Legacy' })
+        expect(legacy.status).toBe(201)
+        await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, manager)
+        await page.getByRole('button', { name: 'Atur kelebihan pembayaran' }).click()
+        await expect(page.getByLabel('Jumlah diterima')).toHaveValue('400000')
+      } else {
+        await page.getByLabel('Jumlah diterima').fill('400000')
+      }
+      await page.getByLabel('Metode').selectOption(method)
+      if (method === 'cash') {
+        await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
+        await expect(page.getByText('Pilih kembalian tunai atau deposit pelanggan.')).toBeVisible()
+        await page.getByRole('radio', { name: action === 'change' ? 'Kembalian tunai' : 'Deposit pelanggan' }).check()
+      } else {
+        await expect(page.getByRole('radio')).toHaveCount(0)
+      }
+      await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
+      await expect(page.getByRole('heading', { name: 'Konfirmasi usulan pembayaran' })).toBeVisible()
+      await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
+      await expect(page.getByText('Menunggu persetujuan Pemilik.')).toBeVisible()
+      const before = await getPayments(page, ws, draft.id, manager)
+      expect(before.body).toMatchObject({ paid_minor: '0', customer_deposit_balance_minor: '0' })
+      await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
+      await page.getByRole('button', { name: 'Setujui', exact: true }).click()
+      await page.getByRole('button', { name: 'Setujui', exact: true }).click()
+      await expect(page.getByText('Sisa tagihan: Rp 0,00')).toBeVisible()
+      const after = await getPayments(page, ws, draft.id, email)
+      expect(after.body).toMatchObject({ paid_minor: '300000', outstanding_minor: '0',
+        customer_deposit_balance_minor: action === 'deposit' ? '100000' : '0',
+        payments: [{ amount_minor: '300000', tendered_minor: '400000', excess_action: action }]
+      })
+    })
+  }
+
   test('pembayaran: pembalikan penuh — usulkan 201 → pemilik setujui 201 → reversed + paid kembali + audit', async ({ page }) => {
     const { email, ws, token, customer, item, draft } = await seedPaymentReady(page, 'balik')
     const prop = await proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash', reference: null })
@@ -6709,7 +6753,7 @@ test.describe.serial('alur pemilik', () => {
     const payId = (appr.body as PaymentDTO).id
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
-    await expect(page.getByText('Pembayaran posted aktif: 100000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Sudah dibayar: Rp 100.000,00')).toBeVisible()
     await page.getByRole('button', { name: 'Usulkan pembalikan' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi usulan pembalikan' })).toBeVisible()
     await page.getByLabel('Alasan pembalikan').fill('Salah catat nominal')
@@ -6719,8 +6763,8 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('heading', { name: 'Konfirmasi persetujuan pembalikan' })).toBeVisible()
     await page.getByRole('button', { name: 'Setujui pembalikan' }).click()
     await expect(page.getByText('Dibatalkan')).toBeVisible()
-    await expect(page.getByText('Pembayaran posted aktif: 0 unit tarif · IDR')).toBeVisible()
-    await expect(page.getByText('Sisa plafon acuan: 300000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Sudah dibayar: Rp 0,00')).toBeVisible()
+    await expect(page.getByText('Sisa tagihan: Rp 300.000,00')).toBeVisible()
     const hist = await getPayments(page, ws, draft.id, email)
     expect(hist.status).toBe(200)
     const h = hist.body as PaymentsHistoryDTO
@@ -6815,7 +6859,7 @@ test.describe.serial('alur pemilik', () => {
     const cashierProp = await proposePayment(page, ws, draft.id, cashierEmail, randomUUID(), { amount_minor: '1000', currency: 'IDR', method: 'cash', reference: null })
     expect(cashierProp.status).toBe(403)
     await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, cashierEmail)
-    await page.getByLabel('Nominal (unit tersimpan)').fill('1000')
+    await page.getByLabel('Jumlah diterima').fill('1000')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByText('tidak punya izin mengelola data usaha')).toBeVisible()
@@ -6863,8 +6907,8 @@ test.describe.serial('alur pemilik', () => {
     expect(blocked2.body.error).toBe('finance belum aktif di workspace ini')
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
-    await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
-    await page.getByLabel('Nominal (unit tersimpan)').fill('1000')
+    await expect(page.getByText('Usulan pembayaran: Rp 100.000,00')).toBeVisible()
+    await page.getByLabel('Jumlah diterima').fill('1000')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByText('finance belum aktif di workspace ini')).toBeVisible()
@@ -6920,13 +6964,13 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
     // Tahap 1: usulkan pembayaran.
     abortSuffix = '/payment-proposals'
-    await page.getByLabel('Nominal (unit tersimpan)').fill('100000')
+    await page.getByLabel('Jumlah diterima').fill('100000')
     await page.getByLabel('Metode').selectOption('transfer')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembayaran tidak diketahui' })).toBeVisible()
     await page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' }).click()
-    await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Usulan pembayaran: Rp 100.000,00')).toBeVisible()
     // Tahap 2: setujui pembayaran sebagai pemilik.
     await uiLogout(page)
     await uiLogin(page, email)
@@ -6936,7 +6980,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Setujui' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil persetujuan pembayaran tidak diketahui' })).toBeVisible()
     await page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' }).click()
-    await expect(page.getByText('Pembayaran posted aktif: 100000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Sudah dibayar: Rp 100.000,00')).toBeVisible()
     // Tahap 3: usulkan pembalikan (pengusul pertama).
     await uiLogout(page)
     await uiLogin(page, email)
@@ -6995,14 +7039,14 @@ test.describe.serial('alur pemilik', () => {
         await route.fulfill({ status: 201, contentType: 'application/json', body: '{}' })
       } else await route.continue()
     })
-    await page.getByLabel('Nominal (unit tersimpan)').fill('100000')
+    await page.getByLabel('Jumlah diterima').fill('100000')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembayaran tidak diketahui' })).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
     // Fulfill palsu tidak tercatat: kirim ulang kunci sama berhasil 201.
     await page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' }).click()
-    await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Usulan pembayaran: Rp 100.000,00')).toBeVisible()
     // Usulan kedua hilang dari pending karena disetujui pemilik lewat
     // API; muat ulang mempertahankan upaya, replay kunci sama mengonfirmasi.
     // Simulasi "tercatat tetapi respons hilang": permintaan diteruskan ke
@@ -7015,7 +7059,7 @@ test.describe.serial('alur pemilik', () => {
         await route.fulfill({ status: 201, contentType: 'application/json', body: '{}' })
       } else await route.continue()
     })
-    await page.getByLabel('Nominal (unit tersimpan)').fill('50000')
+    await page.getByLabel('Jumlah diterima').fill('50000')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembayaran tidak diketahui' })).toBeVisible()
@@ -7030,7 +7074,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Muat ulang data' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembayaran tidak diketahui' })).toBeVisible()
     await page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' }).click()
-    await expect(page.getByText('Pembayaran posted aktif: 50000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Sudah dibayar: Rp 50.000,00')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembayaran tidak diketahui' })).toHaveCount(0)
     expect(countAudits(ws, 'rental_payment_proposed')).toBe(2)
     expect(countAudits(ws, 'rental_payment_posted')).toBe(1)
@@ -7058,7 +7102,7 @@ test.describe.serial('alur pemilik', () => {
     const appr = await approvePayment(page, ws, draft.id, propId, email, randomUUID())
     expect(appr.status).toBe(201)
     await page.getByRole('button', { name: 'Muat ulang data' }).click()
-    await expect(page.getByText('Pembayaran posted aktif: 100000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Sudah dibayar: Rp 100.000,00')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Hasil persetujuan pembayaran tidak diketahui' })).toHaveCount(0)
     releasePost()
     await page.unrouteAll({ behavior: 'wait' })
@@ -7418,7 +7462,7 @@ test.describe.serial('alur pemilik', () => {
         'The old GET must not offer a fresh approval of the posted proposal').toHaveCount(0)
       // A queued read and explicit invalidation are both safe; the next GET must show the posting.
       await refresh(a, { payments: [posted] })
-      await expect(page.getByText(`Pembayaran posted aktif: ${posted.amount_minor} unit tarif · ${posted.currency}`, { exact: true })).toBeVisible()
+      await expect(page.getByText(`Sudah dibayar: ${formatRateAmount(posted.amount_minor, posted.currency)}`, { exact: true })).toBeVisible()
       expect(a.posts).toEqual([a.posts[0], a.posts[0]])
     })
 
@@ -7455,7 +7499,7 @@ test.describe.serial('alur pemilik', () => {
       const amountB = '25000'
       const referenceB = 'Kwitansi B'
       const actionB = { name: 'Usulkan pembayaran', exact: true }
-      await page.getByLabel('Nominal (unit tersimpan)').fill(amountB)
+      await page.getByLabel('Jumlah diterima').fill(amountB)
       await page.getByLabel('Referensi (opsional)').fill(referenceB)
       await page.getByRole('button', actionB).click()
       const panelB = page.getByRole('alert').filter({ has: page.getByRole('heading', { name: 'Konfirmasi usulan pembayaran', exact: true }) })
@@ -7505,7 +7549,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Memuat…')).toBeVisible()
     expect(await page.getByRole('button', { name: 'Usulkan pembayaran' }).count()).toBe(0)
     await page.unrouteAll({ behavior: 'wait' })
-    await expect(page.getByText('Pembayaran posted aktif: 0 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Sudah dibayar: Rp 0,00')).toBeVisible()
     // Panel dibuka, lalu bacaan wajib gagal saat muat ulang: kirim diblokir, tanpa POST.
     const posts: string[] = []
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
@@ -7515,7 +7559,7 @@ test.describe.serial('alur pemilik', () => {
       if (req.method() === 'GET' && u.pathname.endsWith('/payments')) await route.abort()
       else await route.continue()
     })
-    await page.getByLabel('Nominal (unit tersimpan)').fill('100000')
+    await page.getByLabel('Jumlah diterima').fill('100000')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi usulan pembayaran' })).toBeVisible()
     await page.getByRole('button', { name: 'Muat ulang data' }).click()
@@ -7602,8 +7646,8 @@ test.describe.serial('alur pemilik', () => {
     for (const width of [360, 768, 1440]) {
       await page.setViewportSize({ width, height: width === 360 ? 640 : width === 768 ? 1024 : 900 })
       await gotoAuthed(page, `/workspaces/${a.ws}/rental-payments/${a.draft.id}`, a.email)
-      await expect(page.getByText('Pembayaran posted aktif: 100000 unit tarif · IDR')).toBeVisible()
-      await expect(page.getByText('Usulan pembayaran: 50000 unit tarif · IDR')).toBeVisible()
+      await expect(page.getByText('Sudah dibayar: Rp 100.000,00')).toBeVisible()
+      await expect(page.getByText('Usulan pembayaran: Rp 50.000,00')).toBeVisible()
       await shot('01-payments', 'out-live', 'live', width)
     }
     // 04: tanpa fakta (tulis diblokir).
@@ -7629,7 +7673,7 @@ test.describe.serial('alur pemilik', () => {
       if (route.request().method() === 'POST' && u.pathname.endsWith('/payment-proposals')) await route.abort()
       else await route.continue()
     })
-    await page.getByLabel('Nominal (unit tersimpan)').fill('100000')
+    await page.getByLabel('Jumlah diterima').fill('100000')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembayaran tidak diketahui' })).toBeVisible()

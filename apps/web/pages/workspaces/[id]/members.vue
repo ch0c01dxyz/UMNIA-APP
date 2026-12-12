@@ -106,7 +106,7 @@ async function loadMembers(offset: number) {
   } catch (e) {
     if (!current()) return
     if (e instanceof ApiError && e.status === 401) redirectToLogin(s, route.fullPath)
-    else if (e instanceof ApiError && e.status === 403) { noPermission.value = true; myRole.value = null; members.value = [] }
+    else if (e instanceof ApiError && e.status === 403) { noPermission.value = true; pageError.value = e.message; myRole.value = null; members.value = [] }
     else pagingError.value = e instanceof ApiError ? e.message : 'Daftar anggota belum dapat dimuat.'
   } finally {
     if (current()) paging.value = false

@@ -6,7 +6,8 @@ import { formatRateAmount } from '~/lib/billingPeriod'
 type Rental = { id: string, customer: string, item: string, start: string, end: string, status: string, amount: string | null, currency: string | null }
 const rentalDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })
 type Scope = { configured: boolean, can_manage_data: boolean, sources: string[] }
-type Turn = { question: string, answer: string, sources: string[], rentals?: Rental[] | null }
+type Proposal = { kind: string, fields: Record<string, string> }
+type Turn = { saved?: string, proposal?: Proposal | null, question: string, answer: string, sources: string[], rentals?: Rental[] | null }
 const rentalHeaders = ['No.', 'Penyewa', 'Barang', 'Status', 'Mulai (WIB)', 'Selesai (WIB)', 'Harga disepakati']
 function rentalCells(r: Rental, n: number) {
   return [String(n + 1), r.customer, r.item, r.status, rentalDate.format(new Date(r.start)),
@@ -67,12 +68,12 @@ async function send() {
   pending.value = message
   draft.value = error.value = ''
   try {
-    const { data } = await apiFetch<{ answer: string, sources: string[], rentals?: Rental[] | null }>(session, base.value + '/ai-chat', { method: 'POST', body })
+    const { data } = await apiFetch<Turn>(session, base.value + '/ai-chat', { method: 'POST', body })
     if (current !== generation) return
     if (!data?.answer || !Array.isArray(data.sources)) throw new Error('answer')
     if (scope.value.sources.some(source => !data.sources.includes(source))) turns.value = []
     scope.value.sources = data.sources
-    turns.value.push({ question: message, answer: data.answer, sources: data.sources, rentals: data.rentals })
+    turns.value.push({ question: message, answer: data.answer, sources: data.sources, rentals: data.rentals, proposal: data.proposal })
   } catch (e) {
     if (current !== generation) return
     if (e instanceof ApiError && e.status === 401) { redirectToLogin(session, route.path); return }
@@ -112,7 +113,12 @@ async function send() {
             </WorkspaceDataTable>
             <NuxtLink :to="workspacePath + '/rentals'">Lihat semua kontrak sewa</NuxtLink>
           </details>
-          <div v-if="scope?.can_manage_data" class="chat-links">
+          <p v-if="turn.saved" role="status">{{ turn.saved }}</p>
+          <template v-else-if="turn.proposal && scope?.can_manage_data">
+            <ChatMasterAction v-if="['customer','item','price'].includes(turn.proposal.kind)" :workspace="workspace" :proposal="turn.proposal" @saved="turn.saved = $event" />
+            <ChatRentalAction v-else :workspace="workspace" :proposal="turn.proposal" @saved="turn.saved = $event" />
+          </template>
+          <div v-else-if="scope?.can_manage_data" class="chat-links">
             <NuxtLink v-if="/pelanggan|penyewa/i.test(turn.question)" :to="workspacePath + '/customers'">Kelola pelanggan</NuxtLink>
             <NuxtLink v-if="/barang|katalog/i.test(turn.question)" :to="workspacePath + '/catalog'">Kelola barang</NuxtLink>
             <NuxtLink v-if="/tarif|harga/i.test(turn.question) && scope.sources.includes('Kontrak sewa')" :to="workspacePath + '/prices'">Kelola tarif</NuxtLink>

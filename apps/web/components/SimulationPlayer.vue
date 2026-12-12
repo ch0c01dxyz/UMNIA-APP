@@ -21,52 +21,77 @@ function send(type: string, payload?: unknown) {
   frame.value?.contentWindow?.postMessage({ type, payload }, '*')
 }
 const voiceEnabled = ref(false)
-const hasVoice = ref(false)
 const voiceNotice = ref('')
 let synth: SpeechSynthesis | undefined
 let voice: SpeechSynthesisVoice | undefined
 let utterance: SpeechSynthesisUtterance | undefined
+let recording: HTMLAudioElement | undefined
 let watchdog: number | undefined
 let narration = ''
 
 function cancelSpeech() {
-  if (!utterance) return
-  utterance.onend = utterance.onerror = null
-  utterance = undefined
   window.clearTimeout(watchdog)
-  synth?.cancel()
-  send('voice-release', position.value)
+  if (recording) {
+    recording.onended = recording.onerror = null
+    recording.pause()
+    recording = undefined
+  }
+  if (utterance) {
+    utterance.onend = utterance.onerror = null
+    utterance = undefined
+    synth?.cancel()
+  }
 }
 
 function loadVoices() {
-  const available = synth?.getVoices().filter(v => /^(id|in)(-|_|$)/i.test(v.lang)) ?? []
+  const available = synth?.getVoices().filter(v => /^id(?:-ID)?$/i.test(v.lang.replace('_', '-'))) ?? []
   voice = available.find(v => v.localService) ?? available[0]
-  hasVoice.value = !!voice
-  if (!voice) {
+}
+
+function playRecording() {
+  const clip = new Audio('/training-audio/' + (props.lessonId ?? props.dataset.module) + '/' + position.value + '.mp3')
+  recording = clip
+  clip.onended = () => {
+    if (clip !== recording) return
+    cancelSpeech()
+    send('voice-release', position.value)
+  }
+  const fallback = () => {
+    if (clip !== recording) return
     cancelSpeech()
     voiceEnabled.value = false
+    voiceNotice.value = 'Rekaman belum dapat diputar. Tur dilanjutkan dengan teks.'
+    send('voice-release', position.value)
   }
+  clip.onerror = fallback
+  watchdog = window.setTimeout(fallback, 120000)
+  clip.play().catch(fallback)
 }
 
 function narrate() {
   cancelSpeech()
-  if (!playing.value || !voiceEnabled.value || !voice || !synth || !narration) return
+  if (!playing.value || !voiceEnabled.value || !narration) {
+    send('voice-release', position.value)
+    return
+  }
+  send('voice-hold', position.value)
+  if (!voice || !synth) {
+    playRecording()
+    return
+  }
   const speech = new SpeechSynthesisUtterance(narration)
   utterance = speech
   speech.voice = voice
-  speech.lang = voice.lang
-  send('voice-hold', position.value)
+  speech.lang = 'id-ID'
   speech.onend = () => {
     if (speech !== utterance) return
-    window.clearTimeout(watchdog)
-    utterance = undefined
+    cancelSpeech()
     send('voice-release', position.value)
   }
   const fallback = () => {
     if (speech !== utterance) return
     cancelSpeech()
-    voiceEnabled.value = false
-    voiceNotice.value = 'Suara terhenti. Tur dilanjutkan dengan teks.'
+    playRecording()
   }
   speech.onerror = fallback
   watchdog = window.setTimeout(fallback, Math.min(120000, 12000 + narration.length * 140))
@@ -132,8 +157,8 @@ onBeforeUnmount(() => {
 <template>
   <section v-if="active" class="demo-player" aria-label="Pemutar simulasi">
     <div class="guide-controls">
-      <button type="button" class="btn btn-secondary" :disabled="!hasVoice || !ready" :aria-pressed="voiceEnabled" @click="setVoice">Bacakan petunjuk</button>
-      <span role="status">{{ voiceNotice || (!hasVoice ? 'Panduan teks. Suara bahasa Indonesia belum tersedia di peramban ini.' : voiceEnabled ? 'Teks dan suara bahasa Indonesia' : 'Panduan teks') }}</span>
+      <button type="button" class="btn btn-secondary" :disabled="!ready" :aria-pressed="voiceEnabled" @click="setVoice">Bacakan petunjuk</button>
+      <span role="status">{{ voiceNotice || (voiceEnabled ? 'Teks dan suara bahasa Indonesia' : 'Panduan teks') }}</span>
     </div>
     <iframe ref="frame" title="Demonstrasi alur usaha" sandbox="allow-scripts" referrerpolicy="no-referrer" :srcdoc="playerDocument" @load="start" />
     <div class="player-controls">

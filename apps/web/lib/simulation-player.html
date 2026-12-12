@@ -12,8 +12,8 @@ header{display:flex;justify-content:space-between;gap:1rem;align-items:center;bo
 <script>
 'use strict'
 const modules = {
-  'rental.basic':['Persewaan','Nilai sewa','penyewaan'],
-  'inventory.basic':['Stok','Nilai persediaan','unit'],
+  'rental.basic':['Persewaan','Nilai sewa','satuan tagih'],
+  'inventory.basic':['Stok','Jumlah stok','unit'],
   'finance.basic':['Keuangan','Nilai pembayaran','pembayaran']
 }
 const sources={workspace:'Salinan usaha Anda',example:'Contoh latihan',ai:'Contoh dari AI'}
@@ -24,9 +24,11 @@ function tell(type){parent.postMessage({type,step},'*')}
 function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
 function render(){
   const [name,measure,unit]=modules[dataset.module]
+  const inventory=dataset.module==='inventory.basic'
   byId('source').textContent=sources[dataset.source]
   byId('title').textContent=['Beranda usaha',name,'Ringkasan '+name.toLowerCase()][step]
-  byId('hint').textContent=['Buka modul untuk melihat data latihan.','Periksa jumlah dan nilai setiap baris.', 'Lihat total dan rata-rata berdasarkan baris yang ditampilkan.'][step]
+  const rowHint=inventory?'Periksa jumlah unit untuk setiap jenis barang.':dataset.module==='rental.basic'?'Satuan tagih mengikuti tarif per hari, minggu, atau bulan.':'Periksa jumlah dan nilai setiap baris.'
+  byId('hint').textContent=['Buka modul untuk melihat data latihan.',rowHint, 'Lihat total dan rata-rata berdasarkan baris yang ditampilkan.'][step]
   byId('next').textContent=['Buka '+name,'Lihat ringkasan','Selesaikan latihan'][step]
   const screen=byId('screen')
   screen.replaceChildren()
@@ -34,17 +36,20 @@ function render(){
     const list=document.createElement('ul')
     for(const row of dataset.items){
       const li=document.createElement('li')
-      li.append(element('span',row.label+' · '+row.quantity+' '+unit),element('strong',currency.format(BigInt(row.quantity)*BigInt(row.unitPrice))))
+      if(inventory) li.append(element('span',row.label),element('strong',row.quantity+' unit'))
+      else li.append(element('span',row.label+' · '+row.quantity+' '+unit),element('strong',currency.format(BigInt(row.quantity)*BigInt(row.unitPrice))))
       list.append(li)
     }
     screen.append(list)
   }
   if(step===2){
-    const total=dataset.items.reduce((sum,r)=>sum+BigInt(r.quantity)*BigInt(r.unitPrice),0n)
+    const total=inventory?0n:dataset.items.reduce((sum,r)=>sum+BigInt(r.quantity)*BigInt(r.unitPrice),0n)
     const count=dataset.items.reduce((sum,r)=>sum+BigInt(r.quantity),0n)
-    const card=document.createElement('article'),metric=element('strong',currency.format(total))
+    const card=document.createElement('article'),metric=element('strong',inventory?count+' unit':currency.format(total))
     metric.className='metric'
-    card.append(element('h2',measure),metric,element('div','Rata-rata per '+unit+' · '+(count?currency.format((total+count/2n)/count):'Belum tersedia')))
+    const average=inventory?new Intl.NumberFormat('id-ID',{maximumFractionDigits:2}).format(Number(count)/dataset.items.length)+' unit':count?currency.format((total+count/2n)/count):'Belum tersedia'
+    const averageLabel=inventory?'Rata-rata per jenis barang':'Rata-rata per '+unit
+    card.append(element('h2',measure),metric,element('div',averageLabel+' · '+(dataset.items.length?average:'Belum tersedia')))
     screen.append(card)
   }
   tell('position')

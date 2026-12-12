@@ -4926,7 +4926,7 @@ test.describe.serial('alur pemilik', () => {
     const draftNoTariff = await seedDraftOne(page.request, ws, token, customer.id, item.id, '2047-01-01T00:00:00Z', '2047-01-03T00:00:00Z')
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draftNoTariff.id}`, email)
-    await expect(page.getByText('harga efektif tidak ditemukan')).toBeVisible()
+    await expect(page.getByText('Belum ada tarif yang berlaku saat sewa dimulai.')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Lihat tarif' })).toBeVisible()
     await expect(page.getByText('Total: 0 unit tarif')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)

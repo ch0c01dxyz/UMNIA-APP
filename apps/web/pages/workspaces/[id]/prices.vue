@@ -1046,7 +1046,7 @@ async function resendCreate() {
                 :aria-describedby="fromError ? 'price-from-error' : undefined"
               >
               <p v-if="fromError" id="price-from-error" class="field-error">{{ fromError }}</p>
-              <p v-else class="hint">Tanggal dan jam (UTC), menit saja; tanpa detik. Dinilai server saat menyimpan.</p>
+              <p v-else class="hint">Tanggal dan jam saat harga ini mulai berlaku (UTC). Penawaran memakai harga yang berlaku saat sewa dimulai.</p>
             </div>
             <div class="field">
               <label for="price-to">Berakhir (UTC)</label>
@@ -1060,7 +1060,7 @@ async function resendCreate() {
                 :aria-describedby="toError ? 'price-to-error' : undefined"
               >
               <p v-if="toError" id="price-to-error" class="field-error">{{ toError }}</p>
-              <p v-else class="hint">Tarif berlaku mulai tanggal mulai sampai sebelum tanggal berakhir; tanggal berakhir tidak termasuk.</p>
+              <p v-else class="hint">Tanggal dan jam saat harga ini berhenti berlaku (UTC). Masa berlaku harga terpisah dari durasi sewa pelanggan.</p>
             </div>
             <div class="field">
               <label for="price-amount">Nilai tarif (unit tersimpan)</label>

@@ -26,13 +26,13 @@ func TestSandboxProviderContract(t *testing.T) {
 					t.Error("unexpected model request")
 				}
 				raw, err := io.ReadAll(r.Body)
-				if err != nil || !strings.Contains(string(raw), sandboxCases[0].Description) || !strings.Contains(string(raw), `"model":"test-model"`) {
+				if err != nil || !strings.Contains(string(raw), sandboxCases[0].Description) || !strings.Contains(string(raw), `"thinking":{"type":"disabled"}`) || !strings.Contains(string(raw), `"model":"bansosmontera/glm-5.3-flash"`) {
 					t.Error("unexpected prompt")
 				}
 				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": tc.content}}}})
 			}))
 			defer router.Close()
-			cfg := managedSandbox{router.URL + "/v1/chat/completions", "fixture", "test-model"}
+			cfg := managedSandbox{router.URL + "/v1/chat/completions", "fixture", "bansosmontera/glm-5.3-flash"}
 			steps, err := cfg.suggest(context.Background(), sandboxCases[0])
 			if tc.valid {
 				if err != nil || len(steps) != 2 || steps[0] != sandboxChecks["packing"] {

@@ -240,7 +240,7 @@ export default defineEventHandler(async (event) => {
       headers,
       body,
       redirect: 'manual',
-      signal: AbortSignal.timeout(matched === AI_SANDBOX_RUN ? 30000 : UPSTREAM_TIMEOUT_MS)
+      signal: AbortSignal.timeout(matched === AI_SANDBOX_RUN ? 60000 : UPSTREAM_TIMEOUT_MS)
     })
   } catch {
     return fail(event, 502, 'layanan tidak tersedia')

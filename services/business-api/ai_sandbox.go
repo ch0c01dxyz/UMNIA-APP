@@ -31,12 +31,14 @@ var sandboxChecks = map[string]string{
 	"instructions": "Tunjukkan cara memakai dan merawat barang kepada pelanggan.",
 }
 
+const defaultSandboxModel = "bansosmontera/glm-5.3-flash"
+
 type managedSandbox struct{ endpoint, key, model string }
 
 func sandboxConfig(workspace string) (managedSandbox, bool) {
 	config := managedSandbox{key: os.Getenv("UMNIA_AI_ROUTER_KEY"), model: os.Getenv("UMNIA_AI_MODEL")}
 	if config.model == "" {
-		config.model = "bansosmontera/glm-5.3-flash"
+		config.model = defaultSandboxModel
 	}
 	// These are the two documented local akanesia-router listeners. The browser
 	// cannot set a destination, model, credential or prompt.
@@ -56,7 +58,7 @@ func sandboxConfig(workspace string) (managedSandbox, bool) {
 }
 
 // No system proxy or redirect can receive the router credential.
-var sandboxHTTP = &http.Client{Transport: &http.Transport{}, Timeout: 25 * time.Second,
+var sandboxHTTP = &http.Client{Transport: &http.Transport{}, Timeout: 55 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
@@ -64,8 +66,12 @@ func (cfg managedSandbox) suggest(ctx context.Context, scenario sandboxCase) ([]
 	prompt := "Prioritaskan dua pemeriksaan paling relevan untuk contoh persewaan ini. " +
 		"Pilih dari accessories (kelengkapan), condition (kondisi), packing (penyimpanan), instructions (petunjuk penggunaan). " +
 		"Jawab hanya dengan array JSON berisi dua kode yang berbeda. Contoh kasus: " + scenario.Description
-	body, err := json.Marshal(map[string]any{"model": cfg.model, "stream": false, "max_tokens": 80,
-		"messages": []map[string]string{{"role": "user", "content": prompt}}})
+	payload := map[string]any{"model": cfg.model, "stream": false, "max_tokens": 256,
+		"messages": []map[string]string{{"role": "user", "content": prompt}}}
+	if cfg.model == defaultSandboxModel {
+		payload["thinking"] = map[string]string{"type": "disabled"}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
 	}

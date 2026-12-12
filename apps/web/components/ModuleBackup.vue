@@ -19,6 +19,13 @@ const tableLabels: Record<string, string> = {
   rental_payment_reversals: 'Koreksi pembayaran', customer_deposit_adjustments: 'Koreksi deposit',
   inventory_items: 'Barang persediaan', inventory_movements: 'Pergerakan stok'
 }
+const scopeHints: Record<string, string> = {
+  'core.data': 'Mencakup pelanggan dan katalog barang.',
+  'inventory.basic': 'Mencakup pergerakan stok serta data pelanggan dan barang yang terkait.',
+  'rental.basic': 'Mencakup sewa, unit, tarif, serah terima, serta data pelanggan dan barang.',
+  'finance.basic': 'Mencakup pembayaran, koreksi deposit, serta data sewa, pelanggan, dan barang yang terkait.',
+  'all.data': 'Mencakup data usaha lintas modul dalam satu workspace. Akun masuk, hak akses staf, dan pengaktifan modul dikelola terpisah.'
+}
 const statuses = { missing: 'Belum ada', unchanged: 'Sudah sama', conflict: 'Berbeda' }
 const props = defineProps<{workspace: string}>()
 const session = useNuxtApp().$session
@@ -128,7 +135,7 @@ async function run(action: 'list' | 'export' | 'preview' | 'restore') {
     if (e instanceof ApiError && e.status === 401) { redirectToLogin(session, route.fullPath); return }
     if (action === 'restore') clearPreview()
     error.value = e instanceof ApiError
-      ? (e.status === 503 ? 'Layanan cadangan belum siap. Minta operator memeriksa konfigurasi kunci cadangan.' : e.message)
+      ? (e.status === 503 ? e.message + ' Hubungi operator bila layanan masih belum siap.' : e.message)
       : action === 'restore' ? 'Hasil pemulihan belum terkonfirmasi. Periksa kembali berkas untuk mengetahui keadaan terbaru.'
       : 'Cadangan belum dapat diproses. Periksa koneksi dan coba lagi.'
   } finally {
@@ -151,6 +158,7 @@ function toggle(event: Event) {
     <fieldset v-if="scopes.length" :disabled="busy">
       <div class="field"><label :for="id+'-scope'">Data yang dicadangkan atau dipulihkan</label>
         <select :id="id+'-scope'" v-model="selected" @change="changeScope"><option v-for="s in scopes" :key="s.id" :value="s.id">{{ s.label }}</option></select>
+        <p v-if="scopeHints[selected]" class="hint">{{ scopeHints[selected] }}</p>
       </div>
       <button class="btn btn-secondary" type="button" @click="run('export')">Unduh cadangan</button>
       <h3>Pulihkan dari berkas</h3>

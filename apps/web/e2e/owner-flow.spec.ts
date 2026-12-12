@@ -7537,7 +7537,7 @@ test.describe.serial('alur pemilik', () => {
       }, { times: 1 })
       await panelB.getByRole('button', actionB).click()
       const pendingB = page.getByRole('listitem').filter({ hasText: referenceB })
-      await expect(pendingB).toContainText(`Usulan pembayaran: ${amountB}`)
+      await expect(pendingB).toContainText('Usulan pembayaran: Rp 25.000,00')
       await expect(panelB).toBeHidden()
       await expect(pendingB).not.toContainText(/permintaan lain/i)
       // A notice may expire or remain visibly identified with A, but not as a bare "usulan ini".

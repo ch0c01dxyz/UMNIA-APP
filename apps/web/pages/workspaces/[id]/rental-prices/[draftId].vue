@@ -721,7 +721,7 @@ async function loadItemPage() {
 async function loadDraftPage() {
   const s = session
   if (!s || draftInFlight) return
-  if (!quote.value || !factMissing.value || fact.value) return
+  if ((!quote.value && quoteError.value !== 'harga efektif tidak ditemukan') || !factMissing.value || fact.value) return
   const gen = draftGen
   const myLoad = ++draftLoadGen
   const wantOffset = draftOffset.value
@@ -743,8 +743,8 @@ async function loadDraftPage() {
     const found = draftRows.value.find(r => r.id.toLowerCase() === draftId.value.toLowerCase())
     if (found) {
       draftRow.value = found
-      draftValid.value = isValidDraftForQuote(found, wsId.value, draftId.value, quote.value)
-      if (!draftValid.value) draftError.value = 'Baris draf yang ditemukan tidak cocok dengan penawaran yang ditampilkan.'
+      draftValid.value = !!quote.value && isValidDraftForQuote(found, wsId.value, draftId.value, quote.value)
+      if (quote.value && !draftValid.value) draftError.value = 'Baris draf yang ditemukan tidak cocok dengan penawaran yang ditampilkan.'
     } else if (draftExhausted.value) {
       draftError.value = `Draf tidak ditemukan setelah memuat seluruh daftar (${draftRows.value.length} baris).`
     }
@@ -769,7 +769,7 @@ async function loadDraftPage() {
 }
 
 async function maybeStartDraftLookup() {
-  if (!quote.value || !factMissing.value || fact.value) return
+  if ((!quote.value && quoteError.value !== 'harga efektif tidak ditemukan') || !factMissing.value || fact.value) return
   if (draftStarted.value) return
   draftStarted.value = true
   await loadDraftPage()
@@ -853,7 +853,7 @@ async function refreshReads(failureMessage: string) {
     }
     if (!attempt.value && quote.value && draftRow.value) {
       draftValid.value = isValidDraftForQuote(draftRow.value, wsId.value, draftId.value, quote.value)
-      if (!draftValid.value) draftError.value = 'Baris draf yang ditemukan tidak cocok dengan penawaran yang ditampilkan.'
+      if (quote.value && !draftValid.value) draftError.value = 'Baris draf yang ditemukan tidak cocok dengan penawaran yang ditampilkan.'
     }
     if (!attempt.value) await maybeStartDraftLookup()
   } catch {

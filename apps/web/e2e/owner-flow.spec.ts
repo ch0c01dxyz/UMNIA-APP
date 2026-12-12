@@ -1913,7 +1913,7 @@ test.describe.serial('alur pemilik', () => {
     await page.unrouteAll({ behavior: 'wait' })
   })
 
-  test('aset: katalog gagal tidak sembunyikan daftar unit; label belum dimuat + retry', async ({ page }) => {
+  test('aset: nama barang pada daftar unit tetap terbaca saat pemilih barang gagal', async ({ page }) => {
     await uiLogin(page, ownerEmail)
     await page.route(
       (url) => url.pathname.startsWith('/api/') && url.pathname.includes('/catalog/items'),
@@ -1924,9 +1924,7 @@ test.describe.serial('alur pemilik', () => {
     )
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
     await expect(listItems(page).first()).toBeVisible()
-    // getByText tanpa .first() melanggar strict mode: 50 baris daftar
-    // semuanya memuat label fallback yang sama.
-    await expect(page.getByText('Nama barang belum dimuat').first()).toBeVisible()
+    await expect(listItems(page).first()).toContainText('AST-1 — Barang AST 1')
     const formSection = page.locator('section[aria-labelledby="add-heading"]')
     await expect(formSection).toContainText('Layanan tidak tersedia')
     await expect(selectField(page, 'Barang')).toBeDisabled()

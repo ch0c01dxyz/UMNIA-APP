@@ -213,6 +213,11 @@ services:
     environment:
       APP_ENV: development
       HTTP_LISTEN_ADDR: ":8080"
+      UMNIA_AI_PILOT_WORKSPACE: ${UMNIA_AI_PILOT_WORKSPACE:-}
+      UMNIA_AI_ROUTER_HOST: host.docker.internal
+      UMNIA_AI_ROUTER_PORT: ${UMNIA_AI_ROUTER_PORT:-20127}
+      UMNIA_AI_ROUTER_KEY: ${UMNIA_AI_ROUTER_KEY:-}
+      UMNIA_AI_MODEL: ${UMNIA_AI_MODEL:-}
       BUSINESS_DATABASE_URL: postgres://umnia_business:${UMNIA_BUSINESS_DB_PASSWORD:-umnia-dev-only}@postgres-business:5432/umnia_business?sslmode=disable
       STORAGE_ENDPOINT: http://rustfs:9000
     depends_on:

@@ -30,7 +30,7 @@ const ALLOWLIST: Route[] = [
   AI_CHAT,
   AI_SANDBOX_RUN,
   AI_EXAMPLES,
-  { method: 'GET', segments: ['workspaces', 'uuid', 'members'] },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'members'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'invites'] },
   { method: 'POST', segments: ['invites', 'accept'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'modules'] },

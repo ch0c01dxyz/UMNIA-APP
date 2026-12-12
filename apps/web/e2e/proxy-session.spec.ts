@@ -313,7 +313,7 @@ test.describe.serial('proxy + sesi', () => {
   test('proxy: query di rute lain 400; path tak dikenal 404', async ({ request }) => {
     const denied: Array<[string, string, number]> = [
       ['POST', `/api/workspaces/${wsId}/customers?limit=10`, 400],
-      ['GET', `/api/workspaces/${wsId}/members?limit=10`, 400],
+      ['GET', `/api/workspaces/${wsId}/members?limit=101`, 400],
       ['GET', `/api/workspaces/${wsId}/modules?limit=10`, 400],
       // R1-7: query pada path tak dikenal juga 400, bukan 404.
       ['GET', '/api/admin?limit=10', 400]

@@ -4,6 +4,7 @@ import { ApiError, apiFetch, redirectToLogin } from '~/lib/api'
 interface Scope { id: string, label: string }
 interface Counts { missing: number, unchanged: number, conflicts: number }
 interface Report extends Counts {
+  plan: string
   details: Array<Counts & {table: string}>
   records: Array<{table: string, key: string, status: 'missing' | 'unchanged' | 'conflict', reason: string}>
   can_restore: boolean
@@ -96,7 +97,7 @@ async function run(action: 'list' | 'export' | 'preview' | 'restore') {
       return
     }
     const res = await fetch(base + '/' + scope + '/' + action, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(action === 'restore' ? {'X-Restore-Plan': report.value!.plan} : {}) },
       body: action === 'export' ? '{}' : selectedFile, cache: 'no-store'
     })
     if (!current()) return
@@ -120,7 +121,7 @@ async function run(action: 'list' | 'export' | 'preview' | 'restore') {
     if (!res.ok && !(res.status === 409 && action === 'restore' && Array.isArray(data?.details))) {
       throw new ApiError(res.status, data?.error || 'Berkas cadangan belum dapat diproses.')
     }
-    if (!data || !Array.isArray(data.details) || !Array.isArray(data.records) || typeof data.can_restore !== 'boolean' ||
+    if (!data || typeof data.plan !== 'string' || !data.plan || !Array.isArray(data.details) || !Array.isArray(data.records) || typeof data.can_restore !== 'boolean' ||
       ![data.missing,data.unchanged,data.conflicts].every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error()
     confirmed.value = false
     if (action === 'restore' && res.ok) {

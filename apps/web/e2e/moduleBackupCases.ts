@@ -20,9 +20,9 @@ test('only the workspace owner can preview and confirm a module restore', async 
     if (path === base + '/backup/rental.basic/export') return route.fulfill({ contentType:'application/json', body: artifact })
     if (path === base + '/backup/rental.basic/preview' || path === base + '/backup/rental.basic/restore') {
       expect(request.postData()).toBe(artifact)
-      if (path.endsWith('/restore')) restoreCount++
+      if (path.endsWith('/restore')) { expect(route.request().headers()['x-restore-plan']).toBe('qa-plan'); restoreCount++ }
       const counts = { missing: 1, unchanged: 2, conflicts: conflict ? 1 : 0 }
-      return route.fulfill({ json: { ...counts, can_restore: !conflict, details: [{table:'rental_contracts', ...counts}],
+      return route.fulfill({ json: { ...counts, plan: 'qa-plan', can_restore: !conflict, details: [{table:'rental_contracts', ...counts}],
         records: [{table:'rental_contracts', key:'CONTOH-01', status:conflict ? 'conflict' : 'missing', reason:''}] } })
     }
     return route.fulfill({ status: 404, json: { error: 'Rute tidak ditemukan' } })

@@ -253,6 +253,8 @@ export default defineEventHandler(async (event) => {
   if (typeof contentType === 'string' && contentType !== '') headers['Content-Type'] = contentType
   const auth = event.node.req.headers.authorization
   if (typeof auth === 'string' && auth !== '') headers.Authorization = auth
+  const plan = event.node.req.headers['x-restore-plan']
+  if (matched === BACKUP_RESTORE && typeof plan === 'string') headers['X-Restore-Plan'] = plan
   const idem = event.node.req.headers['idempotency-key']
   if (!isPaymentSummary && typeof idem === 'string' && idem !== '') headers['Idempotency-Key'] = idem
 

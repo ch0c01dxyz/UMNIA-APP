@@ -318,6 +318,12 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			}
 		}
 	}
+	// Cover all rows, including those beyond the display sample.
+	digest := sha256.New()
+	for _, row := range planned {
+		fmt.Fprintf(digest, "%d:%s:%s\n", row.table, row.row.key, row.status)
+	}
+	report.Plan = hex.EncodeToString(digest.Sum(nil))
 	// Summarize every row, returning conflicts before examples of matching rows.
 	for _, status := range []string{"conflict", "missing", "unchanged"} {
 		for _, p := range planned {

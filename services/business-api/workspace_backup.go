@@ -63,6 +63,7 @@ type archiveRecord struct {
 	Reason string `json:"reason"`
 }
 type archiveReport struct {
+	Plan       string          `json:"plan"`
 	Missing    int             `json:"missing"`
 	Unchanged  int             `json:"unchanged"`
 	Conflicts  int             `json:"conflicts"`
@@ -305,7 +306,14 @@ func (s *server) handleWorkspaceArchive(w http.ResponseWriter, r *http.Request) 
 		}
 		return
 	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(envelope.Signature + ":" + subject + ":" + report.Plan))
+	report.Plan = base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	if operation == "restore" {
+		if !hmac.Equal([]byte(report.Plan), []byte(r.Header.Get("X-Restore-Plan"))) {
+			writeJSON(w, 409, report)
+			return
+		}
 		if !report.CanRestore {
 			writeJSON(w, 409, report)
 			return

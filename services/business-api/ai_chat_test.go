@@ -106,3 +106,14 @@ func TestChatTextBoundsAndRedaction(t *testing.T) {
 		t.Fatal("sensitive text survived")
 	}
 }
+
+func TestChatProposalAccess(t *testing.T) {
+	text, p, ok := parseChatReply([]byte(`{"answer":"Periksa formulir.","proposal":{"kind":"price","fields":{"amount":"10000","period":"day"}}}`))
+	if !ok || text == "" || p == nil || p.Fields["amount"] != "10000" {
+		t.Fatal("valid rate proposal was lost")
+	}
+	sources := []string{chatRental, chatFinance}
+	if !proposalAllowed("payment", sources, true, false) || proposalAllowed("approve_payment", sources, true, false) || proposalAllowed("payment", []string{chatRental}, true, true) || proposalAllowed("customer", sources, false, true) || proposalAllowed("arbitrary_api", sources, true, true) {
+		t.Fatal("invalid action scope")
+	}
+}

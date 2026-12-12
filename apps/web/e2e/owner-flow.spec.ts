@@ -2736,7 +2736,7 @@ test.describe.serial('alur pemilik', () => {
     const rate = listItems(page).first()
     await expect(rate).toContainText('Rp 10.000,00')
     await expect(rate).toContainText('Bulanan')
-    await expect(rate).toContainText('sampai diganti')
+    await expect(rate.getByRole('cell', { name: 'Sampai diganti', exact: true })).toBeVisible()
   })
 
   test('tarif: validasi 400 per-field + batas amount/currency', async ({ page, request }) => {

@@ -80,6 +80,8 @@ Keep the [F2 gate](../../FAST_TRACK.md#empat-fase-langsung-implementasi) open wh
 
 The payment pilot used two disposable rentals with IDR 600,000 in agreed prices. Four posted payments totaled IDR 520,000. Two reversals removed IDR 150,000, leaving IDR 370,000 paid and IDR 230,000 outstanding. Chrome verified the report after login and refresh. The operator requested Indonesian rupiah formatting. The revised view displayed `600.000,00`, `370.000,00` and `230.000,00` at phone, tablet and desktop widths. Acceptance of the full operator workflow remains open. [PR 57](https://github.com/ch0c01dxyz/UMNIA-APP/pull/57)
 
+On 2026-12-12 the pilot operator confirmed the tested workflow and requested an approval change. The workspace owner can approve their own payment or full reversal. A manager can submit either proposal for the owner to approve. The original proposer and approver remain visible in posted history.
+
 The recovery exercises below used disposable Business data on a Windows host and its Ubuntu VM.
 
 | Exercise | Verified outcome |

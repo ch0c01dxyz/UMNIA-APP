@@ -9,19 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Handler versi harga + quote F2-01-D. Satu baris price_versions
-// adalah satu interval tarif finite [valid_from, valid_to) untuk satu
-// catalog item pada price_list 'standard' — BUKAN harga yang disepakati
-// (agreed amount), BUKAN snapshot yang disimpan, BUKAN pengikat harga,
-// dan BUKAN transisi status draft. Quote dihitung dari versi ini pada
-// saat dibaca dan tidak disimpan di mana pun; byte respons quote bukan
-// fakta yang disepakati. Tidak ada harga open-ended, koreksi umum,
-// backdate, billing, pajak/deposit/biaya, FX, invoice/pembayaran,
-// stock ledger, handover/retur, atau UI di slice ini.
+// A scheduled price takes precedence over the current default for its interval.
 // Administrasi harga adalah master data core (manage_business_data),
 // tanpa syarat aktivasi/entitlement modul; bacaan list/quote hanya
 // view_workspace dan tetap terbaca sesudah arsip/revoke/deactivate.
@@ -129,23 +122,25 @@ type priceRow struct {
 	PriceListID     string
 	ClientRequestID string
 	ValidFrom       time.Time
-	ValidTo         time.Time
+	ValidTo         *time.Time
 	RecordedAt      time.Time
 	AmountMinor     int64
 	Currency        string
+	BillingPeriod   string
 }
 
 type priceDTO struct {
-	ID              string `json:"id"`
-	WorkspaceID     string `json:"workspace_id"`
-	CatalogItemID   string `json:"catalog_item_id"`
-	PriceListID     string `json:"price_list_id"`
-	ClientRequestID string `json:"client_request_id"`
-	ValidFrom       string `json:"valid_from"`
-	ValidTo         string `json:"valid_to"`
-	RecordedAt      string `json:"recorded_at"`
-	AmountMinor     string `json:"amount_minor"`
-	Currency        string `json:"currency"`
+	BillingPeriod   string  `json:"billing_period"`
+	ID              string  `json:"id"`
+	WorkspaceID     string  `json:"workspace_id"`
+	CatalogItemID   string  `json:"catalog_item_id"`
+	PriceListID     string  `json:"price_list_id"`
+	ClientRequestID string  `json:"client_request_id"`
+	ValidFrom       string  `json:"valid_from"`
+	ValidTo         *string `json:"valid_to"`
+	RecordedAt      string  `json:"recorded_at"`
+	AmountMinor     string  `json:"amount_minor"`
+	Currency        string  `json:"currency"`
 }
 
 // priceToDTO memakai UTC RFC3339Nano untuk semua timestamp dan string
@@ -155,18 +150,18 @@ func priceToDTO(p priceRow) priceDTO {
 	return priceDTO{
 		ID: p.ID, WorkspaceID: p.WorkspaceID, CatalogItemID: p.CatalogItemID,
 		PriceListID: p.PriceListID, ClientRequestID: p.ClientRequestID,
-		ValidFrom: formatRentalTimeUTC(p.ValidFrom), ValidTo: formatRentalTimeUTC(p.ValidTo),
+		ValidFrom: formatRentalTimeUTC(p.ValidFrom), ValidTo: optionalPriceEnd(p.ValidTo), BillingPeriod: p.BillingPeriod,
 		RecordedAt:  formatRentalTimeUTC(p.RecordedAt),
 		AmountMinor: strconv.FormatInt(p.AmountMinor, 10), Currency: p.Currency,
 	}
 }
 
-const priceColumns = `id, workspace_id, catalog_item_id, price_list_id, client_request_id, valid_from, valid_to, recorded_at, amount_minor, currency`
+const priceColumns = `id, workspace_id, catalog_item_id, price_list_id, client_request_id, valid_from, valid_to, recorded_at, amount_minor, currency, billing_period`
 
-func scanPriceRow(row *sql.Row) (priceRow, error) {
+func scanPriceRow(row interface{ Scan(...any) error }) (priceRow, error) {
 	var p priceRow
 	err := row.Scan(&p.ID, &p.WorkspaceID, &p.CatalogItemID, &p.PriceListID, &p.ClientRequestID,
-		&p.ValidFrom, &p.ValidTo, &p.RecordedAt, &p.AmountMinor, &p.Currency)
+		&p.ValidFrom, &p.ValidTo, &p.RecordedAt, &p.AmountMinor, &p.Currency, &p.BillingPeriod)
 	return p, err
 }
 
@@ -198,28 +193,51 @@ func (s *server) handleCreatePrice(w http.ResponseWriter, r *http.Request) {
 	}
 	key := keys[0]
 	var body struct {
-		ValidFrom   string `json:"valid_from"`
-		ValidTo     string `json:"valid_to"`
-		AmountMinor string `json:"amount_minor"`
-		Currency    string `json:"currency"`
+		ValidFrom     json.RawMessage `json:"valid_from"`
+		ValidTo       json.RawMessage `json:"valid_to"`
+		BillingPeriod *string         `json:"billing_period"`
+		AmountMinor   string          `json:"amount_minor"`
+		Currency      string          `json:"currency"`
 	}
+	period := "day"
+	body.BillingPeriod = &period
 	if err := decodeStrictJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "body tidak valid")
 		return
 	}
-	validFrom, ok := parsePriceInstant(body.ValidFrom)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "valid_from tidak valid")
+	_, ok = billingRules[period]
+	if body.BillingPeriod == nil || !ok {
+		writeError(w, http.StatusBadRequest, "billing_period tidak valid")
 		return
 	}
-	validTo, ok := parsePriceInstant(body.ValidTo)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "valid_to tidak valid")
-		return
-	}
-	if !validTo.After(validFrom) {
-		writeError(w, http.StatusBadRequest, "valid_to harus sesudah valid_from")
-		return
+	var validFrom time.Time
+	var validTo *time.Time
+	immediate := body.ValidFrom == nil && body.ValidTo == nil
+	if !immediate {
+		var from, to string
+		if json.Unmarshal(body.ValidFrom, &from) != nil {
+			writeError(w, http.StatusBadRequest, "valid_from tidak valid")
+			return
+		}
+		validFrom, ok = parsePriceInstant(from)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "valid_from tidak valid")
+			return
+		}
+		if json.Unmarshal(body.ValidTo, &to) != nil {
+			writeError(w, http.StatusBadRequest, "valid_to tidak valid")
+			return
+		}
+		end, ok := parsePriceInstant(to)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "valid_to tidak valid")
+			return
+		}
+		if !end.After(validFrom) {
+			writeError(w, http.StatusBadRequest, "valid_to harus sesudah valid_from")
+			return
+		}
+		validTo = &end
 	}
 	amount, ok := parseCanonicalMoney(body.AmountMinor)
 	if !ok {
@@ -297,8 +315,9 @@ func (s *server) handleCreatePrice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		if existing.CatalogItemID == itemID && existing.ValidFrom.Equal(validFrom) &&
-			existing.ValidTo.Equal(validTo) && existing.AmountMinor == amount &&
+		sameInterval := immediate && existing.ValidTo == nil ||
+			validTo != nil && existing.ValidTo != nil && existing.ValidTo.Equal(*validTo) && existing.ValidFrom.Equal(validFrom)
+		if existing.CatalogItemID == itemID && sameInterval && existing.BillingPeriod == period && existing.AmountMinor == amount &&
 			existing.Currency == body.Currency {
 			writeJSON(w, http.StatusOK, priceToDTO(existing))
 			return
@@ -329,6 +348,9 @@ func (s *server) handleCreatePrice(w http.ResponseWriter, r *http.Request) {
 	// Tanpa backdating: valid_from yang sudah lewat pada cutoff
 	// (jam DB sesudah lock) → 400, tanpa tulis/audit. Tidak ada
 	// grace period, clamping, atau pengisian historis.
+	if immediate {
+		validFrom = cutoff
+	}
 	if validFrom.Before(cutoff) {
 		writeError(w, http.StatusBadRequest, "valid_from tidak boleh di masa lalu")
 		return
@@ -336,26 +358,28 @@ func (s *server) handleCreatePrice(w http.ResponseWriter, r *http.Request) {
 	// Overlap dicek di bawah lock; EXCLUDE bernama adalah backstop
 	// untuk penulis yang melewati lock. Interval half-open '[)':
 	// v2 yang mulai tepat pada v1.valid_to TIDAK overlap.
-	var overlaps bool
-	err = tx.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM price_versions
+	if !immediate {
+		var overlaps bool
+		err = tx.QueryRow(
+			`SELECT EXISTS(SELECT 1 FROM price_versions
 		 WHERE workspace_id = $1 AND catalog_item_id = $2 AND price_list_id = 'standard'
-		   AND tstzrange(valid_from, valid_to, '[)') && tstzrange($3, $4, '[)'))`,
-		wsID, itemID, validFrom, validTo).Scan(&overlaps)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "transaksi gagal")
-		return
-	}
-	if overlaps {
-		writeError(w, http.StatusConflict, "interval harga bertabrakan")
-		return
+		   AND valid_to IS NOT NULL AND tstzrange(valid_from, valid_to, '[)') && tstzrange($3, $4, '[)'))`,
+			wsID, itemID, validFrom, validTo).Scan(&overlaps)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "transaksi gagal")
+			return
+		}
+		if overlaps {
+			writeError(w, http.StatusConflict, "interval harga bertabrakan")
+			return
+		}
 	}
 	// recorded_at diikat ke cutoff (SATAU-SATUNYA fakta temporal
 	// baris ini); tidak ada created_at/updated_at pada tabel ini.
 	stored, err := scanPriceRow(tx.QueryRow(
-		`INSERT INTO price_versions (id, workspace_id, catalog_item_id, price_list_id, client_request_id, valid_from, valid_to, recorded_at, amount_minor, currency)
-		 VALUES ($1, $2, $3, 'standard', $4, $5, $6, $7, $8, $9) RETURNING `+priceColumns,
-		id, wsID, itemID, key, validFrom, validTo, cutoff, amount, body.Currency))
+		`INSERT INTO price_versions (id, workspace_id, catalog_item_id, price_list_id, client_request_id, valid_from, valid_to, recorded_at, amount_minor, currency, billing_period)
+		 VALUES ($1, $2, $3, 'standard', $4, $5, $6, $7, $8, $9, $10) RETURNING `+priceColumns,
+		id, wsID, itemID, key, validFrom, validTo, cutoff, amount, body.Currency, period))
 	if err != nil {
 		// 409 HANYA untuk pelanggaran EXCLUDE overlap bernama
 		// (SQLSTATE 23P01); galat lain → 500 tanpa bocor detail SQL
@@ -450,9 +474,8 @@ func (s *server) handleListPrices(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []priceDTO{}
 	for rows.Next() {
-		var p priceRow
-		if err := rows.Scan(&p.ID, &p.WorkspaceID, &p.CatalogItemID, &p.PriceListID, &p.ClientRequestID,
-			&p.ValidFrom, &p.ValidTo, &p.RecordedAt, &p.AmountMinor, &p.Currency); err != nil {
+		p, err := scanPriceRow(rows)
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, "daftar harga gagal dibaca")
 			return
 		}
@@ -466,19 +489,20 @@ func (s *server) handleListPrices(w http.ResponseWriter, r *http.Request) {
 }
 
 type quoteDTO struct {
-	DraftID        string `json:"draft_id"`
-	CatalogItemID  string `json:"catalog_item_id"`
-	PriceVersionID string `json:"price_version_id"`
-	ValidFrom      string `json:"valid_from"`
-	ValidTo        string `json:"valid_to"`
-	RecordedAt     string `json:"recorded_at"`
-	AmountMinor    string `json:"amount_minor"`
-	Currency       string `json:"currency"`
-	Unit           string `json:"unit"`
-	Units          int64  `json:"units"`
-	TotalMinor     string `json:"total_minor"`
-	StartsAt       string `json:"starts_at"`
-	EndsAt         string `json:"ends_at"`
+	BillingPeriod  string  `json:"billing_period"`
+	DraftID        string  `json:"draft_id"`
+	CatalogItemID  string  `json:"catalog_item_id"`
+	PriceVersionID string  `json:"price_version_id"`
+	ValidFrom      string  `json:"valid_from"`
+	ValidTo        *string `json:"valid_to"`
+	RecordedAt     string  `json:"recorded_at"`
+	AmountMinor    string  `json:"amount_minor"`
+	Currency       string  `json:"currency"`
+	Unit           string  `json:"unit"`
+	Units          int64   `json:"units"`
+	TotalMinor     string  `json:"total_minor"`
+	StartsAt       string  `json:"starts_at"`
+	EndsAt         string  `json:"ends_at"`
 }
 
 func (s *server) handleGetRentalQuote(w http.ResponseWriter, r *http.Request) {
@@ -543,48 +567,16 @@ func (s *server) handleGetRentalQuote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "quote gagal dihitung")
 		return
 	}
-	// Versi efektif adalah tepat satu baris yang memenuhi
-	// valid_from <= starts_at < valid_to untuk item + daftar
-	// 'standard' ini. Kedua bacaan (draft, lalu harga) berjalan
-	// dalam satu transaksi beginTenant yang sama; EXCLUDE menjamin
-	// paling banyak satu baris cocok, jadi hasil ini koheren tanpa
-	// mengklaim READ COMMITTED sebagai snapshot selebar transaksi.
-	rows, err := tx.Query(
-		`SELECT `+priceColumns+`
-		 FROM price_versions WHERE workspace_id = $1 AND catalog_item_id = $2 AND price_list_id = 'standard'
-		   AND valid_from <= $3 AND $3 < valid_to`,
-		wsID, draftItemID, starts)
+	price, err := effectivePrice(tx, wsID, draftItemID, starts)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "harga efektif tidak ditemukan")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "quote gagal dihitung")
 		return
 	}
-	defer rows.Close()
-	var versions []priceRow
-	for rows.Next() {
-		var p priceRow
-		if err := rows.Scan(&p.ID, &p.WorkspaceID, &p.CatalogItemID, &p.PriceListID, &p.ClientRequestID,
-			&p.ValidFrom, &p.ValidTo, &p.RecordedAt, &p.AmountMinor, &p.Currency); err != nil {
-			writeError(w, http.StatusInternalServerError, "quote gagal dihitung")
-			return
-		}
-		versions = append(versions, p)
-	}
-	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "quote gagal dihitung")
-		return
-	}
-	if len(versions) == 0 {
-		writeError(w, http.StatusNotFound, "harga efektif tidak ditemukan")
-		return
-	}
-	if len(versions) > 1 {
-		// EXCLUDE seharusnya mencegah ini; dua baris berarti
-		// invarian database rusak.
-		writeError(w, http.StatusInternalServerError, "quote gagal dihitung")
-		return
-	}
-	price := versions[0]
-	units, ok := ceilUnits24h(starts, ends)
+	units, ok := billableUnits(starts, ends, price.BillingPeriod)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "quote gagal dihitung")
 		return
@@ -599,10 +591,10 @@ func (s *server) handleGetRentalQuote(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, quoteDTO{
 		DraftID: draftID, CatalogItemID: draftItemID, PriceVersionID: price.ID,
-		ValidFrom: formatRentalTimeUTC(price.ValidFrom), ValidTo: formatRentalTimeUTC(price.ValidTo),
+		ValidFrom: formatRentalTimeUTC(price.ValidFrom), ValidTo: optionalPriceEnd(price.ValidTo), BillingPeriod: price.BillingPeriod,
 		RecordedAt:  formatRentalTimeUTC(price.RecordedAt),
 		AmountMinor: strconv.FormatInt(price.AmountMinor, 10), Currency: price.Currency,
-		Unit: "24h", Units: units, TotalMinor: strconv.FormatInt(total, 10),
+		Unit: billingRules[price.BillingPeriod].unit, Units: units, TotalMinor: strconv.FormatInt(total, 10),
 		StartsAt: formatRentalTimeUTC(starts), EndsAt: formatRentalTimeUTC(ends),
 	})
 }

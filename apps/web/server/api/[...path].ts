@@ -52,7 +52,9 @@ const ALLOWLIST: Route[] = [
   // holds boleh query paginasi, empat lainnya tanpa query.
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'custody'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'component-returns'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'damage-assessment'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'component-returns'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'damage-assessment'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'holds'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'holds'] },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'handover'] },

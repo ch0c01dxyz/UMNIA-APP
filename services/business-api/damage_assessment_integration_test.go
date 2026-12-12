@@ -1,0 +1,40 @@
+package main
+
+import (
+	"strconv"
+	"testing"
+	"time"
+)
+
+func TestDamageAssessmentRentalBill(t *testing.T) {
+	env := setupCustody(t)
+	a := seedCustodyRefs(t, env, "DMG-BILL", "damagebill", 3*time.Second, 6*time.Second, 50*time.Hour)
+	waitUntil(t, env.boot, a.starts)
+	if code, out := handover(t, env.srv, env.wsA, a.draftID, env.ownerToken, "handover-damage", handoverBody(a.assetID, a.holdID)); code != 201 {
+		t.Fatal(code, out)
+	}
+	path := "/workspaces/" + env.wsA + "/rental/contracts/" + a.draftID + "/damage-assessment"
+	post := func(amount int, expect int) {
+		t.Helper()
+		code, out := doJSON(t, env.srv, "POST", path, env.mgrToken, map[string]any{"amount_minor": amount, "reason": "Layar pecah"})
+		if code != expect {
+			t.Fatal(code, out)
+		}
+	}
+	post(5000, 403)
+	if code, out := returnCustodyOutcome(t, env.srv, env.wsA, a.draftID, env.ownerToken, "returned-damage", "damaged"); code != 200 {
+		t.Fatal(code, out)
+	}
+	t.Cleanup(func() { env.boot.Exec("DELETE FROM rental_damage_assessments WHERE workspace_id=$1", env.wsA) })
+	post(5000, 200)
+	post(5000, 200)
+	post(6000, 409)
+	code, h := getPayments(t, env.srv, env.wsA, a.draftID, env.ownerToken)
+	if code != 200 {
+		t.Fatal(code, h)
+	}
+	base, err := strconv.ParseInt(h["total_minor"].(string), 10, 64)
+	if err != nil || h["outstanding_minor"] != strconv.FormatInt(base+5000, 10) || h["damage_minor"] != "5000" {
+		t.Fatal(h)
+	}
+}

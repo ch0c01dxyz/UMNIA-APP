@@ -177,8 +177,12 @@ services:
       - /migrations/019_billing_periods.sql
       - -f
       - /migrations/020_current_quote_basis.sql
+      - -f
       - /migrations/021_owner_payment_approval.sql
+      - -f
       - /migrations/022_payment_overpayment.sql
+      - -f
+      - /migrations/023_damage_assessments.sql
     depends_on:
       postgres-business:
         condition: service_healthy

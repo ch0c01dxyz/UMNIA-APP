@@ -9,6 +9,15 @@ header{display:flex;justify-content:space-between;gap:1rem;align-items:center;bo
 #cursor{position:fixed;top:0;left:0;z-index:2;width:17px;height:23px;background:#dc5c0b;clip-path:polygon(0 0,100% 70%,55% 70%,35% 100%);pointer-events:none;transform:translate(24px,24px);transition:transform .65s ease-in-out}.selected{outline:3px solid var(--action)}@media(prefers-reduced-motion:reduce){#cursor{display:none}*{scroll-behavior:auto}}
 .entry{display:grid;gap:.3rem;font-size:.85rem;font-weight:650;margin:.65rem 0}.entry span{font-size:1rem;font-weight:500;background:var(--canvas);padding:.45rem .75rem;border-radius:.5rem;border:1px solid var(--line)}
 #section{font-size:.85rem;font-weight:650;color:var(--action)}#section:empty{display:none}
+.entry{min-width:0;overflow-wrap:anywhere}.entry b{font-size:.9rem}
+.guide{position:relative;margin:0 0 .3rem;padding:.5rem .7rem;border-radius:.5rem;background:#fff2e4;color:#693105;font-size:.9rem;font-weight:500}
+.guide::after{content:"";position:absolute;bottom:-.25rem;left:1rem;width:.55rem;height:.55rem;background:inherit;transform:rotate(45deg)}
+.dark .guide{background:#483020;color:#ffd7b6}
+.entry.is-current .guide{box-shadow:inset 3px 0 var(--action)}
+.menu-list{display:flex;flex-wrap:wrap;gap:.4rem;max-height:none;overflow:visible}
+.menu-list li{display:flex;align-items:center;border:0;padding:0}
+.menu-list li:not(.current){padding:.45rem .65rem;color:var(--muted);background:var(--canvas);border-radius:.45rem}
+.menu-list .current button{border:2px solid var(--action)}
 </style></head>
 <body><header><strong>UMNIA</strong><small>DATA PERCOBAAN</small></header><main><p id="source"></p><div id="section"></div><h1 id="title"></h1><p id="hint"></p><div id="screen"></div><button type="button" id="next"></button></main><div id="cursor" aria-hidden="true"></div>
 <script>
@@ -21,10 +30,23 @@ const modules = {
 const sources={workspace:'Salinan usaha Anda',example:'Contoh latihan',ai:'Contoh dari AI'}
 const byId=id=>document.getElementById(id)
 const currency=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR'})
-let dataset=null, step=0, timer=0, playing=true, fieldIndex=0
-function tell(type){parent.postMessage({type,step},'*')}
+let dataset=null, step=0, timer=0, playing=true, fieldIndex=0, voiceHeld=false
+function tell(type){
+  const message={type,step}
+  if(type==='position'){
+    const parts=[byId('title').textContent,byId('hint').textContent]
+    if(dataset.lesson) for(const tip of document.querySelectorAll('.guide')) parts.push(tip.textContent)
+    parts.push('Pilih '+byId('next').textContent+'.')
+    message.narration=parts.join(' ')
+  }
+  parent.postMessage(message,'*')
+}
 function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
 function render(){
+  voiceHeld=false
+  const next=byId('next')
+  byId('screen').after(next)
+  document.documentElement.scrollTop=0
   if(dataset.lesson){
     fieldIndex=0
     const lesson=dataset.lesson, current=lesson.steps[step]
@@ -35,13 +57,36 @@ function render(){
     byId('next').textContent=current.action
     const screen=byId('screen')
     screen.replaceChildren()
+    if(current.menu){
+      const menu=element('ul','')
+      menu.className='menu-list'
+      menu.setAttribute('aria-label','Pilihan menu latihan')
+      for(const name of current.menu){
+        const item=element('li',name)
+        if(name===current.action){
+          item.className='current'
+          item.replaceChildren(next)
+        }
+        menu.append(item)
+      }
+      screen.append(menu)
+    }
     if(current.fields){
       const card=document.createElement('article')
-      for(const [label,value] of current.fields){
-        const row=element('div',label)
+      for(const [label,value,guide] of current.fields){
+        const row=element('div','')
         row.className='entry'
-        const field=element('span',step===lesson.steps.length-1?value:'…')
-        field.dataset.value=value
+        const name=element('b',label)
+        row.append(name)
+        const field=element('span',guide?'…':value)
+        if(guide){
+          const tip=element('p',guide)
+          tip.id='guide-'+card.children.length
+          tip.className='guide'
+          row.append(tip)
+          field.setAttribute('aria-describedby',tip.id)
+          field.dataset.value=value
+        }
         row.append(field)
         card.append(row)
       }
@@ -84,17 +129,22 @@ function render(){
 function schedule(){
   clearTimeout(timer)
   if(!playing||!dataset)return
-  const fields=dataset.lesson&&step<dataset.lesson.steps.length-1?byId('screen').querySelectorAll('.entry span'):[]
+  const fields=dataset.lesson&&step<dataset.lesson.steps.length-1?byId('screen').querySelectorAll('.entry [data-value]'):[]
   const field=fields[fieldIndex]
+  if(!field&&voiceHeld)return
   const target=field||byId('next')
-  const delay=field?1000:dataset.lesson?Math.max(4200,dataset.lesson.steps[step].hint.length*48):step===2?4500:2400
+  const row=field?.closest('.entry')
+  row?.classList.add('is-current')
+  if(row) row.scrollIntoView({block:'nearest'})
+  const delay=field?Math.max(2200,row.querySelector('.guide').textContent.length*42):dataset.lesson?Math.max(4200,dataset.lesson.steps[step].hint.length*48):step===2?4500:2400
   timer=setTimeout(()=>{
-    target.scrollIntoView({block:'nearest'})
+    ;(row||target).scrollIntoView({block:'nearest'})
     const r=target.getBoundingClientRect()
     byId('cursor').style.transform='translate('+Math.round(r.left+r.width*.65)+'px,'+Math.round(r.top+r.height*.6)+'px)'
     target.classList.add('selected')
     timer=setTimeout(()=>{
       target.classList.remove('selected')
+      row?.classList.remove('is-current')
       if(field){
         field.textContent=field.dataset.value
         fieldIndex++
@@ -119,6 +169,12 @@ window.addEventListener('message',event=>{
     if(payload.lesson&&(!Array.isArray(payload.lesson.steps)||!payload.lesson.steps.length))return
     dataset=payload;document.body.classList.toggle('dark',payload.dark);render()
   }else if(!dataset)return
+  else if(type==='voice-hold'||type==='voice-release'){
+    if(payload!==step)return
+    voiceHeld=type==='voice-hold'
+    schedule()
+    return
+  }
   else if(type==='pause'){playing=false;clearTimeout(timer);document.querySelector('.selected')?.classList.remove('selected');return}
   else if(type==='previous'){playing=false;clearTimeout(timer);step=Math.max(0,step-1);byId('next').classList.remove('selected');render();return}
   else if(type==='replay'){playing=true;step=0;byId('next').classList.remove('selected');render()}

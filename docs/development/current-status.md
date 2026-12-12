@@ -82,6 +82,8 @@ The payment pilot used two disposable rentals with IDR 600,000 in agreed prices.
 
 On 2026-12-12 the pilot operator confirmed the tested workflow and requested an approval change. The workspace owner can approve their own payment or full reversal. A manager can submit either proposal for the owner to approve. The original proposer and approver remain visible in posted history.
 
+When a customer pays more than the outstanding rental amount, the operator chooses cash change or a customer deposit for the difference. A transfer excess becomes a customer deposit. Owner approval posts the rental allocation and the excess together. A full approved reversal removes both effects. Deposit balances are specific to the customer, workspace and currency.
+
 The recovery exercises below used disposable Business data on a Windows host and its Ubuntu VM.
 
 | Exercise | Verified outcome |

@@ -1,7 +1,7 @@
 package main
 
 // Tes F2-02-A — pencatatan pembayaran manual + pembalikan catatan
-// penuh dengan approval dua aktor (migrasi 013). Semua rantai dibuat
+// penuh dengan persetujuan pemilik workspace (migrasi 021). Semua rantai dibuat
 // lewat API nyata (tanpa seeding istimewa kecuali entitlement
 // finance sintetis lewat bootstrap — routine/CLI operator tetap
 // rental-only, BUKAN grant nyata). Live Finance POST tetap 403
@@ -482,7 +482,7 @@ func payFullCycle(t *testing.T, env *activationEnv, draftID, keyPrefix, amount s
 		t.Fatalf("cycle propose %s: want 201, got %d (%v)", keyPrefix, code, body)
 	}
 	proposalID, _ := body["id"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, keyPrefix+"-a")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, keyPrefix+"-a")
 	if code != http.StatusCreated {
 		t.Fatalf("cycle approve %s: want 201, got %d (%v)", keyPrefix, code, body)
 	}
@@ -582,7 +582,7 @@ func TestPaymentProposalHasNoBalanceEffect(t *testing.T) {
 func TestPaymentApprovalTwoActor(t *testing.T) {
 	env := setupPayments(t)
 	draftID, factID, _ := seedPaymentChain(t, env, "SKU-PAY-02", "pay-02")
-	code, body := proposePayment(t, env.srv, env.wsA, draftID, env.ownerToken, "pay-02-p1", map[string]any{
+	code, body := proposePayment(t, env.srv, env.wsA, draftID, env.mgrToken, "pay-02-p1", map[string]any{
 		"amount_minor": "100000", "currency": "IDR", "method": "transfer", "reference": "RC-2026-001",
 	})
 	if code != http.StatusCreated {
@@ -590,7 +590,7 @@ func TestPaymentApprovalTwoActor(t *testing.T) {
 	}
 	proposalID, _ := body["id"].(string)
 	proposedAt, _ := body["proposed_at"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "pay-02-a1")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "pay-02-a1")
 	if code != http.StatusCreated {
 		t.Fatalf("approve: want 201, got %d (%v)", code, body)
 	}
@@ -602,8 +602,8 @@ func TestPaymentApprovalTwoActor(t *testing.T) {
 	if body["rental_contract_id"] != draftID || body["rental_agreed_price_id"] != factID {
 		t.Fatalf("DTO fakta: target tidak sama: %v", body)
 	}
-	if body["proposed_by"] != env.ownerID || body["approved_by"] != env.mgrID {
-		t.Fatalf("DTO fakta: aktor want owner/manager, got %v/%v", body["proposed_by"], body["approved_by"])
+	if body["proposed_by"] != env.mgrID || body["approved_by"] != env.ownerID {
+		t.Fatalf("DTO fakta: aktor want manager/owner, got %v/%v", body["proposed_by"], body["approved_by"])
 	}
 	approvedAt, _ := body["approved_at"].(string)
 	pa, err1 := time.Parse(time.RFC3339Nano, proposedAt)
@@ -623,7 +623,7 @@ func TestPaymentApprovalTwoActor(t *testing.T) {
 		!stored.Reference.Valid || stored.Reference.String != "RC-2026-001" {
 		t.Fatalf("fakta DB: payload tidak sama: %+v", stored)
 	}
-	if stored.ProposedBy != env.ownerID || stored.ApprovedBy != env.mgrID || stored.ProposalID != proposalID {
+	if stored.ProposedBy != env.mgrID || stored.ApprovedBy != env.ownerID || stored.ProposalID != proposalID {
 		t.Fatalf("fakta DB: aktor/proposal tidak sama: %+v", stored)
 	}
 	// Total berubah: paid 100000, outstanding 200000; proposal tidak
@@ -645,7 +645,7 @@ func TestPaymentApprovalTwoActor(t *testing.T) {
 	}
 }
 
-func TestPaymentApprovalSelfApprovalDenied(t *testing.T) {
+func TestPaymentApprovalManagerCannotApproveOwnerProposal(t *testing.T) {
 	env := setupPayments(t)
 	draftID, _, _ := seedPaymentChain(t, env, "SKU-PAY-03", "pay-03")
 	code, body := proposePayment(t, env.srv, env.wsA, draftID, env.ownerToken, "pay-03-p1", map[string]any{
@@ -655,25 +655,25 @@ func TestPaymentApprovalSelfApprovalDenied(t *testing.T) {
 		t.Fatalf("propose: want 201, got %d (%v)", code, body)
 	}
 	proposalID, _ := body["id"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "pay-03-a1")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "pay-03-a1")
 	if code != http.StatusForbidden {
-		t.Fatalf("self-approve: want 403, got %d (%v)", code, body)
+		t.Fatalf("manager approval: want 403, got %d (%v)", code, body)
 	} else {
-		assertFlatError(t, body, "penyetuju harus berbeda dari pengusul")
+		assertFlatError(t, body, "hanya pemilik workspace yang dapat menyetujui")
 	}
 	// Tanpa fakta, tanpa audit posted; proposal tetap pending.
 	if n := countRows(t, env.boot, "rental_payments", env.wsA); n != 0 {
-		t.Fatalf("fakta sesudah self-approve: want 0, got %d", n)
+		t.Fatalf("fakta sesudah manager approval: want 0, got %d", n)
 	}
 	if n := countBusinessAudits(t, env.boot, env.wsA, "rental_payment_posted"); n != 0 {
-		t.Fatalf("audit posted sesudah self-approve: want 0, got %d", n)
+		t.Fatalf("audit posted sesudah manager approval: want 0, got %d", n)
 	}
 	if gotTotal, paid, outstanding := totalsFromGET(t, env, draftID); paid != "0" || outstanding != "300000" || gotTotal != "300000" {
-		t.Fatalf("GET sesudah self-approve: want 300000/0/300000, got %s/%s/%s", gotTotal, paid, outstanding)
+		t.Fatalf("GET sesudah manager approval: want 300000/0/300000, got %s/%s/%s", gotTotal, paid, outstanding)
 	}
 }
 
-func TestPaymentSingleActorFailsClosed(t *testing.T) {
+func TestPaymentOwnerCanConfirmWithoutAnotherActor(t *testing.T) {
 	env := setupPayments(t)
 	// Workspace baru dengan satu aktor saja (owner pembuat).
 	token := registerAndLogin(t, env.srv, fmt.Sprintf("solo-%d@contoh.id", time.Now().UnixNano()))
@@ -684,8 +684,8 @@ func TestPaymentSingleActorFailsClosed(t *testing.T) {
 	// gagal di run berikutnya.
 	t.Cleanup(func() {
 		for _, table := range []string{
-			"rental_payment_reversal_proposals", "rental_payment_reversals",
-			"rental_payment_proposals", "rental_payments",
+			"rental_payment_reversals", "rental_payment_reversal_proposals",
+			"rental_payments", "rental_payment_proposals",
 			"rental_agreed_prices", "rental_contracts", "price_versions",
 			"catalog_items", "parties",
 			// Instalasi + entitlement modul yang diaktifkan rantai
@@ -706,13 +706,11 @@ func TestPaymentSingleActorFailsClosed(t *testing.T) {
 	}
 	proposalID, _ := body["id"].(string)
 	code, body = approvePayment(t, env.srv, ws, draftID, proposalID, token, "pay-solo-a1")
-	if code != http.StatusForbidden {
-		t.Fatalf("approve solo: want 403, got %d (%v)", code, body)
-	} else {
-		assertFlatError(t, body, "penyetuju harus berbeda dari pengusul")
+	if code != http.StatusCreated || body["approved_by"] != body["proposed_by"] {
+		t.Fatalf("owner confirmation: want 201 with same actor, got %d (%v)", code, body)
 	}
-	if n := countRows(t, env.boot, "rental_payments", ws); n != 0 {
-		t.Fatalf("fakta solo: want 0, got %d", n)
+	if n := countRows(t, env.boot, "rental_payments", ws); n != 1 {
+		t.Fatalf("owner confirmation: want one payment, got %d", n)
 	}
 }
 
@@ -799,21 +797,24 @@ func TestPaymentReplayFourKeyspaces(t *testing.T) {
 	// Kunci yang sama di keyspace lain (approval) adalah permintaan
 	// berbeda: approval memakai kunci "pay-05-p1" untuk proposal ini
 	// harus 201 (keyspace approval terpisah), bukan 409.
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "pay-05-p1")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "pay-05-p1")
 	if code != http.StatusCreated {
 		t.Fatalf("approve kunci sama keyspace lain: want 201, got %d (%v)", code, body)
 	}
 	paymentID, _ := body["id"].(string)
+	if denied, _ := approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "pay-05-p1"); denied != http.StatusForbidden {
+		t.Fatalf("manager replay of owner approval: want 403, got %d", denied)
+	}
 	// (2) Approval: replay kunci sama -> 200; kunci berbeda untuk
 	// proposal yang sudah posted -> 409.
-	code, replay = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "pay-05-p1")
+	code, replay = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "pay-05-p1")
 	if code != http.StatusOK || replay["id"] != paymentID {
 		t.Fatalf("replay approve: want 200 id sama, got %d (%v)", code, replay)
 	}
 	if n := countRows(t, env.boot, "rental_payments", env.wsA); n != 1 {
 		t.Fatalf("fakta sesudah replay approve: want 1, got %d", n)
 	}
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "pay-05-a2")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "pay-05-a2")
 	if code != http.StatusConflict {
 		t.Fatalf("approve kedua kunci berbeda: want 409, got %d (%v)", code, body)
 	} else {
@@ -857,7 +858,7 @@ func TestPaymentReplayFourKeyspaces(t *testing.T) {
 	if code != http.StatusOK || replay["id"] != proposalID {
 		t.Fatalf("replay propose sesudah reversal: want 200, got %d (%v)", code, replay)
 	}
-	code, replay = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "pay-05-p1")
+	code, replay = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "pay-05-p1")
 	if code != http.StatusOK || replay["id"] != paymentID {
 		t.Fatalf("replay approve sesudah reversal: want 200, got %d (%v)", code, replay)
 	}
@@ -895,7 +896,7 @@ func TestPaymentConcurrentApprovals(t *testing.T) {
 		err  error
 	}
 	run := func(proposal, key string) result {
-		code, body, err := postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID+"/payment-proposals/"+proposal+"/approvals", env.mgrToken, []string{key}, "{}")
+		code, body, err := postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID+"/payment-proposals/"+proposal+"/approvals", env.ownerToken, []string{key}, "{}")
 		return result{code, body, err}
 	}
 	ch := make(chan result, 2)
@@ -923,7 +924,7 @@ func TestPaymentConcurrentApprovals(t *testing.T) {
 	}
 	proposalC, _ := body["id"].(string)
 	runSame := func() result {
-		code, body, err := postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID2+"/payment-proposals/"+proposalC+"/approvals", env.mgrToken, []string{"pay-06b-approve"}, "{}")
+		code, body, err := postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID2+"/payment-proposals/"+proposalC+"/approvals", env.ownerToken, []string{"pay-06b-approve"}, "{}")
 		return result{code, body, err}
 	}
 	ch2 := make(chan result, 2)
@@ -951,7 +952,7 @@ func TestPaymentConcurrentApprovals(t *testing.T) {
 	}
 	proposalD, _ := body["id"].(string)
 	runDiff := func(key string) result {
-		code, body, err := postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID3+"/payment-proposals/"+proposalD+"/approvals", env.mgrToken, []string{key}, "{}")
+		code, body, err := postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID3+"/payment-proposals/"+proposalD+"/approvals", env.ownerToken, []string{key}, "{}")
 		return result{code, body, err}
 	}
 	ch3 := make(chan result, 2)
@@ -985,11 +986,11 @@ func TestPaymentApprovalAfterCapConsumed(t *testing.T) {
 			proposalB = id
 		}
 	}
-	code, body := approvePayment(t, env.srv, env.wsA, draftID, proposalA, env.mgrToken, "pay-07-a-approve")
+	code, body := approvePayment(t, env.srv, env.wsA, draftID, proposalA, env.ownerToken, "pay-07-a-approve")
 	if code != http.StatusCreated {
 		t.Fatalf("approve A: want 201, got %d (%v)", code, body)
 	}
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalB, env.mgrToken, "pay-07-b-approve")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalB, env.ownerToken, "pay-07-b-approve")
 	if code != http.StatusConflict {
 		t.Fatalf("approve B sesudah plafon habis: want 409, got %d (%v)", code, body)
 	} else {
@@ -1095,7 +1096,7 @@ func TestPaymentMoneyBoundaries(t *testing.T) {
 		t.Fatalf("propose MaxInt64: want 201, got %d (%v)", code, body)
 	}
 	maxProposal, _ := body["id"].(string)
-	code, out = approvePayment(t, env.srv, env.wsA, draftID, maxProposal, env.mgrToken, "pay-08-max-a")
+	code, out = approvePayment(t, env.srv, env.wsA, draftID, maxProposal, env.ownerToken, "pay-08-max-a")
 	if code != http.StatusConflict {
 		t.Fatalf("approve MaxInt64: want 409, got %d (%v)", code, out)
 	} else {
@@ -1120,7 +1121,7 @@ func TestPaymentMoneyBoundaries(t *testing.T) {
 		t.Fatalf("propose total-nol: want 201, got %d (%v)", code, body)
 	}
 	zeroProposal, _ := body["id"].(string)
-	code, out = approvePayment(t, env.srv, env.wsA, zeroDraft, zeroProposal, env.mgrToken, "pay-08z-a1")
+	code, out = approvePayment(t, env.srv, env.wsA, zeroDraft, zeroProposal, env.ownerToken, "pay-08z-a1")
 	if code != http.StatusConflict {
 		t.Fatalf("approve total-nol: want 409, got %d (%v)", code, out)
 	} else {
@@ -1141,7 +1142,7 @@ func TestPaymentMoneyBoundaries(t *testing.T) {
 	}
 	bodyProposal, _ := body["id"].(string)
 	for _, raw := range []string{"", "null", "5", "[]", `{"x":1}`, `{"amount_minor":"1"}`} {
-		code, out := approvePaymentRaw(t, env.srv, env.wsA, draftID, bodyProposal, env.mgrToken, []string{"pay-08-body-a"}, raw)
+		code, out := approvePaymentRaw(t, env.srv, env.wsA, draftID, bodyProposal, env.ownerToken, []string{"pay-08-body-a"}, raw)
 		if code != http.StatusBadRequest {
 			t.Fatalf("approval body %q: want 400, got %d (%v)", raw, code, out)
 		}
@@ -1155,7 +1156,7 @@ func TestPaymentMoneyBoundaries(t *testing.T) {
 		t.Fatalf("propose reason test: want 201, got %d (%v)", code, body)
 	}
 	reasonPayment, _ := body["id"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, reasonPayment, env.mgrToken, "pay-08-reason-a")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, reasonPayment, env.ownerToken, "pay-08-reason-a")
 	if code != http.StatusCreated {
 		t.Fatalf("approve reason test: want 201, got %d (%v)", code, body)
 	}
@@ -1185,7 +1186,7 @@ func TestPaymentReversalFull(t *testing.T) {
 		t.Fatalf("propose: want 201, got %d (%v)", code, body)
 	}
 	proposalID, _ := body["id"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "pay-09-a1")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "pay-09-a1")
 	if code != http.StatusCreated {
 		t.Fatalf("approve: want 201, got %d (%v)", code, body)
 	}
@@ -1267,7 +1268,7 @@ func TestPaymentReversalFull(t *testing.T) {
 		t.Fatalf("propose pay-09c: want 201, got %d (%v)", code, body)
 	}
 	propC, _ := body["id"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, propC, env.mgrToken, "pay-09c-a")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, propC, env.ownerToken, "pay-09c-a")
 	if code != http.StatusCreated {
 		t.Fatalf("approve pay-09c: want 201, got %d (%v)", code, body)
 	}
@@ -1286,7 +1287,7 @@ func TestPaymentReversalFull(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("approve reversal c1: want 201, got %d (%v)", code, body)
 	}
-	code, body = approveReversal(t, env.srv, env.wsA, draftID, paymentC, revC2, env.mgrToken, "pay-09c-ra2")
+	code, body = approveReversal(t, env.srv, env.wsA, draftID, paymentC, revC2, env.ownerToken, "pay-09c-ra2")
 	if code != http.StatusConflict {
 		t.Fatalf("approve reversal c2 sesudah c1: want 409, got %d (%v)", code, body)
 	} else {
@@ -1321,7 +1322,7 @@ func TestPaymentArithmeticGrossExceeds(t *testing.T) {
 		t.Fatalf("propose final MaxInt64: want 201, got %d (%v)", code, body)
 	}
 	finalProposal, _ := body["id"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, finalProposal, env.mgrToken, "pay-max-final-a")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, finalProposal, env.ownerToken, "pay-max-final-a")
 	if code != http.StatusCreated {
 		t.Fatalf("approve final MaxInt64: want 201, got %d (%v)", code, body)
 	}
@@ -1365,7 +1366,7 @@ func TestPaymentArithmeticGrossExceeds(t *testing.T) {
 		t.Fatalf("propose korup: want 201, got %d (%v)", code, body)
 	}
 	corruptProposal, _ := body["id"].(string)
-	code, body = approvePayment(t, env2.srv, env2.wsA, draftID2, corruptProposal, env2.mgrToken, "pay-corrupt-a3")
+	code, body = approvePayment(t, env2.srv, env2.wsA, draftID2, corruptProposal, env2.ownerToken, "pay-corrupt-a3")
 	if code != http.StatusInternalServerError {
 		t.Fatalf("approve korup: want 500, got %d (%v)", code, body)
 	} else {
@@ -1552,7 +1553,7 @@ func TestPaymentFaults(t *testing.T) {
 	installPaymentTrigger(t, env.boot, "qa_fault_payment_posted_audit", "qa_fail_payment_posted_audit", "audit_events", "BEFORE INSERT",
 		`NEW.action = 'rental_payment_posted'`)
 	before := snapshotPayments(t, env, factID)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalA, env.mgrToken, "pay-fa-a1")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalA, env.ownerToken, "pay-fa-a1")
 	if code != http.StatusInternalServerError {
 		t.Fatalf("approve fault audit: want 500, got %d (%v)", code, body)
 	} else {
@@ -1560,7 +1561,7 @@ func TestPaymentFaults(t *testing.T) {
 	}
 	assertPaymentSnapshotUnchanged(t, before, snapshotPayments(t, env, factID))
 	dropPaymentTrigger(t, env.boot, "qa_fault_payment_posted_audit", "qa_fail_payment_posted_audit", "audit_events")
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalA, env.mgrToken, "pay-fa-a1")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalA, env.ownerToken, "pay-fa-a1")
 	if code != http.StatusCreated {
 		t.Fatalf("approve sesudah lepas fault audit: want 201, got %d (%v)", code, body)
 	}
@@ -1590,7 +1591,7 @@ func TestPaymentFaults(t *testing.T) {
 	// 500, snapshot tidak berubah (proposal tetap pending), retry 201.
 	installPaymentTrigger(t, env.boot, "qa_fault_payment_fact", "qa_fail_payment_fact", "rental_payments", "BEFORE INSERT", `true`)
 	before = snapshotPayments(t, env, factID)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalB, env.mgrToken, "pay-fa-b1")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalB, env.ownerToken, "pay-fa-b1")
 	if code != http.StatusInternalServerError {
 		t.Fatalf("approve fault tulis fakta: want 500, got %d (%v)", code, body)
 	} else {
@@ -1598,7 +1599,7 @@ func TestPaymentFaults(t *testing.T) {
 	}
 	assertPaymentSnapshotUnchanged(t, before, snapshotPayments(t, env, factID))
 	dropPaymentTrigger(t, env.boot, "qa_fault_payment_fact", "qa_fail_payment_fact", "rental_payments")
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalB, env.mgrToken, "pay-fa-b1")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalB, env.ownerToken, "pay-fa-b1")
 	if code != http.StatusCreated {
 		t.Fatalf("approve sesudah lepas fault fakta: want 201, got %d (%v)", code, body)
 	}
@@ -1758,7 +1759,7 @@ func TestPaymentGetSnapshotConsistency(t *testing.T) {
 				return
 			}
 			proposalID, _ := body["id"].(string)
-			code, body, err = postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID+"/payment-proposals/"+proposalID+"/approvals", env.mgrToken, []string{pfx + "-a"}, `{}`)
+			code, body, err = postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID+"/payment-proposals/"+proposalID+"/approvals", env.ownerToken, []string{pfx + "-a"}, `{}`)
 			if err != nil || code != http.StatusCreated {
 				return
 			}
@@ -2148,8 +2149,8 @@ func TestFinanceSummary_EmptyFactOnlyZero(t *testing.T) {
 func TestFinanceSummary_MultiDraftCountsNoFanout(t *testing.T) {
 	env := setupPayments(t)
 	d1, _, _ := seedSummaryChain(t, env, env.wsA, env.ownerToken, "SKU-SUM-10", "sum-10", "150000", 48, "IDR", true)
-	p1 := payPosted(t, env, env.wsA, d1, env.ownerToken, env.mgrToken, "sum-10-a", "100000", "IDR")
-	p2 := payPosted(t, env, env.wsA, d1, env.ownerToken, env.mgrToken, "sum-10-b", "50000", "IDR")
+	p1 := payPosted(t, env, env.wsA, d1, env.mgrToken, env.ownerToken, "sum-10-a", "100000", "IDR")
+	p2 := payPosted(t, env, env.wsA, d1, env.mgrToken, env.ownerToken, "sum-10-b", "50000", "IDR")
 	reversePosted(t, env, env.wsA, d1, p1, env.mgrToken, env.ownerToken, "sum-10-r1")
 	code, body := proposeReversal(t, env.srv, env.wsA, d1, p2, env.mgrToken, "sum-10-r2a", map[string]any{"reason": "koreksi pertama"})
 	if code != http.StatusCreated {
@@ -2165,14 +2166,14 @@ func TestFinanceSummary_MultiDraftCountsNoFanout(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("approve reversal pertama: want 201, got %d (%v)", code, body)
 	}
-	p3 := payPosted(t, env, env.wsA, d1, env.ownerToken, env.mgrToken, "sum-10-c", "70000", "IDR")
+	p3 := payPosted(t, env, env.wsA, d1, env.mgrToken, env.ownerToken, "sum-10-c", "70000", "IDR")
 	_ = p3
 	code, body = proposePayment(t, env.srv, env.wsA, d1, env.ownerToken, "sum-10-pp", map[string]any{"amount_minor": "10000", "currency": "IDR", "method": "cash"})
 	if code != http.StatusCreated {
 		t.Fatalf("pending proposal: want 201, got %d (%v)", code, body)
 	}
 	d2, _, _ := seedSummaryChain(t, env, env.wsA, env.ownerToken, "SKU-SUM-11", "sum-11", "150000", 48, "IDR", true)
-	payPosted(t, env, env.wsA, d2, env.ownerToken, env.mgrToken, "sum-11-a", "300000", "IDR")
+	payPosted(t, env, env.wsA, d2, env.mgrToken, env.ownerToken, "sum-11-a", "300000", "IDR")
 	code, body = getFinanceSummary(t, env.srv, env.wsA, env.ownerToken)
 	if code != http.StatusOK {
 		t.Fatalf("summary: want 200, got %d (%v)", code, body)
@@ -2206,21 +2207,21 @@ func TestFinanceSummary_CurrenciesAndLargeAggregates(t *testing.T) {
 	if totalA != maxInt64 {
 		t.Fatalf("total A: want %s, got %s", maxInt64, totalA)
 	}
-	payPosted(t, env, env.wsA, dA, env.ownerToken, env.mgrToken, "sum-20-a", maxInt64, "IDR")
+	payPosted(t, env, env.wsA, dA, env.mgrToken, env.ownerToken, "sum-20-a", maxInt64, "IDR")
 	dB, _, totalB := seedSummaryChain(t, env, env.wsA, env.ownerToken, "SKU-SUM-21", "sum-21", maxInt64, 24, "IDR", true)
 	if totalB != maxInt64 {
 		t.Fatalf("total B: want %s, got %s", maxInt64, totalB)
 	}
 	for i := 0; i < 3; i++ {
-		p := payPosted(t, env, env.wsA, dB, env.ownerToken, env.mgrToken, fmt.Sprintf("sum-21-c%d", i), maxInt64, "IDR")
+		p := payPosted(t, env, env.wsA, dB, env.mgrToken, env.ownerToken, fmt.Sprintf("sum-21-c%d", i), maxInt64, "IDR")
 		reversePosted(t, env, env.wsA, dB, p, env.mgrToken, env.ownerToken, fmt.Sprintf("sum-21-r%d", i))
 	}
-	payPosted(t, env, env.wsA, dB, env.ownerToken, env.mgrToken, "sum-21-final", maxInt64, "IDR")
+	payPosted(t, env, env.wsA, dB, env.mgrToken, env.ownerToken, "sum-21-final", maxInt64, "IDR")
 	dC, _, totalC := seedSummaryChain(t, env, env.wsA, env.ownerToken, "SKU-SUM-22", "sum-22", "250000", 48, "USD", true)
 	if totalC != "500000" {
 		t.Fatalf("total C: want 500000, got %s", totalC)
 	}
-	payPosted(t, env, env.wsA, dC, env.ownerToken, env.mgrToken, "sum-22-a", "200000", "USD")
+	payPosted(t, env, env.wsA, dC, env.mgrToken, env.ownerToken, "sum-22-a", "200000", "USD")
 	code, body := getFinanceSummary(t, env.srv, env.wsA, env.ownerToken)
 	if code != http.StatusOK {
 		t.Fatalf("summary: want 200, got %d (%v)", code, body)
@@ -2314,7 +2315,7 @@ func TestFinanceSummary_Corruption(t *testing.T) {
 func TestFinanceSummary_Access(t *testing.T) {
 	env := setupPayments(t)
 	d, _, _ := seedSummaryChain(t, env, env.wsA, env.ownerToken, "SKU-SUM-40", "sum-40", "150000", 48, "IDR", true)
-	payPosted(t, env, env.wsA, d, env.ownerToken, env.mgrToken, "sum-40-a", "100000", "IDR")
+	payPosted(t, env, env.wsA, d, env.mgrToken, env.ownerToken, "sum-40-a", "100000", "IDR")
 	for _, tc := range []struct{ name, token string }{
 		{"owner", env.ownerToken}, {"manager", env.mgrToken}, {"cashier", env.cashToken},
 	} {
@@ -2401,7 +2402,7 @@ func TestFinanceSummary_NoFinanceGate(t *testing.T) {
 		t.Fatalf("tulis tanpa finance: want error finance belum aktif, got %v", body)
 	}
 	activateFinance(t, env, env.wsA, env.ownerToken)
-	payPosted(t, env, env.wsA, d, env.ownerToken, env.mgrToken, "sum-41-a", "100000", "IDR")
+	payPosted(t, env, env.wsA, d, env.mgrToken, env.ownerToken, "sum-41-a", "100000", "IDR")
 	code, body = deactivateModule(t, env.srv, env.wsA, "finance.basic", env.ownerToken)
 	if code != http.StatusOK {
 		t.Fatalf("deaktivasi finance: want 200, got %d (%v)", code, body)
@@ -2427,9 +2428,9 @@ func TestFinanceSummary_NoFinanceGate(t *testing.T) {
 func TestFinanceSummary_NoWritesOnGet(t *testing.T) {
 	env := setupPayments(t)
 	d, _, _ := seedSummaryChain(t, env, env.wsA, env.ownerToken, "SKU-SUM-50", "sum-50", "150000", 48, "IDR", true)
-	p1 := payPosted(t, env, env.wsA, d, env.ownerToken, env.mgrToken, "sum-50-a", "100000", "IDR")
+	p1 := payPosted(t, env, env.wsA, d, env.mgrToken, env.ownerToken, "sum-50-a", "100000", "IDR")
 	reversePosted(t, env, env.wsA, d, p1, env.mgrToken, env.ownerToken, "sum-50-r1")
-	payPosted(t, env, env.wsA, d, env.ownerToken, env.mgrToken, "sum-50-b", "50000", "IDR")
+	payPosted(t, env, env.wsA, d, env.mgrToken, env.ownerToken, "sum-50-b", "50000", "IDR")
 	code, body := proposePayment(t, env.srv, env.wsA, d, env.ownerToken, "sum-50-pp", map[string]any{"amount_minor": "10000", "currency": "IDR", "method": "cash"})
 	if code != http.StatusCreated {
 		t.Fatalf("pending proposal: want 201, got %d (%v)", code, body)
@@ -2479,7 +2480,7 @@ func TestFinanceSummary_ConcurrentConsistency(t *testing.T) {
 				return
 			}
 			proposalID, _ := body["id"].(string)
-			code, body, err = postRawGoCtx(ctx, env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID+"/payment-proposals/"+proposalID+"/approvals", env.mgrToken, []string{pfx + "-a"}, `{}`)
+			code, body, err = postRawGoCtx(ctx, env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID+"/payment-proposals/"+proposalID+"/approvals", env.ownerToken, []string{pfx + "-a"}, `{}`)
 			if err != nil || code != http.StatusCreated {
 				writerErr <- fmt.Errorf("cycle %d approve: err=%v code=%d", i, err, code)
 				return

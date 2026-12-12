@@ -281,7 +281,7 @@ func assertFinanceWrites403(t *testing.T, env *activationEnv, draftID string, pr
 		t.Fatalf("propose sesudah revoke/tanpa aktivasi: want 403, got %d", code)
 	}
 	if proposalID != "" {
-		code, _ = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "fin-403-appr-replay")
+		code, _ = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "fin-403-appr-replay")
 		if code != http.StatusForbidden {
 			t.Fatalf("replay approval sesudah revoke: want 403, got %d", code)
 		}
@@ -419,7 +419,7 @@ func TestFinanceGrantCLI_PositiveAndActivation(t *testing.T) {
 		t.Fatalf("propose sesudah aktivasi: want 201, got %d (%v)", code, body)
 	}
 	proposalID, _ := body["id"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "fin-pos-appr")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "fin-pos-appr")
 	if code != http.StatusCreated {
 		t.Fatalf("approve sesudah aktivasi: want 201, got %d (%v)", code, body)
 	}
@@ -551,7 +551,7 @@ func TestFinanceRevokeCLI_PositiveAndLifecycle(t *testing.T) {
 		t.Fatalf("propose: want 201, got %d (%v)", code, body)
 	}
 	proposalID, _ := body["id"].(string)
-	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "fin-rev-appr")
+	code, body = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "fin-rev-appr")
 	if code != http.StatusCreated {
 		t.Fatalf("approve: want 201, got %d (%v)", code, body)
 	}
@@ -961,7 +961,7 @@ func TestFinanceGrantRevoke_FaultsRollback(t *testing.T) {
 		t.Fatalf("propose: want 201, got %d (%v)", code, body)
 	}
 	proposalID, _ := body["id"].(string)
-	code, _ = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.mgrToken, "fin-fault-appr")
+	code, _ = approvePayment(t, env.srv, env.wsA, draftID, proposalID, env.ownerToken, "fin-fault-appr")
 	if code != http.StatusCreated {
 		t.Fatalf("approve: want 201, got %d", code)
 	}
@@ -1260,7 +1260,7 @@ func TestFinanceApprovalRevoke_Race(t *testing.T) {
 	revDone := make(chan cliResult, 1)
 	go func() {
 		<-barrier
-		c, b, err := postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID+"/payment-proposals/"+proposalID+"/approvals", env.mgrToken, []string{"fin-arace-appr"}, `{}`)
+		c, b, err := postRawGo(env.srv, "/workspaces/"+env.wsA+"/rental/contracts/"+draftID+"/payment-proposals/"+proposalID+"/approvals", env.ownerToken, []string{"fin-arace-appr"}, `{}`)
 		apprDone <- apprOut{code: c, body: b, err: err}
 	}()
 	go func() {

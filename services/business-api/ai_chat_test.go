@@ -10,7 +10,7 @@ import (
 )
 
 func TestWorkspaceChatScope(t *testing.T) {
-	env := setupActivation(t, nil)
+	env := setupRental(t)
 	t.Setenv("UMNIA_AI_ROUTER_KEY", "fixture")
 	t.Setenv("UMNIA_AI_PILOT_WORKSPACE", env.wsB)
 	route := "/workspaces/" + env.wsA + "/ai-chat"

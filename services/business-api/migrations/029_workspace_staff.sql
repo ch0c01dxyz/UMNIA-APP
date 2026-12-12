@@ -63,7 +63,7 @@ DROP POLICY IF EXISTS staff_role_update ON membership_roles;
 CREATE POLICY staff_role_update ON membership_roles AS RESTRICTIVE FOR UPDATE TO umnia_business USING (false);
 
 -- An invitation enrolls a new member once. Existing access is managed by the owner.
-CREATE OR REPLACE FUNCTION app.accept_invite(p_workspace_id uuid, p_subject_id uuid, p_token_hash text)
+CREATE OR REPLACE FUNCTION app.accept_new_staff_invite(p_workspace_id uuid, p_subject_id uuid, p_token_hash text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     invitation public.staff_invites%ROWTYPE;
@@ -92,7 +92,9 @@ BEGIN
     RETURN invitation.role;
 END;
 $$;
-REVOKE ALL ON FUNCTION app.accept_invite(uuid,uuid,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app.accept_invite(uuid,uuid,text) TO umnia_business;
+REVOKE ALL ON FUNCTION app.accept_new_staff_invite(uuid,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.accept_new_staff_invite(uuid,uuid,text) TO umnia_business;
+
+REVOKE EXECUTE ON FUNCTION app.accept_invite(uuid,uuid,text) FROM PUBLIC, umnia_business;
 
 INSERT INTO schema_migrations(version) VALUES ('029_workspace_staff') ON CONFLICT DO NOTHING;

@@ -204,7 +204,7 @@ func (s *server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var role string
-	err := s.db.QueryRow(`SELECT app.accept_invite($1, $2, $3)`, body.WorkspaceID, subject, hashToken(body.Token)).Scan(&role)
+	err := s.db.QueryRow(`SELECT app.accept_new_staff_invite($1, $2, $3)`, body.WorkspaceID, subject, hashToken(body.Token)).Scan(&role)
 	if err != nil {
 		if strings.Contains(err.Error(), "does not match") {
 			writeError(w, http.StatusForbidden, "undangan ini bukan untuk akun ini")

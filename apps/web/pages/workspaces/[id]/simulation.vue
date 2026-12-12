@@ -4,7 +4,8 @@ import { formatRateAmount } from '~/lib/billingPeriod'
 import { calculateTrial, sampleInputs, type RentalScenario, type TrialInputs } from '~/lib/rentalSimulation'
 
 import { moduleLessons, projectBusiness, simulationModules, type SimulationModule } from '~/lib/businessSimulation'
-import { trainingLessons, type TrainingLessonId } from '~/lib/trainingLessons'
+import { guidedLessons as trainingLessons } from '~/lib/guidedLessons'
+import { type TrainingLessonId } from '~/lib/trainingLessons'
 import { decodePaymentSummary } from '~/lib/paymentSummary'
 
 definePageMeta({ key: route => route.path })
@@ -270,6 +271,7 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
       <section v-if="mode === 'playback' && training" class="card">
         <h2>{{ training.title }}</h2>
         <p>{{ training.goal }}</p>
+        <p class="training-route"><strong>Menu yang akan dibuka</strong><br>{{ training.location.join(' → ') }}</p>
         <p class="muted">{{ training.steps.length }} langkah dengan data latihan.</p>
         <button v-if="!trainingRunning" class="btn" type="button" @click="demoMessage = ''; trainingRunning = true">Mulai tur otomatis</button>
         <SimulationPlayer v-else :dataset="practiceDataset" :lesson-id="training.id" @complete="endDemo" @stop="endDemo" />

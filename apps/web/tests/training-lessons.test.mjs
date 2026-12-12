@@ -22,3 +22,25 @@ test('entry guidance tells the learner how to supply values, while approval only
     assert.ok(lesson(id).steps.some(step => step.fields?.some(field => field[2])), id)
   }
 })
+
+test('every guided topic opens a workspace menu and has Indonesian audio for every screen', async () => {
+  const { guidedLessons } = await import('../lib/guidedLessons.ts')
+  const { statSync } = await import('node:fs')
+  const topics = [
+    ...guidedLessons.map(lesson => {
+      assert.equal(lesson.steps[0].action, 'Menu navigasi')
+      assert.ok(lesson.steps[1].menu.includes(lesson.location[1]))
+      if (lesson.id === 'rental-payment' || lesson.id === 'rental-approval') {
+        assert.deepEqual(lesson.location.slice(1), ['Draf sewa', 'Draf pelanggan', 'Pembayaran'])
+      }
+      return [lesson.id, lesson.steps.length]
+    }),
+    ...['rental.basic', 'finance.basic', 'inventory.basic'].map(id => [id, 3])
+  ]
+  for (const [id, length] of topics) {
+    for (let step = 0; step < length; step++) {
+      const file = new URL('../public/training-audio/' + id + '/' + step + '.mp3', import.meta.url)
+      assert.ok(statSync(file).size > 0, file.pathname)
+    }
+  }
+})

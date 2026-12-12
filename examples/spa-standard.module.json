@@ -51,5 +51,9 @@
   "events": [
     "spa.appointment.created",
     "spa.package.versioned"
-  ]
+  ],
+  "backup": {
+    "scope": "workspace",
+    "tables": []
+  }
 }

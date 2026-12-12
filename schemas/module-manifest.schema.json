@@ -17,7 +17,8 @@
     "exclusive_group",
     "data_ownership",
     "simulation_dataset",
-    "security"
+    "security",
+    "backup"
   ],
   "properties": {
     "schema_version": {
@@ -192,6 +193,27 @@
       "type": "array",
       "items": {
         "type": "string"
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "tables"
+      ],
+      "properties": {
+        "scope": {
+          "const": "workspace"
+        },
+        "tables": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        }
       }
     }
   },

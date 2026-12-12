@@ -7,6 +7,7 @@ import type { H3Event } from 'h3'
 import type { IncomingMessage } from 'node:http'
 
 const MAX_BODY = 16384
+const MAX_BACKUP_BYTES = 8 * 1024 * 1024
 const UPSTREAM_TIMEOUT_MS = 10000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
@@ -16,7 +17,12 @@ const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', '
 const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true }
 const AI_CHAT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true }
 const AI_EXAMPLES: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'simulation-examples'], noStore: true }
+const BACKUP_EXPORT: Route = { method: 'POST', segments: ['workspaces','uuid','backup','module','export'], noStore: true }
+const BACKUP_PREVIEW: Route = { method: 'POST', segments: ['workspaces','uuid','backup','module','preview'], noStore: true }
+const BACKUP_RESTORE: Route = { method: 'POST', segments: ['workspaces','uuid','backup','module','restore'], noStore: true }
 const ALLOWLIST: Route[] = [
+  { method: 'GET', segments: ['workspaces','uuid','backup'], noStore: true },
+  BACKUP_EXPORT, BACKUP_PREVIEW, BACKUP_RESTORE,
   { method: 'GET', segments: ['workspaces', 'uuid', 'simulation-snapshot', 'module'], noStore: true },
   { method: 'GET', segments: ['healthz'] },
   { method: 'POST', segments: ['auth', 'register'] },
@@ -133,9 +139,9 @@ type BodyRead = { body?: Buffer, tooLarge?: boolean, streamError?: boolean }
 // karakter JS), dan berhenti mengonsumsi begitu melewati batas — tanpa
 // menunggu EOF dan tanpa menampung body tak terbatas. Content-Length hanya
 // petunjuk awal; body chunked tanpa Content-Length tetap dibatasi.
-function readBodyBounded(req: IncomingMessage): Promise<BodyRead> {
+function readBodyBounded(req: IncomingMessage, maxBytes: number): Promise<BodyRead> {
   const declared = Number(req.headers['content-length'] || 0)
-  if (Number.isFinite(declared) && declared > MAX_BODY) return Promise.resolve({ tooLarge: true })
+  if (Number.isFinite(declared) && declared > maxBytes) return Promise.resolve({ tooLarge: true })
   if (req.readableEnded) return Promise.resolve({})
   return new Promise((resolve) => {
     const chunks: Buffer[] = []
@@ -156,7 +162,7 @@ function readBodyBounded(req: IncomingMessage): Promise<BodyRead> {
     }
     const onData = (chunk: Buffer) => {
       total += chunk.length
-      if (total > MAX_BODY) {
+      if (total > maxBytes) {
         // Berhenti mengonsumsi; respons 400 dikirim dengan Connection: close
         // supaya soket ditutup sesudah respons dan sisa byte terbuang aman.
         req.pause()
@@ -224,9 +230,11 @@ export default defineEventHandler(async (event) => {
 
   let body: Buffer | undefined
   if (method === 'POST') {
-    const read = await readBodyBounded(event.node.req)
+    const backupUpload = matched === BACKUP_PREVIEW || matched === BACKUP_RESTORE
+    const read = await readBodyBounded(event.node.req, backupUpload ? MAX_BACKUP_BYTES : MAX_BODY)
     if (read.tooLarge) {
       setResponseHeader(event, 'Connection', 'close')
+      if (backupUpload) return fail(event, 413, 'Ukuran cadangan maksimal 8 MiB.')
       return fail(event, 400, 'permintaan tidak valid')
     }
     if (read.streamError) {
@@ -262,6 +270,13 @@ export default defineEventHandler(async (event) => {
   }
   if (upstream.status >= 300 && upstream.status < 400) return fail(event, 502, 'layanan tidak tersedia')
   const text = await upstream.text()
+  if (matched === BACKUP_EXPORT && upstream.ok) {
+    // A signed artifact must pass through byte-for-byte, including large integers.
+    if (Buffer.byteLength(text) > MAX_BACKUP_BYTES) return fail(event, 413, 'Cadangan melebihi kapasitas 8 MiB.')
+    setResponseStatus(event, upstream.status)
+    setResponseHeader(event, 'Content-Type', 'application/json; charset=utf-8')
+    return text
+  }
   let data: unknown
   try {
     data = JSON.parse(text)

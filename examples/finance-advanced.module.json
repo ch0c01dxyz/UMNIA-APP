@@ -43,5 +43,9 @@
   "events": [
     "finance.journal.posted",
     "finance.discrepancy.recorded"
-  ]
+  ],
+  "backup": {
+    "scope": "workspace",
+    "tables": []
+  }
 }

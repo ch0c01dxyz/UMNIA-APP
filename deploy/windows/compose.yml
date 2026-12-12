@@ -183,6 +183,8 @@ services:
       - /migrations/022_payment_overpayment.sql
       - -f
       - /migrations/023_damage_assessments.sql
+      - -f
+      - /migrations/024_rental_exchanges.sql
     depends_on:
       postgres-business:
         condition: service_healthy

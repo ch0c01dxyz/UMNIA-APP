@@ -2316,6 +2316,8 @@ async function resendRet() {
           </template>
           </RentalComponentReturns>
           <RentalDamageAssessment v-if="custody && ['damaged', 'lost'].includes(custody.status) && fact?.currency === 'IDR'" :key="[wsId, draftId, session?.subjectId.value].join(':')" :workspace="wsId" :draft="draftId" />
+          <RentalExchange v-if="custody?.status === 'out' && workspace?.owner_subject_id === session?.subjectId.value"
+            :key="[wsId,draftId,session?.subjectId.value].join(':')" :workspace="wsId" :draft="draftId" />
         </section>
       </template>
     </template>

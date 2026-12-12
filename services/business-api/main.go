@@ -82,8 +82,8 @@ func checkDatabase(db *sql.DB) string {
 	var count int
 	// Operator-only markers are checked by their grant routines.
 	err := db.QueryRowContext(ctx,
-		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory', '019_billing_periods', '020_current_quote_basis', '021_owner_payment_approval', '022_payment_overpayment', '023_damage_assessments')`).Scan(&count)
-	if err != nil || count != 21 {
+		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory', '019_billing_periods', '020_current_quote_basis', '021_owner_payment_approval', '022_payment_overpayment', '023_damage_assessments', '024_rental_exchanges')`).Scan(&count)
+	if err != nil || count != 22 {
 		return "error"
 	}
 	return "ok"
@@ -160,6 +160,8 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/component-returns", srv.authMiddleware(srv.handleComponentReturns))
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/damage-assessment", srv.authMiddleware(srv.handleDamageAssessment))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/damage-assessment", srv.authMiddleware(srv.handleDamageAssessment))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/exchange", srv.authMiddleware(srv.handleRentalExchange))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/exchange", srv.authMiddleware(srv.handleRentalExchange))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/component-returns", srv.authMiddleware(srv.handleComponentReturns))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payment-proposals", srv.authMiddleware(srv.handleProposePayment))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals", srv.authMiddleware(srv.handleApprovePayment))

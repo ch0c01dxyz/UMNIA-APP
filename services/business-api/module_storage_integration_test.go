@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const expectedMigrationMarkers = "001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement,015_inventory_basic,016_rental_late_fee_settings,017_rental_component_returns,018_workspace_directory,019_billing_periods,020_current_quote_basis,021_owner_payment_approval,022_payment_overpayment,023_damage_assessments"
+const expectedMigrationMarkers = "001_init,002_identity,003_modules,004_module_installations,005_core_master_data,006_rental_contracts,007_asset_availability,008_price_versions,009_rental_agreed_prices,010_rental_custody,011_operator_entitlement,012_rental_damaged_lost_return,013_rental_payments,014_finance_operator_entitlement,015_inventory_basic,016_rental_late_fee_settings,017_rental_component_returns,018_workspace_directory,019_billing_periods,020_current_quote_basis,021_owner_payment_approval,022_payment_overpayment,023_damage_assessments,024_rental_exchanges"
 
 // Tes integrasi F1-04B-B1 terhadap PostgreSQL asli: penyimpanan
 // instalasi modul + entitlement (migrasi 004), RLS, hak runtime, seed
@@ -467,14 +467,14 @@ func TestReadinessRequiredAndOperatorMarkers(t *testing.T) {
 	if got := checkDatabase(scratch); got != "error" {
 		t.Fatalf("readiness without 015: %q", got)
 	}
-	applyMigrationFiles(t, scratchURL, []string{"015_inventory_basic.sql", "016_rental_late_fee_settings.sql", "017_rental_component_returns.sql", "018_workspace_directory.sql", "019_billing_periods.sql", "020_current_quote_basis.sql", "021_owner_payment_approval.sql", "022_payment_overpayment.sql", "023_damage_assessments.sql"})
+	applyMigrationFiles(t, scratchURL, []string{"015_inventory_basic.sql", "016_rental_late_fee_settings.sql", "017_rental_component_returns.sql", "018_workspace_directory.sql", "019_billing_periods.sql", "020_current_quote_basis.sql", "021_owner_payment_approval.sql", "022_payment_overpayment.sql", "023_damage_assessments.sql", "024_rental_exchanges.sql"})
 	if _, err := scratch.Exec(`INSERT INTO schema_migrations (version) VALUES ('999_future')`); err != nil {
 		t.Fatal(err)
 	}
 	if got := checkDatabase(scratch); got != "ok" {
 		t.Fatalf("all runtime markers, future marker, and no 014: %q", got)
 	}
-	for _, marker := range []string{"012_rental_damaged_lost_return", "013_rental_payments", "015_inventory_basic", "016_rental_late_fee_settings", "017_rental_component_returns", "018_workspace_directory", "019_billing_periods", "020_current_quote_basis", "021_owner_payment_approval", "022_payment_overpayment", "023_damage_assessments"} {
+	for _, marker := range []string{"012_rental_damaged_lost_return", "013_rental_payments", "015_inventory_basic", "016_rental_late_fee_settings", "017_rental_component_returns", "018_workspace_directory", "019_billing_periods", "020_current_quote_basis", "021_owner_payment_approval", "022_payment_overpayment", "023_damage_assessments", "024_rental_exchanges"} {
 		if _, err := scratch.Exec(`DELETE FROM schema_migrations WHERE version = $1`, marker); err != nil {
 			t.Fatal(err)
 		}

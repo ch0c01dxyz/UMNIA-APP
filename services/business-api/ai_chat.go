@@ -64,6 +64,7 @@ func (s *server) chatSources(ctx context.Context, tx *sql.Tx, ws, subject string
 // Keep customer and catalog labels in the first-party response. The model only
 // receives dates, lifecycle and agreed amounts identified by row number.
 type chatRentalRow struct {
+	ID       string    `json:"id"`
 	Customer string    `json:"customer"`
 	Item     string    `json:"item"`
 	Start    time.Time `json:"start"`
@@ -74,7 +75,7 @@ type chatRentalRow struct {
 }
 
 func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRow, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT p.display_name, i.name, r.starts_at, r.ends_at,
+	rows, err := tx.QueryContext(ctx, `SELECT r.id, p.display_name, i.name, r.starts_at, r.ends_at,
  CASE WHEN c.status='returned' THEN 'Sudah kembali' WHEN c.status='out' THEN 'Sedang disewa'
  WHEN c.status='damaged' THEN 'Kembali rusak' WHEN c.status='lost' THEN 'Dilaporkan hilang'
  WHEN a.id IS NOT NULL THEN 'Harga disepakati' ELSE 'Draf' END,
@@ -92,7 +93,7 @@ func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRo
 	result := []chatRentalRow{}
 	for rows.Next() {
 		var v chatRentalRow
-		if err := rows.Scan(&v.Customer, &v.Item, &v.Start, &v.End, &v.Status, &v.Amount, &v.Currency); err != nil {
+		if err := rows.Scan(&v.ID, &v.Customer, &v.Item, &v.Start, &v.End, &v.Status, &v.Amount, &v.Currency); err != nil {
 			return nil, err
 		}
 		result = append(result, v)
@@ -198,7 +199,12 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, configured := sandboxConfig(ws)
 	if r.Method == "GET" {
-		writeJSON(w, 200, map[string]any{"configured": configured, "sources": sources})
+		manage, err := s.hasPermission(tx, ws, subject, "manage_business_data")
+		if err != nil {
+			writeChatAccessError(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"configured": configured, "sources": sources, "can_manage_data": manage})
 		return
 	}
 	if !configured {

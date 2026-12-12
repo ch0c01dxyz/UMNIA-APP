@@ -3,9 +3,9 @@ import { ApiError, apiFetch, redirectToLogin } from '~/lib/api'
 
 import { exportExcel } from '~/lib/exportExcel'
 import { formatRateAmount } from '~/lib/billingPeriod'
-type Rental = { customer: string, item: string, start: string, end: string, status: string, amount: string | null, currency: string | null }
+type Rental = { id: string, customer: string, item: string, start: string, end: string, status: string, amount: string | null, currency: string | null }
 const rentalDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })
-type Scope = { configured: boolean, sources: string[] }
+type Scope = { configured: boolean, can_manage_data: boolean, sources: string[] }
 type Turn = { question: string, answer: string, sources: string[], rentals?: Rental[] | null }
 const rentalHeaders = ['No.', 'Penyewa', 'Barang', 'Status', 'Mulai (WIB)', 'Selesai (WIB)', 'Harga disepakati']
 function rentalCells(r: Rental, n: number) {
@@ -19,7 +19,8 @@ async function exportRentals(rows: Rental[]) {
 const route = useRoute()
 const session = useNuxtApp().$session ?? null
 const workspace = computed(() => String(route.params.id))
-const base = computed(() => '/api/workspaces/' + workspace.value)
+const workspacePath = computed(() => '/workspaces/' + workspace.value)
+const base = computed(() => '/api' + workspacePath.value)
 const scope = ref<Scope | null>(null)
 const name = ref('')
 const draft = ref('')
@@ -102,13 +103,21 @@ async function send() {
         <div class="answer"><strong>Asisten AI</strong><p>{{ turn.answer }}</p>
           <details v-if="turn.rentals?.length" :open="/sewa|kontrak|penyewa|rental/i.test(turn.question)">
             <summary>Rincian kontrak sewa ({{ turn.rentals.length }} terbaru)</summary>
-            <WorkspaceDataTable caption="Rincian kontrak sewa dalam jawaban ini" :headers="rentalHeaders">
+            <WorkspaceDataTable caption="Rincian kontrak sewa dalam jawaban ini" :headers="[...rentalHeaders, 'Pengelolaan']">
               <template #tools><button type="button" class="btn btn-secondary" @click="exportRentals(turn.rentals)">Ekspor rincian ini ke Excel</button></template>
               <tr v-for="(r, n) in turn.rentals" :key="n"><td v-for="(cell, col) in rentalCells(r, n)" :key="col">{{ cell }}</td>
+                <td><NuxtLink :to="workspacePath + '/rental-custody/' + r.id">Serah terima</NuxtLink>
+                  <NuxtLink v-if="scope?.sources.includes('Ringkasan pembayaran')" :to="workspacePath + '/rental-payments/' + r.id">Pembayaran</NuxtLink></td>
               </tr>
             </WorkspaceDataTable>
-            <NuxtLink :to="base.replace('/api/', '/') + '/rentals'">Lihat semua kontrak sewa</NuxtLink>
+            <NuxtLink :to="workspacePath + '/rentals'">Lihat semua kontrak sewa</NuxtLink>
           </details>
+          <div v-if="scope?.can_manage_data" class="chat-links">
+            <NuxtLink v-if="/pelanggan|penyewa/i.test(turn.question)" :to="workspacePath + '/customers'">Kelola pelanggan</NuxtLink>
+            <NuxtLink v-if="/barang|katalog/i.test(turn.question)" :to="workspacePath + '/catalog'">Kelola barang</NuxtLink>
+            <NuxtLink v-if="/tarif|harga/i.test(turn.question) && scope.sources.includes('Kontrak sewa')" :to="workspacePath + '/prices'">Kelola tarif</NuxtLink>
+            <NuxtLink v-if="/sewa|kontrak|pengembalian|penerimaan|pembayaran/i.test(turn.question) && scope.sources.includes('Kontrak sewa')" :to="workspacePath + '/rentals'">Kelola penyewaan</NuxtLink>
+          </div>
           <small v-if="turn.sources.length">Sumber tersedia · {{ turn.sources.join(' · ') }}</small>
         </div>
       </article>
@@ -138,6 +147,7 @@ async function send() {
 .question { justify-self: end; margin-inline-start: auto; background: var(--warm); }
 .answer { min-width: 0; background: var(--wash); }
 .question p, .answer p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-links, .answer td:last-child { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .chat small { color: var(--muted); }
 .chat form { margin-block-start: 1.25rem; display: grid; gap: .55rem; }
 .chat label { font-weight: 650; }

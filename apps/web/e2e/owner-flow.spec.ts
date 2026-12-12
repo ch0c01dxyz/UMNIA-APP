@@ -4752,6 +4752,30 @@ test.describe.serial('alur pemilik', () => {
     expect(countAudits(ws, 'agreed_price_recorded')).toBe(1)
   })
 
+  test('penawaran draf lama dapat memakai tarif saat ini setelah dipilih', async ({ page }) => {
+    const { email, ws, token, customer, item } = await priceSetup(page, 'current-rate')
+    const draft = await seedDraftOne(page.request, ws, token, customer.id, item.id, '2020-01-01T00:00:00Z', '2020-01-02T00:00:00Z')
+    const price = await page.request.post(`/api/workspaces/${ws}/catalog/items/${item.id}/prices`, {
+      headers: { Authorization: `Bearer ${token}`, 'Idempotency-Key': randomUUID() },
+      data: { billing_period: 'day', amount_minor: '10000', currency: 'IDR' }
+    })
+    expect(price.status()).toBe(201)
+    await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, email)
+    await expect(page.getByText('Belum ada tarif yang berlaku saat sewa dimulai.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Gunakan tarif saat ini' }).click()
+    await expect(page.getByText(/Penawaran memakai tarif yang berlaku pada/)).toBeVisible()
+    await expect(page.getByText('Total: Rp 10.000,00')).toBeVisible()
+    await page.getByRole('button', { name: 'Muat ulang harga', exact: true }).first().click()
+    await page.getByRole('button', { name: 'Catat harga ini' }).click()
+    await expect(page.getByText(/Harga akan dicatat menggunakan tarif saat ini/)).toBeVisible()
+    expect((await getFact(page, ws, draft.id, email)).status).toBe(404)
+    await page.getByRole('button', { name: 'Catat harga ini' }).click()
+    await expect(page.getByRole('heading', { name: 'Harga tercatat' })).toBeVisible()
+    const fact = await getFact(page, ws, draft.id, email)
+    expect(fact.body).toMatchObject({ price_basis: 'current', total_minor: '10000', starts_at: draft.starts_at, ends_at: draft.ends_at })
+  })
+
   test('tarif bulanan: akhir bulan WIB, harga tercatat, serah terima dan pembayaran', async ({ page }) => {
     const { email, ws, token, customer, item } = await priceSetup(page, 'monthly')
     const response = await page.request.post(`/api/workspaces/${ws}/catalog/items/${item.id}/prices`, {

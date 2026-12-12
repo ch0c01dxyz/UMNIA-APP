@@ -379,4 +379,13 @@ GRANT EXECUTE ON FUNCTION app.has_permission(UUID, UUID, TEXT) TO umnia_business
 GRANT EXECUTE ON FUNCTION app.subject_by_email(TEXT) TO umnia_business;
 GRANT EXECUTE ON FUNCTION app.register_subject(TEXT, TEXT) TO umnia_business;
 GRANT EXECUTE ON FUNCTION app.session_subject(TEXT) TO umnia_business;
-GRANT EXECUTE ON FUNCTION app.accept_invite(UUID, UUID, TEXT) TO umnia_business;
+-- A rerun after migration 029 must preserve the retirement of this entry point.
+DO $$
+BEGIN
+    IF to_regprocedure('app.accept_new_staff_invite(uuid,uuid,text)') IS NULL THEN
+        GRANT EXECUTE ON FUNCTION app.accept_invite(UUID, UUID, TEXT) TO umnia_business;
+    ELSE
+        REVOKE EXECUTE ON FUNCTION app.accept_invite(UUID, UUID, TEXT) FROM umnia_business;
+    END IF;
+END;
+$$;

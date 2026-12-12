@@ -7,6 +7,10 @@ import (
 
 func TestWorkspaceStaffLifecycle(t *testing.T) {
 	env := setupActivation(t, nil)
+	var legacyExecute bool
+	if err := env.boot.QueryRow("SELECT has_function_privilege('umnia_business','app.accept_invite(uuid,uuid,text)','EXECUTE')").Scan(&legacyExecute); err != nil || legacyExecute {
+		t.Fatalf("retired invitation function executable: %v (error %v)", legacyExecute, err)
+	}
 	base := "/workspaces/" + env.wsA
 	data := map[string]any{"display_name": "Rani", "role": "operations", "status": "active", "revision": 0}
 	update := func(token, target string, want int) {

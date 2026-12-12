@@ -697,7 +697,7 @@ test.describe.serial('alur pemilik', () => {
     await second.click()
     await expect(page).toHaveURL(`/workspaces/${wsB}/modules`)
     await expect(page.getByRole('heading', { level: 1, name: `Toko E2E Kedua ${RUN}` })).toBeVisible()
-    await expect(page.getByRole('link', { name: /Buka AI Sandbox/ })).toHaveAttribute('href', `/workspaces/${wsB}/ai-sandbox`)
+    await expect(page.getByRole('link', { name: /Buka Asisten AI/ })).toHaveAttribute('href', `/workspaces/${wsB}/ai-sandbox`)
     await expect(page.getByRole('link', { name: /Mulai simulasi/ })).toHaveAttribute('href', `/workspaces/${wsB}/simulation`)
     await uiLogout(page)
     await uiLogin(page, staffEmail)
@@ -8021,4 +8021,49 @@ test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ p
   await expect(observed.getByText('3 dari 3 barang selesai diperiksa.')).toBeVisible()
   await expect(observed.getByRole('listitem').filter({ hasText: 'Topi' })).toContainText('Hilang')
   await observer.close()
+})
+
+test('chat follows the selected workspace and keeps only user questions in follow-ups', async ({ page }) => {
+  const first = { id: randomUUID(), name: 'Usaha pertama' }
+  const second = { id: randomUUID(), name: 'Usaha kedua' }
+  const requests: Array<{ message: string, history: string[] }> = []
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    const ws = path.includes(first.id) ? first : second
+    if (path === '/api/auth/login') return route.fulfill({ json: { token: 'test-session', subject_id: 'staff' } })
+    if (path === '/api/workspaces') return route.fulfill({ json: { workspaces: [first, second] } })
+    if (path.endsWith(ws.id)) return route.fulfill({ json: ws })
+    if (path.endsWith('/modules')) return route.fulfill({ json: { modules: [] } })
+    if (path.endsWith('/ai-sandbox')) return route.fulfill({ json: { owner: false, configured: true, cases: [{ id: 'demo', title: 'Latihan', description: 'Data latihan' }] } })
+    if (path.endsWith('/ai-chat')) {
+      const sources = ws === first ? ['Stok barang'] : ['Kontrak sewa']
+      if (route.request().method() === 'GET') return route.fulfill({ json: { configured: true, sources } })
+      requests.push(route.request().postDataJSON())
+      return route.fulfill({ json: { answer: 'Jawaban ' + requests.length, sources } })
+    }
+    return route.fulfill({ status: 404, json: { error: 'tidak ditemukan' } })
+  })
+  await page.goto('/login?next=' + encodeURIComponent('/workspaces/' + first.id + '/ai-sandbox'))
+  await page.getByLabel('Email', { exact: true }).fill('chat@example.test')
+  await page.getByLabel('Kata sandi', { exact: true }).fill('dummy-password')
+  await page.locator('form button[type="submit"]').click()
+  const chat = page.getByRole('region', { name: 'Percakapan usaha' })
+  await expect(chat).toContainText(first.name)
+  await expect(chat).toContainText('Stok barang')
+  for (const [i, question] of ['Ringkas stok', 'Bagaimana berikutnya?'].entries()) {
+    await chat.getByLabel('Pertanyaan Anda').fill(question)
+    await chat.getByRole('button', { name: 'Kirim pertanyaan' }).click()
+    await expect(chat.getByRole('log')).toContainText('Jawaban ' + (i + 1))
+  }
+  expect(requests[1].history).toEqual(['Ringkas stok'])
+  await page.getByRole('link', { name: 'Workspace saya', exact: true }).click()
+  await page.getByRole('link', { name: second.name }).click()
+  await page.getByRole('link', { name: /Buka Asisten AI/ }).click()
+  await expect(chat).toContainText(second.name)
+  await expect(chat).toContainText('Kontrak sewa')
+  await expect(chat.getByRole('log')).toBeEmpty()
+  await chat.getByLabel('Pertanyaan Anda').fill('Tampilkan kontrak')
+  await chat.getByRole('button', { name: 'Kirim pertanyaan' }).click()
+  await expect(chat.getByRole('log')).toContainText('Jawaban 3')
+  expect(requests[2].history).toEqual([])
 })

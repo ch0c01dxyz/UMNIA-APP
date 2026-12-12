@@ -15,7 +15,7 @@ const suggestions = ref<string[]>([])
 const reload = ref(0)
 const path = computed(() => `/api/workspaces/${route.params.id}/ai-sandbox`)
 let generation = 0
-useHead({ title: 'AI Sandbox — UMNIA' })
+useHead({ title: 'Asisten AI — UMNIA' })
 
 onMounted(() => watch([() => route.params.id, () => session?.token.value, reload], async (_, previous, onCleanup) => {
   const current = ++generation
@@ -64,7 +64,9 @@ async function ask() {
 <template>
   <main id="konten" class="page sandbox">
     <nav class="page-nav" aria-label="Navigasi usaha"><NuxtLink :to="`/workspaces/${route.params.id}/modules`">Kembali ke usaha</NuxtLink></nav>
-    <h1>AI Sandbox</h1>
+    <h1>Asisten AI</h1>
+    <WorkspaceChat />
+    <h2>AI Sandbox</h2>
     <p class="tagline">Coba cara AI membantu memeriksa barang sewa dengan data latihan.</p>
     <p v-if="loading" role="status">Memuat contoh latihan…</p>
     <section v-if="state" class="practice" aria-labelledby="case-title">

@@ -210,8 +210,8 @@ async function activate(id: ActivationModule) {
             <p class="trial-intro">Pelajari alur usaha dan coba perkiraan sebelum mengambil keputusan.</p>
             <div class="trial-tools">
               <NuxtLink :to="`/workspaces/${wsId}/ai-sandbox`" class="trial-tool">
-                <strong>AI Sandbox</strong><span>Jelajahi bantuan AI untuk usaha Anda.</span>
-                <span class="tool-action">Buka AI Sandbox <b aria-hidden="true">→</b></span>
+                <strong>Asisten AI</strong><span>Tanyakan ringkasan dari fitur yang dapat Anda akses di usaha ini.</span>
+                <span class="tool-action">Buka Asisten AI <b aria-hidden="true">→</b></span>
               </NuxtLink>
               <NuxtLink :to="`/workspaces/${wsId}/simulation`" class="trial-tool">
                 <strong>Simulasi usaha</strong><span>Perkirakan pendapatan dan rata-rata sesuai modul usaha Anda.</span>

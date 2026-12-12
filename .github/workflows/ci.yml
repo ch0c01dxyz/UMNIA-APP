@@ -103,8 +103,10 @@ jobs:
       # BUKAN via TCP, sebelum pemakaian TCP.
       - name: Install + bootstrap native PostgreSQL 16 (APT)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-16
+          # PostgreSQL 16 is supplied by Ubuntu Noble. Ignore unrelated runner feeds.
+          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu_sources[@]}" update -qq
+          sudo apt-get "${ubuntu_sources[@]}" install -y postgresql-16
           if ! pg_isready -h localhost -p 5432 -U postgres > /dev/null 2>&1; then
             sudo pg_ctlcluster 16 main start
           fi
@@ -167,7 +169,10 @@ jobs:
             -f services/business-api/migrations/019_billing_periods.sql \
             -f services/business-api/migrations/020_current_quote_basis.sql \
             -f services/business-api/migrations/021_owner_payment_approval.sql \
-            -f services/business-api/migrations/022_payment_overpayment.sql
+            -f services/business-api/migrations/022_payment_overpayment.sql \
+            -f services/business-api/migrations/023_damage_assessments.sql \
+            -f services/business-api/migrations/024_rental_exchanges.sql \
+            -f services/business-api/migrations/025_rental_late_charges.sql
           # Fixture DB bisnis (F1-OPERATOR-ENTITLEMENT-CI-FIX): skema
           # penuh 001-019, seperti deployment (configure-postgres.sh
           # selalu menerapkan 001-019 ke umnia_business). Preflight
@@ -198,7 +203,10 @@ jobs:
             -f services/business-api/migrations/019_billing_periods.sql \
             -f services/business-api/migrations/020_current_quote_basis.sql \
             -f services/business-api/migrations/021_owner_payment_approval.sql \
-            -f services/business-api/migrations/022_payment_overpayment.sql
+            -f services/business-api/migrations/022_payment_overpayment.sql \
+            -f services/business-api/migrations/023_damage_assessments.sql \
+            -f services/business-api/migrations/024_rental_exchanges.sql \
+            -f services/business-api/migrations/025_rental_late_charges.sql
           # Fixture negatif readiness: database yang berhenti di 002
           # (tanpa registry 003) harus dilaporkan belum siap.
           PGPASSWORD=ci-bootstrap-only psql -h localhost -U postgres -d umnia_partial \
@@ -301,6 +309,9 @@ jobs:
             -f services/business-api/migrations/020_current_quote_basis.sql \
             -f services/business-api/migrations/021_owner_payment_approval.sql \
             -f services/business-api/migrations/022_payment_overpayment.sql \
+            -f services/business-api/migrations/023_damage_assessments.sql \
+            -f services/business-api/migrations/024_rental_exchanges.sql \
+            -f services/business-api/migrations/025_rental_late_charges.sql \
             -c "INSERT INTO schema_migrations (version) VALUES ('999_future') ON CONFLICT (version) DO NOTHING;"
       # Bukti klaster tunggal: jalur TCP (yang dipakai tes/snapshot) dan
       # jalur peer lokal (yang dipakai configure-postgres.sh via
@@ -390,8 +401,10 @@ jobs:
       # istimewa (peer auth OS postgres), BUKAN via TCP, sebelum pemakaian TCP.
       - name: Install + bootstrap native PostgreSQL 16 (APT)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-16
+          # PostgreSQL 16 is supplied by Ubuntu Noble. Ignore unrelated runner feeds.
+          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu_sources[@]}" update -qq
+          sudo apt-get "${ubuntu_sources[@]}" install -y postgresql-16
           if ! pg_isready -h localhost -p 5432 -U postgres > /dev/null 2>&1; then
             sudo pg_ctlcluster 16 main start
           fi
@@ -441,7 +454,10 @@ jobs:
             -f services/business-api/migrations/019_billing_periods.sql \
             -f services/business-api/migrations/020_current_quote_basis.sql \
             -f services/business-api/migrations/021_owner_payment_approval.sql \
-            -f services/business-api/migrations/022_payment_overpayment.sql
+            -f services/business-api/migrations/022_payment_overpayment.sql \
+            -f services/business-api/migrations/023_damage_assessments.sql \
+            -f services/business-api/migrations/024_rental_exchanges.sql \
+            -f services/business-api/migrations/025_rental_late_charges.sql
       - name: Build + start business-api
         run: |
           go build -o /tmp/umnia-business-api .

@@ -177,8 +177,16 @@ services:
       - /migrations/019_billing_periods.sql
       - -f
       - /migrations/020_current_quote_basis.sql
+      - -f
       - /migrations/021_owner_payment_approval.sql
+      - -f
       - /migrations/022_payment_overpayment.sql
+      - -f
+      - /migrations/023_damage_assessments.sql
+      - -f
+      - /migrations/024_rental_exchanges.sql
+      - -f
+      - /migrations/025_rental_late_charges.sql
     depends_on:
       postgres-business:
         condition: service_healthy
@@ -209,6 +217,10 @@ services:
     environment:
       APP_ENV: development
       HTTP_LISTEN_ADDR: ":8080"
+      UMNIA_AI_ROUTER_HOST: host.docker.internal
+      UMNIA_AI_ROUTER_PORT: ${UMNIA_AI_ROUTER_PORT:-20127}
+      UMNIA_AI_ROUTER_KEY: ${UMNIA_AI_ROUTER_KEY:-}
+      UMNIA_AI_MODEL: ${UMNIA_AI_MODEL:-}
       BUSINESS_DATABASE_URL: postgres://umnia_business:${UMNIA_BUSINESS_DB_PASSWORD:-umnia-dev-only}@postgres-business:5432/umnia_business?sslmode=disable
       STORAGE_ENDPOINT: http://rustfs:9000
     depends_on:

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Demonstrasi usaha</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--canvas);color:var(--ink);--canvas:#faf8f5;--card:#fff;--ink:#26211e;--muted:#635c54;--line:#d9d2c9;--action:#a74408}
+body.dark{--canvas:#1a1816;--card:#252321;--ink:#faf5f0;--muted:#c9c0b9;--line:#49413a;--action:#ffae70}
+header{display:flex;justify-content:space-between;gap:1rem;align-items:center;border-bottom:1px solid var(--line);padding:.85rem 1rem;background:var(--card)}header strong{letter-spacing:.12em}header small{color:var(--action);font-weight:700}main{max-width:52rem;margin:auto;padding:1.2rem}h1{font-size:clamp(1.3rem,4vw,2rem);margin:.3rem 0}p{color:var(--muted);margin:.3rem 0 1rem}button{color:var(--action);background:var(--card);border:1px solid var(--line);border-radius:.6rem;font:inherit;font-weight:650;min-height:44px;padding:.6rem 1rem}article{background:var(--card);border:1px solid var(--line);border-radius:.7rem;padding:1rem;margin:.6rem 0}ul{list-style:none;padding:0;margin:0;max-height:10rem;overflow:auto}li{display:flex;justify-content:space-between;gap:1rem;padding:.4rem 0;border-bottom:1px solid var(--line)}li span{overflow-wrap:anywhere}li strong{white-space:nowrap}h2{font-size:1rem;margin:.1rem 0 .5rem}.metric{font-size:1.4rem;color:var(--action)}
+#cursor{position:fixed;top:0;left:0;z-index:2;width:17px;height:23px;background:#dc5c0b;clip-path:polygon(0 0,100% 70%,55% 70%,35% 100%);pointer-events:none;transform:translate(24px,24px);transition:transform .65s ease-in-out}.selected{outline:3px solid var(--action)}@media(prefers-reduced-motion:reduce){#cursor{display:none}*{scroll-behavior:auto}}
+.entry{display:grid;gap:.3rem;font-size:.85rem;font-weight:650;margin:.65rem 0}.entry span{font-size:1rem;font-weight:500;background:var(--canvas);padding:.45rem .75rem;border-radius:.5rem;border:1px solid var(--line)}
+#section{font-size:.85rem;font-weight:650;color:var(--action)}#section:empty{display:none}
+.entry{min-width:0;overflow-wrap:anywhere}.entry b{font-size:.9rem}
+.guide{position:relative;margin:0 0 .3rem;padding:.5rem .7rem;border-radius:.5rem;background:#fff2e4;color:#693105;font-size:.9rem;font-weight:500}
+.guide::after{content:"";position:absolute;bottom:-.25rem;left:1rem;width:.55rem;height:.55rem;background:inherit;transform:rotate(45deg)}
+.dark .guide{background:#483020;color:#ffd7b6}
+.entry.is-current .guide{box-shadow:inset 3px 0 var(--action)}
+.menu-list{display:flex;flex-wrap:wrap;gap:.4rem;max-height:none;overflow:visible}
+.menu-list li{display:flex;align-items:center;border:0;padding:0}
+.menu-list li:not(.current){padding:.45rem .65rem;color:var(--muted);background:var(--canvas);border-radius:.45rem}
+.menu-list .current button{border:2px solid var(--action)}
+</style></head>
+<body><header><strong>UMNIA</strong><small>DATA PERCOBAAN</small></header><main><p id="source"></p><div id="section"></div><h1 id="title"></h1><p id="hint"></p><div id="screen"></div><button type="button" id="next"></button></main><div id="cursor" aria-hidden="true"></div>
+<script>
+'use strict'
+const modules = {
+  'rental.basic':['Persewaan','Nilai sewa','satuan tagih'],
+  'inventory.basic':['Stok','Jumlah stok','unit'],
+  'finance.basic':['Keuangan','Nilai pembayaran','pembayaran']
+}
+const sources={workspace:'Salinan usaha Anda',example:'Contoh latihan',ai:'Contoh dari AI'}
+const byId=id=>document.getElementById(id)
+const currency=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR'})
+let dataset=null, step=0, timer=0, playing=true, fieldIndex=0, voiceHeld=false
+function tell(type){
+  const message={type,step}
+  if(type==='position'){
+    const parts=[byId('title').textContent,byId('hint').textContent]
+    if(dataset.lesson) for(const tip of document.querySelectorAll('.guide')) parts.push(tip.textContent)
+    parts.push('Pilih '+byId('next').textContent+'.')
+    message.narration=parts.join(' ')
+  }
+  parent.postMessage(message,'*')
+}
+function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
+function render(){
+  voiceHeld=false
+  const next=byId('next')
+  byId('screen').after(next)
+  document.documentElement.scrollTop=0
+  if(dataset.lesson){
+    fieldIndex=0
+    const lesson=dataset.lesson, current=lesson.steps[step]
+    byId('source').textContent='Contoh latihan'
+    byId('section').textContent=lesson.title+' · '+(step+1)+' / '+lesson.steps.length
+    byId('title').textContent=current.title
+    byId('hint').textContent=current.hint
+    byId('next').textContent=current.action
+    const screen=byId('screen')
+    screen.replaceChildren()
+    if(current.menu){
+      const menu=element('ul','')
+      menu.className='menu-list'
+      menu.setAttribute('aria-label','Pilihan menu latihan')
+      for(const name of current.menu){
+        const item=element('li',name)
+        if(name===current.action){
+          item.className='current'
+          item.replaceChildren(next)
+        }
+        menu.append(item)
+      }
+      screen.append(menu)
+    }
+    if(current.fields){
+      const card=document.createElement('article')
+      for(const [label,value,guide] of current.fields){
+        const row=element('div','')
+        row.className='entry'
+        const name=element('b',label)
+        row.append(name)
+        const field=element('span',guide?'…':value)
+        if(guide){
+          const tip=element('p',guide)
+          tip.id='guide-'+card.children.length
+          tip.className='guide'
+          row.append(tip)
+          field.setAttribute('aria-describedby',tip.id)
+          field.dataset.value=value
+        }
+        row.append(field)
+        card.append(row)
+      }
+      screen.append(card)
+    }
+    tell('position')
+    return
+  }
+  const [name,measure,unit]=modules[dataset.module]
+  const inventory=dataset.module==='inventory.basic'
+  byId('source').textContent=sources[dataset.source]
+  byId('title').textContent=['Beranda usaha',name,'Ringkasan '+name.toLowerCase()][step]
+  const rowHint=inventory?'Periksa jumlah unit untuk setiap jenis barang.':dataset.module==='rental.basic'?'Satuan tagih mengikuti tarif per hari, minggu, atau bulan.':'Periksa jumlah dan nilai setiap baris.'
+  byId('hint').textContent=['Buka modul untuk melihat data latihan.',rowHint, 'Lihat total dan rata-rata berdasarkan baris yang ditampilkan.'][step]
+  byId('next').textContent=['Buka '+name,'Lihat ringkasan','Selesaikan latihan'][step]
+  const screen=byId('screen')
+  screen.replaceChildren()
+  if(step===1){
+    const list=document.createElement('ul')
+    for(const row of dataset.items){
+      const li=document.createElement('li')
+      if(inventory) li.append(element('span',row.label),element('strong',row.quantity+' unit'))
+      else li.append(element('span',row.label+' · '+row.quantity+' '+unit),element('strong',currency.format(BigInt(row.quantity)*BigInt(row.unitPrice))))
+      list.append(li)
+    }
+    screen.append(list)
+  }
+  if(step===2){
+    const total=inventory?0n:dataset.items.reduce((sum,r)=>sum+BigInt(r.quantity)*BigInt(r.unitPrice),0n)
+    const count=dataset.items.reduce((sum,r)=>sum+BigInt(r.quantity),0n)
+    const card=document.createElement('article'),metric=element('strong',inventory?count+' unit':currency.format(total))
+    metric.className='metric'
+    const average=inventory?new Intl.NumberFormat('id-ID',{maximumFractionDigits:2}).format(Number(count)/dataset.items.length)+' unit':count?currency.format((total+count/2n)/count):'Belum tersedia'
+    const averageLabel=inventory?'Rata-rata per jenis barang':'Rata-rata per '+unit
+    card.append(element('h2',measure),metric,element('div',averageLabel+' · '+(dataset.items.length?average:'Belum tersedia')))
+    screen.append(card)
+  }
+  tell('position')
+}
+function schedule(){
+  clearTimeout(timer)
+  if(!playing||!dataset)return
+  const fields=dataset.lesson&&step<dataset.lesson.steps.length-1?byId('screen').querySelectorAll('.entry [data-value]'):[]
+  const field=fields[fieldIndex]
+  if(!field&&voiceHeld)return
+  const target=field||byId('next')
+  const row=field?.closest('.entry')
+  row?.classList.add('is-current')
+  if(row) row.scrollIntoView({block:'nearest'})
+  const delay=field?Math.max(2200,row.querySelector('.guide').textContent.length*42):dataset.lesson?Math.max(4200,dataset.lesson.steps[step].hint.length*48):step===2?4500:2400
+  timer=setTimeout(()=>{
+    ;(row||target).scrollIntoView({block:'nearest'})
+    const r=target.getBoundingClientRect()
+    byId('cursor').style.transform='translate('+Math.round(r.left+r.width*.65)+'px,'+Math.round(r.top+r.height*.6)+'px)'
+    target.classList.add('selected')
+    timer=setTimeout(()=>{
+      target.classList.remove('selected')
+      row?.classList.remove('is-current')
+      if(field){
+        field.textContent=field.dataset.value
+        fieldIndex++
+        schedule()
+      }else target.click()
+    },750)
+  },delay)
+}
+byId('next').addEventListener('click',()=>{
+  clearTimeout(timer)
+  byId('next').classList.remove('selected')
+  if(!dataset)return
+  if(step===(dataset.lesson?.steps.length??3)-1){dataset=null;document.body.replaceChildren();tell('complete');return}
+  step++;render();schedule()
+})
+window.addEventListener('message',event=>{
+  if(event.source!==parent)return
+  const {type,payload}=event.data||{}
+  if(type==='start'&&!dataset){
+    if(!payload||!(Object.hasOwn(modules,payload.module)||(payload.lesson&&payload.module==='core'))||!Object.hasOwn(sources,payload.source)||!Array.isArray(payload.items)||
+       !payload.items.every(r=>r&&typeof r.label==='string'&&Number.isSafeInteger(r.quantity)&&r.quantity>=0&&Number.isSafeInteger(r.unitPrice)&&r.unitPrice>=0))return
+    if(payload.lesson&&(!Array.isArray(payload.lesson.steps)||!payload.lesson.steps.length))return
+    dataset=payload;document.body.classList.toggle('dark',payload.dark);render()
+  }else if(!dataset)return
+  else if(type==='voice-hold'||type==='voice-release'){
+    if(payload!==step)return
+    voiceHeld=type==='voice-hold'
+    schedule()
+    return
+  }
+  else if(type==='pause'){playing=false;clearTimeout(timer);document.querySelector('.selected')?.classList.remove('selected');return}
+  else if(type==='previous'){playing=false;clearTimeout(timer);step=Math.max(0,step-1);byId('next').classList.remove('selected');render();return}
+  else if(type==='replay'){playing=true;step=0;byId('next').classList.remove('selected');render()}
+  else if(type==='play')playing=true
+  else return
+  schedule()
+})
+</script></body></html>

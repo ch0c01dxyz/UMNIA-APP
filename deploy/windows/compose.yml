@@ -188,6 +188,9 @@ services:
       - -f
       - /migrations/025_rental_late_charges.sql
       - /migrations/026_customer_deposit_adjustments.sql
+      - /migrations/027_master_data_maintenance.sql
+      - /migrations/028_price_retirement.sql
+      - /migrations/029_workspace_staff.sql
     depends_on:
       postgres-business:
         condition: service_healthy

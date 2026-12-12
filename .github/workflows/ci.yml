@@ -173,7 +173,10 @@ jobs:
             -f services/business-api/migrations/023_damage_assessments.sql \
             -f services/business-api/migrations/024_rental_exchanges.sql \
             -f services/business-api/migrations/025_rental_late_charges.sql \
-            -f services/business-api/migrations/026_customer_deposit_adjustments.sql
+            -f services/business-api/migrations/026_customer_deposit_adjustments.sql \
+            -f services/business-api/migrations/027_master_data_maintenance.sql \
+            -f services/business-api/migrations/028_price_retirement.sql \
+            -f services/business-api/migrations/029_workspace_staff.sql
           # Fixture DB bisnis (F1-OPERATOR-ENTITLEMENT-CI-FIX): skema
           # penuh 001-019, seperti deployment (configure-postgres.sh
           # selalu menerapkan 001-019 ke umnia_business). Preflight
@@ -208,7 +211,10 @@ jobs:
             -f services/business-api/migrations/023_damage_assessments.sql \
             -f services/business-api/migrations/024_rental_exchanges.sql \
             -f services/business-api/migrations/025_rental_late_charges.sql \
-            -f services/business-api/migrations/026_customer_deposit_adjustments.sql
+            -f services/business-api/migrations/026_customer_deposit_adjustments.sql \
+            -f services/business-api/migrations/027_master_data_maintenance.sql \
+            -f services/business-api/migrations/028_price_retirement.sql \
+            -f services/business-api/migrations/029_workspace_staff.sql
           # Fixture negatif readiness: database yang berhenti di 002
           # (tanpa registry 003) harus dilaporkan belum siap.
           PGPASSWORD=ci-bootstrap-only psql -h localhost -U postgres -d umnia_partial \
@@ -315,6 +321,9 @@ jobs:
             -f services/business-api/migrations/024_rental_exchanges.sql \
             -f services/business-api/migrations/025_rental_late_charges.sql \
             -f services/business-api/migrations/026_customer_deposit_adjustments.sql \
+            -f services/business-api/migrations/027_master_data_maintenance.sql \
+            -f services/business-api/migrations/028_price_retirement.sql \
+            -f services/business-api/migrations/029_workspace_staff.sql \
             -c "INSERT INTO schema_migrations (version) VALUES ('999_future') ON CONFLICT (version) DO NOTHING;"
       # Bukti klaster tunggal: jalur TCP (yang dipakai tes/snapshot) dan
       # jalur peer lokal (yang dipakai configure-postgres.sh via
@@ -461,7 +470,10 @@ jobs:
             -f services/business-api/migrations/023_damage_assessments.sql \
             -f services/business-api/migrations/024_rental_exchanges.sql \
             -f services/business-api/migrations/025_rental_late_charges.sql \
-            -f services/business-api/migrations/026_customer_deposit_adjustments.sql
+            -f services/business-api/migrations/026_customer_deposit_adjustments.sql \
+            -f services/business-api/migrations/027_master_data_maintenance.sql \
+            -f services/business-api/migrations/028_price_retirement.sql \
+            -f services/business-api/migrations/029_workspace_staff.sql
       - name: Build + start business-api
         run: |
           go build -o /tmp/umnia-business-api .

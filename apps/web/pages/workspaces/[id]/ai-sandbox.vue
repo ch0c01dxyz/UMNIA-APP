@@ -83,7 +83,6 @@ async function ask() {
         <h2>Saran pemeriksaan</h2>
         <p>AI memilih dua pemeriksaan untuk contoh yang Anda pilih. Data pelanggan dan transaksi tetap berada di usaha Anda.</p>
         <template v-if="state.configured && state.owner">
-          <p class="small muted">Batas latihan adalah lima permintaan dalam 24 jam, termasuk percobaan yang gagal.</p>
           <button class="btn" type="button" :disabled="running" @click="ask">{{ running ? 'Menunggu saran…' : 'Minta saran AI' }}</button>
         </template>
         <p v-else-if="!state.configured" class="note">Model AI belum terhubung. Hubungi pengelola layanan untuk mengaktifkannya di usaha ini.</p>

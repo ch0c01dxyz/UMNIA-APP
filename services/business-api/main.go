@@ -125,6 +125,7 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("GET /workspaces/{id}", srv.authMiddleware(srv.handleGetWorkspace))
 	mux.HandleFunc("GET /workspaces/{id}/ai-sandbox", srv.authMiddleware(srv.handleAISandbox))
 	mux.HandleFunc("POST /workspaces/{id}/ai-sandbox", srv.authMiddleware(srv.handleAISandbox))
+	mux.HandleFunc("POST /workspaces/{id}/simulation-examples", srv.authMiddleware(srv.handleAISandbox))
 	mux.HandleFunc("GET /workspaces/{id}/members", srv.authMiddleware(srv.handleListMembers))
 	mux.HandleFunc("GET /workspaces/{id}/modules", srv.authMiddleware(srv.handleListModules))
 	mux.HandleFunc("POST /workspaces/{id}/modules/{module_id}/activate", srv.authMiddleware(srv.handleActivateModule))

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -66,7 +67,25 @@ func (cfg managedSandbox) suggest(ctx context.Context, scenario sandboxCase) ([]
 	prompt := "Prioritaskan dua pemeriksaan paling relevan untuk contoh persewaan ini. " +
 		"Pilih dari accessories (kelengkapan), condition (kondisi), packing (penyimpanan), instructions (petunjuk penggunaan). " +
 		"Jawab hanya dengan array JSON berisi dua kode yang berbeda. Contoh kasus: " + scenario.Description
-	payload := map[string]any{"model": cfg.model, "stream": false, "max_tokens": 256,
+	raw, err := cfg.complete(ctx, prompt, 256)
+	if err != nil {
+		return nil, err
+	}
+	var codes []string
+	if json.Unmarshal(raw, &codes) != nil || len(codes) != 2 || codes[0] == codes[1] || sandboxChecks[codes[0]] == "" || sandboxChecks[codes[1]] == "" {
+		return nil, errModelFormat
+	}
+	return []string{sandboxChecks[codes[0]], sandboxChecks[codes[1]]}, nil
+}
+
+var errModelFormat = errors.New("unsupported model response")
+
+type gatewayStatus int
+
+func (e gatewayStatus) Error() string { return "gateway rejected request" }
+
+func (cfg managedSandbox) complete(ctx context.Context, prompt string, budget int) ([]byte, error) {
+	payload := map[string]any{"model": cfg.model, "stream": false, "max_tokens": budget,
 		"messages": []map[string]string{{"role": "user", "content": prompt}}}
 	if cfg.model == defaultSandboxModel {
 		payload["thinking"] = map[string]string{"type": "disabled"}
@@ -87,7 +106,7 @@ func (cfg managedSandbox) suggest(ctx context.Context, scenario sandboxCase) ([]
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, errors.New("router unavailable")
+		return nil, gatewayStatus(res.StatusCode)
 	}
 	const limit = 16 * 1024
 	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
@@ -103,17 +122,66 @@ func (cfg managedSandbox) suggest(ctx context.Context, scenario sandboxCase) ([]
 		} `json:"choices"`
 	}
 	if err != nil || len(raw) > limit || json.Unmarshal(raw, &result) != nil || len(result.Choices) != 1 {
-		return nil, errors.New("invalid router response")
+		return nil, errModelFormat
 	}
 	choice := result.Choices[0]
-	var codes []string
-	if choice.FinishReason != "stop" || choice.Message.Role != "assistant" || len(choice.Message.ToolCalls) != 0 || choice.Message.FunctionCall != nil ||
-		json.Unmarshal([]byte(choice.Message.Content), &codes) != nil || len(codes) != 2 || codes[0] == codes[1] ||
-		sandboxChecks[codes[0]] == "" || sandboxChecks[codes[1]] == "" {
-		return nil, errors.New("invalid model selection")
+	if choice.FinishReason != "stop" || choice.Message.Role != "assistant" || len(choice.Message.ToolCalls) > 0 || choice.Message.FunctionCall != nil {
+		return nil, errModelFormat
 	}
-	// Render only our approved labels. Model text is never returned or executed.
-	return []string{sandboxChecks[codes[0]], sandboxChecks[codes[1]]}, nil
+	content := strings.TrimSpace(choice.Message.Content)
+	for _, fence := range []string{"```json\n", "```\n"} {
+		if strings.HasPrefix(content, fence) && strings.HasSuffix(content, "```") {
+			content = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(content, fence), "```"))
+			break
+		}
+	}
+	return []byte(content), nil
+}
+
+var sandboxSlots = make(chan struct{}, 4)
+
+func writeGatewayError(w http.ResponseWriter, err error) {
+	var code gatewayStatus
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		writeError(w, 504, "Model belum selesai menjawab. Coba kembali.")
+	case errors.Is(err, errModelFormat):
+		writeError(w, 502, "Format jawaban model belum sesuai dengan simulasi. Coba buat ulang.")
+	case errors.As(err, &code) && (code == 401 || code == 403):
+		writeError(w, 503, "Router menolak kredensial layanan AI. Hubungi pengelola.")
+	case errors.As(err, &code) && code == 429:
+		writeError(w, 429, "Router AI sedang membatasi permintaan. Coba lagi sebentar.")
+	default:
+		writeError(w, 502, "Router AI belum dapat menyelesaikan permintaan. Coba kembali.")
+	}
+}
+
+type simulationExample struct {
+	Label     string `json:"label"`
+	Quantity  int    `json:"quantity"`
+	UnitPrice int64  `json:"unitPrice"`
+}
+
+var exampleLabel = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ()/-]{0,59}$`)
+var exampleModules = map[string]string{"rental.basic": "penyewaan barang dan tarif sewa harian", "inventory.basic": "stok barang dan harga satuan", "finance.basic": "penerimaan pembayaran contoh"}
+
+func (cfg managedSandbox) examples(ctx context.Context, module string) ([]simulationExample, error) {
+	raw, err := cfg.complete(ctx, "Buat 3 baris data fiktif Indonesia untuk latihan "+exampleModules[module]+". Hindari nama orang atau kontak. Jawab hanya JSON berbentuk {\"items\":[{\"label\":\"Contoh barang\",\"quantity\":2,\"unitPrice\":25000}]}. Quantity 1–100, unitPrice rupiah bulat 1–100000000.", 512)
+	if err != nil {
+		return nil, err
+	}
+	var data struct {
+		Items []simulationExample `json:"items"`
+	}
+	if json.Unmarshal(raw, &data) != nil || len(data.Items) < 1 || len(data.Items) > 8 {
+		return nil, errModelFormat
+	}
+	for _, item := range data.Items {
+		if !exampleLabel.MatchString(item.Label) || item.Quantity < 1 || item.Quantity > 100 || item.UnitPrice < 1 || item.UnitPrice > 100000000 {
+			return nil, errModelFormat
+		}
+	}
+	return data.Items, nil
 }
 
 func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
@@ -152,53 +220,76 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "Hanya pemilik usaha yang dapat menjalankan contoh AI.")
 		return
 	}
-	var input struct {
-		Case string `json:"case"`
-	}
-	if decodeStrictJSON(w, r, &input) != nil {
-		writeError(w, 400, "Pilih salah satu contoh yang tersedia.")
-		return
-	}
 	var scenario sandboxCase
-	for _, c := range sandboxCases {
-		if c.ID == input.Case {
-			scenario = c
-			break
+	var module string
+	if r.Pattern == "POST /workspaces/{id}/simulation-examples" {
+		var input struct {
+			Module string `json:"module"`
 		}
-	}
-	if scenario.ID == "" {
-		writeError(w, 400, "Contoh tidak dikenal.")
-		return
+		if decodeStrictJSON(w, r, &input) != nil || exampleModules[input.Module] == "" {
+			writeError(w, 400, "Pilih modul simulasi yang tersedia.")
+			return
+		}
+		var active bool
+		err = tx.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM module_installations i JOIN module_entitlements e USING(workspace_id,module_id,version) WHERE i.workspace_id=$1 AND i.module_id=$2 AND i.status='active')`, id, input.Module).Scan(&active)
+		if err != nil {
+			writeError(w, 500, "Status modul belum dapat diperiksa.")
+			return
+		}
+		if !active {
+			writeError(w, 403, "Aktifkan modul sebelum membuat contoh.")
+			return
+		}
+		module = input.Module
+	} else {
+		var input struct {
+			Case string `json:"case"`
+		}
+		if decodeStrictJSON(w, r, &input) != nil {
+			writeError(w, 400, "Pilih salah satu contoh yang tersedia.")
+			return
+		}
+
+		for _, c := range sandboxCases {
+			if c.ID == input.Case {
+				scenario = c
+				break
+			}
+		}
+		if scenario.ID == "" {
+			writeError(w, 400, "Contoh tidak dikenal.")
+			return
+		}
 	}
 	if !configured {
 		writeError(w, 503, "Pengelola layanan belum mengaktifkan model AI untuk usaha ini.")
 		return
 	}
-	// Reserve the attempt before egress, including timeouts. A second request
-	// observes the committed reservation across browser tabs and API instances.
-	if err = lockWorkspace(tx, id); err != nil {
-		writeError(w, 500, "Batas penggunaan belum dapat diperiksa.")
-		return
-	}
-	var used int
-	err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM audit_events WHERE workspace_id=$1 AND action='ai_sandbox_requested' AND created_at>now()-interval '24 hours'`, id).Scan(&used)
-	if err != nil {
-		writeError(w, 500, "Batas penggunaan belum dapat diperiksa.")
-		return
-	}
-	if used >= 5 {
-		writeError(w, 429, "Lima percobaan dalam 24 jam terakhir telah digunakan. Coba lagi nanti.")
+	select {
+	case sandboxSlots <- struct{}{}:
+		defer func() { <-sandboxSlots }()
+	default:
+		writeError(w, 503, "Layanan AI sedang melayani permintaan lain. Coba lagi sebentar.")
 		return
 	}
 	_, err = tx.ExecContext(r.Context(), `INSERT INTO audit_events(workspace_id,actor_subject_id,action,entity_type,details)
-      VALUES ($1,$2,'ai_sandbox_requested','synthetic_case',jsonb_build_object('case',$3::text,'model',$4::text))`, id, subject, scenario.ID, cfg.model)
+      VALUES ($1,$2,'ai_sandbox_requested','synthetic_case',jsonb_build_object('case',$3::text,'model',$4::text,'module',$5::text))`, id, subject, scenario.ID, cfg.model, module)
 	if err != nil || tx.Commit() != nil {
 		writeError(w, 500, "Percobaan belum dapat dicatat.")
 		return
 	}
+	if module != "" {
+		items, err := cfg.examples(r.Context(), module)
+		if err != nil {
+			writeGatewayError(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"items": items})
+		return
+	}
 	suggestions, err := cfg.suggest(r.Context(), scenario)
 	if err != nil {
-		writeError(w, 502, "Saran belum tersedia. Periksa koneksi model atau coba lagi nanti.")
+		writeGatewayError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"case": scenario.ID, "suggestions": suggestions})

@@ -75,14 +75,49 @@ func TestSandboxWorkspaceAccess(t *testing.T) {
 	})}
 	t.Cleanup(func() { sandboxHTTP = previous })
 	for i := 0; i < 6; i++ {
-		want := 200
-		if i == 5 {
-			want = 429
-		}
+		const want = 200
+
 		if status, res := doJSON(t, env.srv, "POST", path, env.ownerToken, body); status != want {
 			t.Fatalf("attempt %d got %d want %d %v", i+1, status, want, res)
 		}
 	}
+}
+
+func TestSimulationExamples(t *testing.T) {
+	env := setupActivation(t, nil)
+	path := "/workspaces/" + env.wsA + "/simulation-examples"
+	body := map[string]string{"module": "rental.basic"}
+	status := func(token string, want int) {
+		t.Helper()
+		code, res := doJSON(t, env.srv, "POST", path, token, body)
+		if code != want {
+			t.Fatal(code, res)
+		}
+	}
+	status(env.otherToken, 403)
+	status(env.mgrToken, 403)
+	status(env.ownerToken, 403)
+	activateRentalOn(t, env, env.wsA, env.ownerToken)
+	t.Setenv("UMNIA_AI_PILOT_WORKSPACE", env.wsA)
+	t.Setenv("UMNIA_AI_ROUTER_KEY", "fixture")
+	previous := sandboxHTTP
+	defer func() { sandboxHTTP = previous }()
+	setup := func(code int, content string) {
+		sandboxHTTP = &http.Client{Transport: sandboxTestTransport(func(r *http.Request) (*http.Response, error) {
+			prompt, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(prompt), env.wsA) {
+				t.Fatal("workspace id sent to model")
+			}
+			result, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"role": "assistant", "content": content}}}})
+			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(string(result)))}, nil
+		})}
+	}
+	setup(429, "")
+	status(env.ownerToken, 429)
+	setup(200, `{"items":[{"label":"Kamera","quantity":0,"unitPrice":10000}]}`)
+	status(env.ownerToken, 502)
+	setup(200, `{"items":[{"label":"Kamera","quantity":1,"unitPrice":10000}]}`)
+	status(env.ownerToken, 200)
 }
 
 type sandboxTestTransport func(*http.Request) (*http.Response, error)

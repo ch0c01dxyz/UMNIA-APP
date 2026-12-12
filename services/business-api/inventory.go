@@ -16,13 +16,18 @@ const inventoryModuleID = "inventory.basic"
 const inventoryModuleVersion = "0.1.0"
 
 const inventoryBalanceSQL = `
-	SELECT i.catalog_item_id, c.sku, c.name, i.unit, COALESCE(SUM(m.delta), 0)::text
-	FROM inventory_items i
-	JOIN catalog_items c ON c.workspace_id = i.workspace_id AND c.id = i.catalog_item_id
-	LEFT JOIN inventory_movements m ON m.workspace_id = i.workspace_id AND m.catalog_item_id = i.catalog_item_id
-	WHERE i.workspace_id = $1
-	GROUP BY i.catalog_item_id, c.sku, c.name, i.unit
-	ORDER BY c.sku, i.catalog_item_id LIMIT $2 OFFSET $3`
+	SELECT page.catalog_item_id, page.sku, page.name, page.unit, COALESCE((
+		SELECT SUM(m.delta) FROM inventory_movements m
+		WHERE m.workspace_id = $1 AND m.catalog_item_id = page.catalog_item_id
+	), 0)::text
+	FROM (
+		SELECT i.catalog_item_id, c.sku, c.name, i.unit
+		FROM inventory_items i
+		JOIN catalog_items c ON c.workspace_id = i.workspace_id AND c.id = i.catalog_item_id
+		WHERE i.workspace_id = $1
+		ORDER BY c.sku, i.catalog_item_id LIMIT $2 OFFSET $3
+	) page
+	ORDER BY page.sku, page.catalog_item_id`
 
 type inventoryStock struct {
 	ItemID   string `json:"catalog_item_id"`

@@ -15,6 +15,7 @@ type Route = { method: 'GET' | 'POST', segments: Array<string | 'uuid' | 'module
 const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'summary'] }
 const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true }
 const ALLOWLIST: Route[] = [
+  { method: 'GET', segments: ['workspaces', 'uuid', 'simulation-snapshot', 'module'], noStore: true },
   { method: 'GET', segments: ['healthz'] },
   { method: 'POST', segments: ['auth', 'register'] },
   { method: 'POST', segments: ['auth', 'login'] },

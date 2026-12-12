@@ -32,7 +32,54 @@ const fields = computed<(keyof TrialInputs)[]>(() => scenario.value === 'exchang
 const activeModules = ref<SimulationModule[]>([])
 const chosen = ref<SimulationModule>('rental.basic')
 const lesson = computed(() => moduleLessons[chosen.value])
-const mode = ref<'forecast' | 'practice'>('forecast')
+const mode = ref<'playback' | 'forecast' | 'practice'>('playback')
+const owner = ref(false)
+type DemoSource = 'workspace' | 'example' | 'ai'
+type DemoItem = { label: string, quantity: number, unitPrice: number }
+const source = ref<'workspace' | 'example'>('example')
+const useAI = ref(false)
+const demo = shallowRef<{ module: SimulationModule, source: DemoSource, items: DemoItem[] } | null>(null)
+const preparing = ref(false)
+const demoMessage = ref('')
+let preparation = 0
+function clearDemo() {
+  preparation++
+  demo.value = null
+  preparing.value = false
+  demoMessage.value = ''
+}
+watch([chosen, mode, source, useAI], clearDemo, { flush: 'sync' })
+async function startDemo() {
+  clearDemo()
+  const seq = preparation
+  const module = chosen.value
+  const origin = source.value === 'workspace' ? 'workspace' : useAI.value ? 'ai' : 'example'
+  if (!activeModules.value.includes(module) || (origin !== 'example' && !owner.value)) return
+  preparing.value = true
+  try {
+    let items: DemoItem[]
+    if (origin === 'example') {
+      const samples = { 'rental.basic': [['Kamera', 3, 75000], ['Tenda', 2, 50000]], 'inventory.basic': [['Lampu', 6, 0], ['Kabel', 12, 0]], 'finance.basic': [['Pembayaran tunai', 1, 125000], ['Pembayaran transfer', 1, 80000]] } as const
+      items = samples[module].map(([label, quantity, unitPrice]) => ({ label, quantity, unitPrice }))
+    } else {
+      const endpoint = origin === 'ai' ? 'simulation-examples' : 'simulation-snapshot/' + module
+      const { data } = await apiFetch<{items: DemoItem[]}>(session, '/api/workspaces/' + workspaceId + '/' + endpoint,
+        origin === 'ai' ? { method: 'POST', body: { module } } : {})
+      if (seq !== preparation) return
+      items = data.items
+      if (!Array.isArray(items) || items.some(row => typeof row.label !== 'string' || !Number.isSafeInteger(row.quantity) || !Number.isSafeInteger(row.unitPrice) || row.quantity < 0 || row.unitPrice < 0)) throw new Error('invalid example')
+    }
+    if (!items.length) { demoMessage.value = 'Belum ada data untuk modul ini. Pilih data contoh untuk mulai belajar.'; return }
+    demo.value = { module, source: origin, items }
+  } catch (e) {
+    if (seq === preparation) demoMessage.value = e instanceof ApiError ? e.message : 'Data latihan belum dapat disiapkan. Coba lagi.'
+  } finally { if (seq === preparation) preparing.value = false }
+}
+function endDemo() {
+  clearDemo()
+  demoMessage.value = 'Pemutaran selesai. Data sesi sudah dihapus.'
+}
+
 const days = ref(30)
 const quantity = ref(''), unitPrice = ref(''), factor = ref('')
 const projection = ref<ReturnType<typeof projectBusiness>>(null)
@@ -84,7 +131,11 @@ async function checkAccess() {
   access.value = 'loading'
   activeModules.value = []
   reference.value = ''
-  mode.value = 'forecast'
+  clearDemo()
+  owner.value = false
+  source.value = 'example'
+  useAI.value = false
+  mode.value = 'playback'
   days.value = 30
   resetForecast()
   result.value = null
@@ -100,9 +151,10 @@ async function checkAccess() {
     return
   }
   try {
-    const { data } = await apiFetch<{ id: string }>(session, `/api/workspaces/${workspaceId}`)
+    const { data } = await apiFetch<{ id: string, owner_subject_id: string }>(session, `/api/workspaces/${workspaceId}`)
     if (generation !== request) return
     if (data?.id !== workspaceId) throw new Error('Invalid workspace')
+    owner.value = data.owner_subject_id === session.subjectId.value
     const modules = await Promise.all(simulationModules.map(async id => {
       const { data: module } = await apiFetch<{ module_id: string, status: string, version: string | null }>(session, `/api/workspaces/${workspaceId}/modules/${id}`)
       if (module?.module_id !== id || !['active','inactive'].includes(module.status) || (module.status === 'active' && !module.version)) throw new Error('Invalid installation')
@@ -120,7 +172,7 @@ async function checkAccess() {
 }
 watch([ready, () => session?.token.value, () => session?.subjectId.value], checkAccess)
 onMounted(() => { ready.value = true })
-onBeforeUnmount(() => { request++ })
+onBeforeUnmount(() => { request++; clearDemo() })
 
 watch([scenario, inputs], () => { result.value = null; problem.value = '' }, { flush: 'sync' })
 
@@ -157,17 +209,33 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
       <div class="choices">
         <div class="field"><label for="simulation-mode">Apa yang ingin Anda pelajari?</label>
           <select id="simulation-mode" v-model="mode">
+            <option value="playback">Tur otomatis di layar simulasi</option>
             <option value="forecast">Perkirakan hasil usaha</option>
             <option v-if="activeModules.includes('rental.basic')" value="practice">Latihan tukar dan pengembalian barang</option>
           </select>
         </div>
-        <div v-if="mode === 'forecast'" class="field"><label for="simulation-module">Modul usaha</label>
+        <div v-if="mode !== 'practice'" class="field"><label for="simulation-module">Modul usaha</label>
           <select id="simulation-module" v-model="chosen">
             <option v-for="id in activeModules" :key="id" :value="id">{{ moduleLessons[id].name }}</option>
           </select>
         </div>
       </div>
-      <div v-if="mode === 'forecast'" class="panels">
+      <section v-if="mode === 'playback'" class="card">
+        <h2>Tur {{ lesson.name.toLowerCase() }}</h2>
+        <p>Ikuti gerakan kursor untuk melihat menu, membuka data, dan membaca hasilnya.</p>
+        <div class="field"><label for="demo-source">Sumber data latihan</label>
+          <select id="demo-source" v-model="source">
+            <option value="example">Data contoh</option>
+            <option v-if="owner" value="workspace">Salinan data usaha saya</option>
+          </select>
+        </div>
+        <p v-if="source === 'workspace'">Mulai tur untuk menyalin hingga 20 baris modul ini ke memori tab. Identitas diganti dengan label latihan. Salinan dihapus saat tur selesai, dihentikan, atau halaman ditutup.</p>
+        <label v-else-if="owner"><input v-model="useAI" type="checkbox"> Buat contoh baru dengan AI</label>
+        <p v-if="!demo"><button class="btn" type="button" :disabled="preparing" @click="startDemo">{{ preparing ? 'Menyiapkan data…' : 'Mulai tur otomatis' }}</button></p>
+        <p v-if="demoMessage" role="status">{{ demoMessage }}</p>
+        <SimulationPlayer v-if="demo" :dataset="demo" @complete="endDemo" @stop="endDemo" />
+      </section>
+      <div v-else-if="mode === 'forecast'" class="panels">
         <form class="card" @submit.prevent="forecast">
           <h2>Perkiraan {{ lesson.name.toLowerCase() }}</h2>
           <ol><li v-for="step in lesson.steps" :key="step">{{ step }}</li></ol>

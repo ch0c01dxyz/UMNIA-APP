@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import { ApiError, apiFetch, redirectToLogin } from '~/lib/api'
 
+import { exportExcel } from '~/lib/exportExcel'
 import { formatRateAmount } from '~/lib/billingPeriod'
 type Rental = { customer: string, item: string, start: string, end: string, status: string, amount: string | null, currency: string | null }
 const rentalDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })
 type Scope = { configured: boolean, sources: string[] }
 type Turn = { question: string, answer: string, sources: string[], rentals?: Rental[] | null }
+const rentalHeaders = ['No.', 'Penyewa', 'Barang', 'Status', 'Mulai (WIB)', 'Selesai (WIB)', 'Harga disepakati']
+function rentalCells(r: Rental, n: number) {
+  return [String(n + 1), r.customer, r.item, r.status, rentalDate.format(new Date(r.start)),
+    rentalDate.format(new Date(r.end)), r.amount !== null && r.currency ? formatRateAmount(r.amount, r.currency) : 'Belum disepakati']
+}
+async function exportRentals(rows: Rental[]) {
+  try { await exportExcel('rincian-sewa', rentalHeaders, rows.map(rentalCells)) }
+  catch { error.value = 'Berkas Excel belum dapat diunduh. Silakan coba lagi.' }
+}
 const route = useRoute()
 const session = useNuxtApp().$session ?? null
 const workspace = computed(() => String(route.params.id))
@@ -92,11 +102,9 @@ async function send() {
         <div class="answer"><strong>Asisten AI</strong><p>{{ turn.answer }}</p>
           <details v-if="turn.rentals?.length" :open="/sewa|kontrak|penyewa|rental/i.test(turn.question)">
             <summary>Rincian kontrak sewa ({{ turn.rentals.length }} terbaru)</summary>
-            <WorkspaceDataTable caption="Rincian kontrak sewa dalam jawaban ini" :headers="['No.', 'Penyewa', 'Barang', 'Status', 'Mulai (WIB)', 'Selesai (WIB)', 'Harga disepakati']">
-              <tr v-for="(r, n) in turn.rentals" :key="n">
-                <td>{{ n + 1 }}</td><td>{{ r.customer }}</td><td>{{ r.item }}</td><td>{{ r.status }}</td>
-                <td>{{ rentalDate.format(new Date(r.start)) }}</td><td>{{ rentalDate.format(new Date(r.end)) }}</td>
-                <td>{{ r.amount !== null && r.currency ? formatRateAmount(r.amount, r.currency) : 'Belum disepakati' }}</td>
+            <WorkspaceDataTable caption="Rincian kontrak sewa dalam jawaban ini" :headers="rentalHeaders">
+              <template #tools><button type="button" class="btn btn-secondary" @click="exportRentals(turn.rentals)">Ekspor rincian ini ke Excel</button></template>
+              <tr v-for="(r, n) in turn.rentals" :key="n"><td v-for="(cell, col) in rentalCells(r, n)" :key="col">{{ cell }}</td>
               </tr>
             </WorkspaceDataTable>
             <NuxtLink :to="base.replace('/api/', '/') + '/rentals'">Lihat semua kontrak sewa</NuxtLink>

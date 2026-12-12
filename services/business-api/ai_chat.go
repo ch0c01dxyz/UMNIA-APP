@@ -76,6 +76,7 @@ type chatRentalRow struct {
 func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRow, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT p.display_name, i.name, r.starts_at, r.ends_at,
  CASE WHEN c.status='returned' THEN 'Sudah kembali' WHEN c.status='out' THEN 'Sedang disewa'
+ WHEN c.status='damaged' THEN 'Kembali rusak' WHEN c.status='lost' THEN 'Dilaporkan hilang'
  WHEN a.id IS NOT NULL THEN 'Harga disepakati' ELSE 'Draf' END,
  a.total_minor::text, a.currency
  FROM (SELECT * FROM rental_contracts WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC LIMIT 20) r

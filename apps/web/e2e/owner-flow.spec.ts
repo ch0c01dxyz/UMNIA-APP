@@ -199,6 +199,10 @@ async function listRows(page: Page, which: 'customers' | 'catalog'): Promise<str
   return body.items.map(i => i.id)
 }
 
+function selectField(page: Page, name: string) {
+  return page.getByRole('combobox', { name, exact: true })
+}
+
 function listItems(page: Page) {
   return page.locator('section[aria-labelledby="list-heading"] li')
 }
@@ -1690,8 +1694,8 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
     await expect(page.getByRole('heading', { name: 'Unit', exact: true })).toBeVisible()
     await expect(page.getByText('Belum ada unit.')).toBeVisible()
-    await page.getByLabel('Barang').selectOption(item.id)
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item.id)
     await page.getByLabel('Serial').fill('SN-001')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -1710,7 +1714,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.locator('#asset-item-error')).toContainText('Pilih barang dulu')
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('asset-item')
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.locator('#asset-serial-error')).toContainText('serial wajib diisi')
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('asset-serial')
@@ -1724,7 +1728,7 @@ test.describe.serial('alur pemilik', () => {
     // Sesudah 201 serial dikosongkan, pilihan barang dipertahankan (daftar
     // banyak unit untuk barang yang sama adalah alur yang wajar).
     expect(await page.getByLabel('Serial').inputValue()).toBe('')
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item.id)
     // Trim Go: spasi + U+0085 di ujung dipangkas, U+FEFF dipertahankan.
     await page.getByLabel('Serial').fill('  SN-0085\u0085')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
@@ -1742,7 +1746,7 @@ test.describe.serial('alur pemilik', () => {
     const item = await catalogItemBySku(page, wsAssets, 'AST-1')
     const before = (await listAssetRows(page, wsAssets)).length
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('DUP-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -1762,7 +1766,7 @@ test.describe.serial('alur pemilik', () => {
     await seedItems(page.request, wsAssetsB, token, 1, 'BBB')
     const itemB = await catalogItemBySku(page, wsAssetsB, 'BBB-1')
     await gotoAuthed(page, `/workspaces/${wsAssetsB}/assets`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(itemB.id)
+    await selectField(page, 'Barang').selectOption(itemB.id)
     await page.getByLabel('Serial').fill('DUP-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -1780,9 +1784,9 @@ test.describe.serial('alur pemilik', () => {
     const before = (await listAssetRows(page, wsAssets)).length
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, staff2Email)
     await expect(page.getByRole('heading', { name: 'Unit', exact: true })).toBeVisible()
-    await expect(page.getByLabel('Barang')).toBeVisible()
+    await expect(selectField(page, 'Barang')).toBeVisible()
     const item = await catalogItemBySku(page, wsAssets, 'AST-1')
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('KASIR-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('alert').first()).toContainText('tidak punya izin mengelola data usaha')
@@ -1810,12 +1814,12 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('ASING-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('alert')).toContainText('barang tidak ditemukan')
     await expect(page.getByLabel('Serial')).toHaveValue('ASING-1')
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item.id)
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toHaveCount(0)
     expect((await listAssetRows(page, wsAssets)).length).toBe(before)
     await page.unrouteAll({ behavior: 'wait' })
@@ -1826,7 +1830,7 @@ test.describe.serial('alur pemilik', () => {
     await seedItems(page.request, wsAssets, token, 1, 'ARS')
     const ars = await catalogItemBySku(page, wsAssets, 'ARS-1')
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(ars.id)
+    await selectField(page, 'Barang').selectOption(ars.id)
     await page.getByLabel('Serial').fill('ARS-UNIT-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -1839,7 +1843,7 @@ test.describe.serial('alur pemilik', () => {
     // Sesudah reload: baris lama berlabel arsip, picker tak tawarkan ARS-1.
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
     await expect(listItems(page).filter({ hasText: 'ARS-UNIT-1' }).first()).toContainText('(arsip)')
-    const options = await page.getByLabel('Barang').locator('option').allTextContents()
+    const options = await selectField(page, 'Barang').locator('option').allTextContents()
     expect(options.some(t => t.includes('ARS-1')), 'item arsip tidak boleh ditawarkan untuk create').toBe(false)
   })
 
@@ -1852,7 +1856,7 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
     await expect(listItems(page)).toHaveCount(50)
     await expect(page.getByRole('button', { name: 'Muat lebih' })).toBeVisible()
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('UNIT-52')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -1884,23 +1888,23 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, ownerEmail)
     await gotoAuthed(page, `/workspaces/${wsCat}/assets`, ownerEmail)
     // Muat awal SATU GET (100 baris): 99 pilihan aktif + placeholder.
-    await expect(page.getByLabel('Barang').locator('option')).toHaveCount(100)
+    await expect(selectField(page, 'Barang').locator('option')).toHaveCount(100)
     expect(catGets).toBe(1)
     await expect(page.getByText('barang dimuat sejauh ini')).toBeVisible()
     await page.getByRole('button', { name: 'Muat lebih banyak barang' }).click()
-    await expect(page.getByLabel('Barang').locator('option')).toHaveCount(200)
+    await expect(selectField(page, 'Barang').locator('option')).toHaveCount(200)
     expect(catGets).toBe(2)
     // Pilihan halaman kedua dapat dipilih berdasarkan ID, tanpa ketik UUID.
     const item150 = await catalogItemBySku(page, wsCat, 'KAT-150')
-    await page.getByLabel('Barang').selectOption(item150.id)
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item150.id)
+    await selectField(page, 'Barang').selectOption(item150.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item150.id)
     // Muat halaman ketiga: pilihan tidak berganti diam-diam.
     await page.getByRole('button', { name: 'Muat lebih banyak barang' }).click()
-    await expect(page.getByLabel('Barang').locator('option')).toHaveCount(201)
+    await expect(selectField(page, 'Barang').locator('option')).toHaveCount(201)
     expect(catGets).toBe(3)
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item150.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item150.id)
     const item201 = await catalogItemBySku(page, wsCat, 'KAT-201')
-    const options = await page.getByLabel('Barang').locator('option').allTextContents()
+    const options = await selectField(page, 'Barang').locator('option').allTextContents()
     expect(options.some(t => t.includes('KAT-201')), 'baris terakhir harus termuat sesudah halaman ketiga').toBe(true)
     await page.getByLabel('Serial').fill('KAT-150-UNIT')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
@@ -1925,11 +1929,11 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Nama barang belum dimuat').first()).toBeVisible()
     const formSection = page.locator('section[aria-labelledby="add-heading"]')
     await expect(formSection).toContainText('Layanan tidak tersedia')
-    await expect(page.getByLabel('Barang')).toBeDisabled()
+    await expect(selectField(page, 'Barang')).toBeDisabled()
     await page.unrouteAll({ behavior: 'wait' })
     // Retry katalog memakai offset yang sama — tanpa muat ulang daftar unit.
     await formSection.getByRole('button', { name: 'Coba lagi' }).click()
-    await expect(page.getByLabel('Barang').locator('option').nth(1)).toContainText('AST-1 — Barang AST 1')
+    await expect(selectField(page, 'Barang').locator('option').nth(1)).toContainText('AST-1 — Barang AST 1')
     await expect(page.getByText('Nama barang belum dimuat')).toHaveCount(0)
     await expect(listItems(page).first()).toContainText('AST-1 — Barang AST 1')
   })
@@ -1955,13 +1959,13 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('HILANG-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('Daftar yang tampil mungkin hanya sebagian; data yang belum terlihat tetap mungkin sudah tersimpan.')
     await expect(page.getByLabel('Serial')).toHaveValue('HILANG-1')
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item.id)
     // Tulis pertama SUDAH terkomit di server meski responsnya hilang.
     expect((await listAssetRows(page, wsAssets)).length).toBe(before + 1)
     expect(await page.getByRole('button', { name: 'Simpan unit' }).isDisabled()).toBe(true)
@@ -2025,7 +2029,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('Status Satu')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -2059,7 +2063,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('Ganda Satu')
     // Dua submit sinkron pada form (klik ganda Playwright tidak bisa
     // menembus tombol yang sudah disabled; dispatch menguji guard
@@ -2128,7 +2132,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('Retry Satu')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -2218,7 +2222,7 @@ test.describe.serial('alur pemilik', () => {
     )
     await page.getByRole('button', { name: 'Muat lebih' }).click()
     // Selagi muat-lebih lama ditahan, create mereset daftar ke halaman 1.
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('Basi Muat')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -2248,8 +2252,8 @@ test.describe.serial('alur pemilik', () => {
     await expect(page).toHaveURL(`/workspaces/${wsCat}/customers`)
     await page.getByRole('link', { name: 'Unit' }).click()
     await expect(page).toHaveURL(`/workspaces/${wsCat}/assets`)
-    await expect(page.getByLabel('Barang').locator('option')).toHaveCount(100)
-    const texts = await page.getByLabel('Barang').locator('option').allTextContents()
+    await expect(selectField(page, 'Barang').locator('option')).toHaveCount(100)
+    const texts = await selectField(page, 'Barang').locator('option').allTextContents()
     expect(new Set(texts).size).toBe(texts.length)
     await page.unrouteAll({ behavior: 'wait' })
   })
@@ -2424,7 +2428,7 @@ test.describe.serial('alur pemilik', () => {
     )
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
     await expect(listItems(page).first()).toBeVisible()
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('R1-REF403')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
@@ -2443,12 +2447,12 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, staff2Email)
     await expect(listItems(page).first()).toBeVisible()
     const rowsBefore = await listItems(page).count()
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('R1-KASIR-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('alert')).toContainText('tidak punya izin mengelola data usaha')
     await expect(page.getByLabel('Serial')).toHaveValue('R1-KASIR-1')
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item.id)
     await expect(listItems(page)).toHaveCount(rowsBefore)
     await expect(page.getByRole('heading', { name: 'Tambah unit' })).toBeVisible()
     await expect(page).toHaveURL(`/workspaces/${wsAssets}/assets`)
@@ -2480,7 +2484,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('R1-REF-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -2530,7 +2534,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('R1-REF-2')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toBeVisible()
@@ -2585,7 +2589,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('R1-STALE-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -2656,7 +2660,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Serial').fill('R2-EMPTY-1')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -2689,7 +2693,7 @@ test.describe.serial('alur pemilik', () => {
     // Tanpa pilihan barang: ajakan memilih, bukan riwayat kosong.
     await expect(page.getByText('Pilih barang dulu untuk melihat tarif.')).toBeVisible()
     await expect(page.getByText('Belum ada tarif.')).toHaveCount(0)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await expect(page.getByText('Belum ada tarif.')).toBeVisible()
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2032-01-01T00:00')
@@ -2704,7 +2708,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(listItems(page).first()).toContainText('2032-01-01T00:00:00Z')
     await expect(listItems(page).first()).toContainText('2032-02-01T00:00:00Z')
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await expect(listItems(page)).toHaveCount(1)
     const rows = await listPriceRows(page, wsPrices, item.id)
     expect(rows.length).toBe(1)
@@ -2721,7 +2725,7 @@ test.describe.serial('alur pemilik', () => {
     await seedItems(page.request, ws, token, 1, 'MONTH')
     const item = await catalogItemBySku(page, ws, 'MONTH-1', email)
     await gotoAuthed(page, `/workspaces/${ws}/prices`, email)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await expect(page.getByLabel('Mulai (UTC)')).toHaveCount(0)
     await expect(page.getByLabel('Berakhir (UTC)')).toHaveCount(0)
     await page.getByLabel('Periode sewa').selectOption('month')
@@ -2743,7 +2747,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.locator('#price-item-error')).toContainText('Pilih barang dulu')
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('price-item')
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     // Jumlah: kosong, nol di depan, negatif, pecahan, eksponen, spasi.
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.locator('#price-amount-error')).toContainText('wajib diisi')
@@ -2810,7 +2814,7 @@ test.describe.serial('alur pemilik', () => {
     const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
     expect(zone).not.toBe('UTC')
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2033-03-15T10:30')
     await page.getByLabel('Berakhir (UTC)').fill('2033-04-15T10:30')
@@ -2861,7 +2865,7 @@ test.describe.serial('alur pemilik', () => {
     })
     expect(sub.status()).toBe(201)
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await expect(listItems(page).filter({ hasText: 'Rp 777,00' }).first()).toContainText('2033-06-01T10:30:45.123456Z')
     await expect(listItems(page).filter({ hasText: 'Rp 777,00' }).first()).toContainText('2033-07-01T10:30:45.123456Z')
   })
@@ -2870,7 +2874,7 @@ test.describe.serial('alur pemilik', () => {
     const item = await catalogItemBySku(page, wsPrices, 'TRF-1')
     const before = (await listPriceRows(page, wsPrices, item.id)).length
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     const create = async (from: string, to: string, amount: string) => {
       await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
       await page.getByLabel('Mulai (UTC)').fill(from)
@@ -2919,7 +2923,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2036-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2036-02-01T00:00')
@@ -2931,7 +2935,7 @@ test.describe.serial('alur pemilik', () => {
     // Isian + ringkasan beku dipertahankan; field/picker terkunci.
     await expect(page.getByLabel('Harga per periode')).toHaveValue('500')
     await expect(page.getByLabel('Harga per periode')).toBeDisabled()
-    await expect(page.getByLabel('Barang')).toBeDisabled()
+    await expect(selectField(page, 'Barang')).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Mulai jadwal baru' })).toBeVisible()
@@ -3007,7 +3011,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2037-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2037-02-01T00:00')
@@ -3047,7 +3051,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2038-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2038-02-01T00:00')
@@ -3089,7 +3093,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2039-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2039-02-01T00:00')
@@ -3121,7 +3125,7 @@ test.describe.serial('alur pemilik', () => {
     await seedItems(page.request, wsPrices, token, 1, 'ARS-T')
     const ars = await catalogItemBySku(page, wsPrices, 'ARS-T-1')
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(ars.id)
+    await selectField(page, 'Barang').selectOption(ars.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2045-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2045-02-01T00:00')
@@ -3132,9 +3136,9 @@ test.describe.serial('alur pemilik', () => {
     psql(`UPDATE catalog_items SET status='archived' WHERE workspace_id='${wsPrices}' AND sku='ARS-T-1'`)
     // Sesudah reload: arsip tetap ditawarkan untuk RIWAYAT.
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-    const options = await page.getByLabel('Barang').locator('option').allTextContents()
+    const options = await selectField(page, 'Barang').locator('option').allTextContents()
     expect(options.some(t => t.includes('ARS-T-1') && t.includes('(arsip — riwayat)')), 'item arsip harus ditawarkan untuk riwayat').toBe(true)
-    await page.getByLabel('Barang').selectOption(ars.id)
+    await selectField(page, 'Barang').selectOption(ars.id)
     await expect(listItems(page)).toHaveCount(1)
     await expect(page.getByText('Barang diarsipkan — riwayat tarif tetap dapat dibaca; jadwal baru tidak dapat dibuat.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(0)
@@ -3161,7 +3165,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(arsR.id)
+    await selectField(page, 'Barang').selectOption(arsR.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2045-03-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2045-04-01T00:00')
@@ -3180,7 +3184,7 @@ test.describe.serial('alur pemilik', () => {
     await page.unrouteAll({ behavior: 'wait' })
     // Percobaan BARU pada barang arsip tetap 409 'barang tidak aktif'.
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(ars.id)
+    await selectField(page, 'Barang').selectOption(ars.id)
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(0)
   })
 
@@ -3196,7 +3200,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page).toHaveURL(`/workspaces/${wsPrices}/members`)
     await uiLogin(page, staff3Email)
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, staff3Email)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await expect(listItems(page).first()).toBeVisible()
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2046-01-01T00:00')
@@ -3253,9 +3257,9 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(trf.id)
+    await selectField(page, 'Barang').selectOption(trf.id)
     await page.waitForTimeout(300)
-    await page.getByLabel('Barang').selectOption(bas.id)
+    await selectField(page, 'Barang').selectOption(bas.id)
     // GET barang kedua masih tertunda: daftar menunjukkan status muat,
     // bukan klaim kosong palsu dan bukan baris barang pertama.
     await expect(page.getByText('Memuat daftar…')).toBeVisible()
@@ -3290,7 +3294,7 @@ test.describe.serial('alur pemilik', () => {
     const item = await catalogItemBySku(page, wsPrices, 'TRF-51-1')
     await seedPrices(page.request, wsPrices, token, item.id, 51)
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await expect(listItems(page)).toHaveCount(50)
     await expect(listItems(page).first()).toContainText('2040-01-01T00:00:00Z')
     await page.getByRole('button', { name: 'Muat lebih', exact: true }).click()
@@ -3366,7 +3370,7 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await gotoAuthed(page, `/workspaces/${wsCatT}/prices`, ownerEmail)
-    await expect(page.getByLabel('Barang').locator('option')).toHaveCount(101)
+    await expect(selectField(page, 'Barang').locator('option')).toHaveCount(101)
     await expect(page.getByText('100 barang dimuat sejauh ini')).toBeVisible()
     expect(catalogGets).toBe(1)
     // Halaman kedua gagal sekali: pilihan/kursor dipertahankan, tanpa
@@ -3374,22 +3378,22 @@ test.describe.serial('alur pemilik', () => {
     failNext = true
     await page.getByRole('button', { name: 'Muat lebih banyak barang' }).click()
     await expect(page.getByRole('alert')).toContainText('gagal')
-    await expect(page.getByLabel('Barang').locator('option')).toHaveCount(101)
+    await expect(selectField(page, 'Barang').locator('option')).toHaveCount(101)
     expect(catalogGets).toBe(2)
     await page.getByRole('button', { name: 'Muat lebih banyak barang' }).click()
-    await expect(page.getByLabel('Barang').locator('option')).toHaveCount(102)
+    await expect(selectField(page, 'Barang').locator('option')).toHaveCount(102)
     expect(catalogGets).toBe(3)
     await expect(page.getByText('barang dimuat sejauh ini')).toHaveCount(0)
     // Arsip di halaman pertama berlabel riwayat dan tetap bisa dipilih;
     // barang halaman kedua juga bisa dipilih.
-    const options = await page.getByLabel('Barang').locator('option').allTextContents()
+    const options = await selectField(page, 'Barang').locator('option').allTextContents()
     expect(options.some(t => t.includes('KTT-50') && t.includes('(arsip — riwayat)'))).toBe(true)
     const item101 = await catalogItemBySku(page, wsCatT, 'KTT-101')
-    await page.getByLabel('Barang').selectOption(item101.id)
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item101.id)
+    await selectField(page, 'Barang').selectOption(item101.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item101.id)
     await expect(page.getByText('Belum ada tarif.')).toBeVisible()
     const item50 = await catalogItemBySku(page, wsCatT, 'KTT-50')
-    await page.getByLabel('Barang').selectOption(item50.id)
+    await selectField(page, 'Barang').selectOption(item50.id)
     await expect(page.getByText('Barang diarsipkan — riwayat tarif tetap dapat dibaca; jadwal baru tidak dapat dibuat.')).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
   })
@@ -3431,7 +3435,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await expect(page.locator('section[aria-labelledby="list-heading"]').getByRole('alert')).toContainText('Daftar gagal dimuat ulang')
     await expect(page.getByText('Belum ada tarif.')).toHaveCount(0)
     await page.locator('section[aria-labelledby="list-heading"]').getByRole('button', { name: 'Muat ulang daftar' }).click()
@@ -3481,7 +3485,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
@@ -3552,7 +3556,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-03-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-04-01T00:00')
@@ -3619,7 +3623,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-07-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-08-01T00:00')
@@ -3654,22 +3658,22 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/prices`, email)
     // Aktif: formulir tampil.
-    await page.getByLabel('Barang').selectOption(itemA.id)
+    await selectField(page, 'Barang').selectOption(itemA.id)
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(1)
     // Arsip: pemberitahuan tampil, pemilih TETAP ada, formulir hilang.
-    await page.getByLabel('Barang').selectOption(itemB.id)
+    await selectField(page, 'Barang').selectOption(itemB.id)
     await expect(page.getByText('Barang diarsipkan — riwayat tarif tetap dapat dibaca; jadwal baru tidak dapat dibuat.')).toBeVisible()
-    await expect(page.getByLabel('Barang')).toBeVisible()
+    await expect(selectField(page, 'Barang')).toBeVisible()
     await expect(listItems(page)).toHaveCount(1)
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(0)
     // Kembali aktif tanpa reload: formulir kembali.
-    await page.getByLabel('Barang').selectOption(itemA.id)
+    await selectField(page, 'Barang').selectOption(itemA.id)
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(1)
     await expect(page.getByText('Barang diarsipkan — riwayat tarif tetap dapat dibaca; jadwal baru tidak dapat dibuat.')).toHaveCount(0)
     // Arsip lain tanpa reload: pemilih tetap, formulir hilang.
-    await page.getByLabel('Barang').selectOption(itemC.id)
+    await selectField(page, 'Barang').selectOption(itemC.id)
     await expect(page.getByText('Barang diarsipkan — riwayat tarif tetap dapat dibaca; jadwal baru tidak dapat dibuat.')).toBeVisible()
-    await expect(page.getByLabel('Barang')).toBeVisible()
+    await expect(selectField(page, 'Barang')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(0)
   })
 
@@ -3680,7 +3684,7 @@ test.describe.serial('alur pemilik', () => {
     const itemB = await catalogItemBySku(page, ws, 'R1E-2', email)
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/prices`, email)
-    await page.getByLabel('Barang').selectOption(itemA.id)
+    await selectField(page, 'Barang').selectOption(itemA.id)
     await expect(page.getByText('Belum ada tarif.')).toBeVisible()
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-09-01T00:00')
@@ -3699,18 +3703,18 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(itemB.id)
+    await selectField(page, 'Barang').selectOption(itemB.id)
     await expect(page.getByText('Barang tidak ditemukan di workspace ini.')).toBeVisible()
     // Formulir jadwal lama tidak lagi ditampilkan sebagai bisa dipakai;
     // pemilih tetap tersedia untuk koreksi; tidak ada panel pemulihan baru.
     await expect(page.getByText('Barang yang dipilih tidak ada di workspace ini.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(0)
     await expect(page.getByLabel('Mulai (UTC)')).toHaveCount(0)
-    await expect(page.getByLabel('Barang')).toBeVisible()
+    await expect(selectField(page, 'Barang')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toHaveCount(0)
     await page.unrouteAll({ behavior: 'wait' })
     // Pilih ulang barang pertama: formulir kembali dengan draf yang sama.
-    await page.getByLabel('Barang').selectOption(itemA.id)
+    await selectField(page, 'Barang').selectOption(itemA.id)
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(1)
     await expect(page.getByLabel('Harga per periode')).toHaveValue('1200')
     await expect(page.getByLabel('Mata uang')).toHaveValue('IDR')
@@ -3738,7 +3742,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('bukan anggota workspace ini')).toBeVisible()
     await expect(page.getByText('Memuat…')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Atur tarif' })).toHaveCount(0)
-    await expect(page.getByLabel('Barang')).toHaveCount(0)
+    await expect(selectField(page, 'Barang')).toHaveCount(0)
     // Sesi dipertahankan (bukan 401): tombol Keluar tetap ada.
     await expect(page.getByRole('button', { name: 'Keluar' })).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
@@ -3809,8 +3813,8 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Muat lebih banyak barang' }).click()
     await expect(page.getByText('barang dimuat sejauh ini')).toBeVisible()
     const item150 = await catalogItemBySku(page, wsCat, 'KAT-150')
-    await page.getByLabel('Barang').selectOption(item150.id)
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item150.id)
+    await selectField(page, 'Barang').selectOption(item150.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item150.id)
     await shot('08-assets-picker', 'picker-live', 'live', 360)
     const withSums = manifest.map(m => ({ ...m, sha256: sha(m.file) }))
     writeFileSync(path.join(SHOTS_UI02, 'manifest.json'), JSON.stringify({ generated_by: 'owner-flow.spec.ts f2-ui-02', files: withSums }, null, 2) + '\n')
@@ -3837,7 +3841,7 @@ test.describe.serial('alur pemilik', () => {
       await page.setViewportSize(size)
       await uiLogin(page, ownerEmail)
       await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
-      await page.getByLabel('Barang').selectOption(item.id)
+      await selectField(page, 'Barang').selectOption(item.id)
       await expect(listItems(page).first()).toBeVisible()
       await shot('01-prices', 'populated-live', 'live', size.width)
     }
@@ -3850,7 +3854,7 @@ test.describe.serial('alur pemilik', () => {
     await seedItems(page.request, wsEmpty, token4, 1, 'SHT')
     const shotItem = await catalogItemBySku(page, wsEmpty, 'SHT-1', owner4Email)
     await gotoAuthed(page, `/workspaces/${wsEmpty}/prices`, owner4Email)
-    await page.getByLabel('Barang').selectOption(shotItem.id)
+    await selectField(page, 'Barang').selectOption(shotItem.id)
     await expect(page.getByText('Belum ada tarif.')).toBeVisible()
     await shot('04-prices-empty', 'empty-live', 'live', 360)
     await uiLogin(page, otherEmail)
@@ -3864,8 +3868,8 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Muat lebih banyak barang' }).click()
     await expect(page.getByText('barang dimuat sejauh ini')).toBeVisible()
     const item150 = await catalogItemBySku(page, wsCat, 'KAT-150')
-    await page.getByLabel('Barang').selectOption(item150.id)
-    expect(await page.getByLabel('Barang').inputValue()).toBe(item150.id)
+    await selectField(page, 'Barang').selectOption(item150.id)
+    expect(await selectField(page, 'Barang').inputValue()).toBe(item150.id)
     await shot('06-prices-picker', 'picker-live', 'live', 360)
     // Tak diketahui: POST sampai ke API nyata lalu responsnya hilang;
     // panel membeku + tombol kirim-ulang permintaan sama terlihat.
@@ -3882,7 +3886,7 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Barang').selectOption(shotItem.id)
+    await selectField(page, 'Barang').selectOption(shotItem.id)
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
@@ -3929,8 +3933,8 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
     await expect(page.getByText('Draf ini tidak mereservasi barang, tidak menjamin ketersediaan, tidak memilih unit fisik, dan tidak mengunci harga.')).toBeVisible()
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -3959,8 +3963,8 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Pilih barang dulu')).toBeVisible()
     await expect(page.getByText('Tanggal mulai wajib diisi')).toBeVisible()
     await expect(page.getByText('Tanggal berakhir wajib diisi')).toBeVisible()
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-02-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-01-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -3997,8 +4001,8 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4058,8 +4062,8 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4118,8 +4122,8 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4176,8 +4180,8 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4204,7 +4208,7 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
     await expect(page.locator('section[aria-labelledby="list-heading"]').getByText('(arsip — riwayat)')).toBeVisible()
-    const itemOptions = await page.getByLabel('Barang').locator('option').allTextContents()
+    const itemOptions = await selectField(page, 'Barang').locator('option').allTextContents()
     expect(itemOptions.join(' ')).not.toContain('D4G-1')
     expect(itemOptions.join(' ')).toContain('D4G-2')
     // Capture yang belum pasti atas barang yang kini diarsipkan tetap
@@ -4225,8 +4229,8 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item2.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item2.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-05-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-06-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4336,16 +4340,16 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('100 pelanggan dimuat sejauh ini.')).toBeVisible()
     await page.getByRole('button', { name: 'Muat lebih banyak pelanggan' }).click()
     await expect(page.getByText('101 pelanggan dimuat sejauh ini.')).toBeVisible()
-    const customerOptions = await page.getByLabel('Pelanggan').locator('option').allTextContents()
+    const customerOptions = await selectField(page, 'Pelanggan').locator('option').allTextContents()
     expect(customerOptions.join(' ')).toContain('D4K 101')
     // Barang: halaman mentah pertama penuh arsip -> tanpa pilihan aktif;
     // muat-lebih (kursor mentah) -> barang aktif muncul, arsip tak ditawarkan.
     await expect(page.getByText('100 barang dimuat sejauh ini.')).toBeVisible()
-    let itemOptions = await page.getByLabel('Barang').locator('option').allTextContents()
+    let itemOptions = await selectField(page, 'Barang').locator('option').allTextContents()
     expect(itemOptions.length).toBe(1)
     await page.getByRole('button', { name: 'Muat lebih banyak barang' }).click()
     await expect(page.getByText('101 barang dimuat sejauh ini.')).toBeVisible()
-    itemOptions = await page.getByLabel('Barang').locator('option').allTextContents()
+    itemOptions = await selectField(page, 'Barang').locator('option').allTextContents()
     expect(itemOptions.join(' ')).toContain('D4KX-1')
     expect(itemOptions.join(' ')).not.toContain('D4K-1')
     // Daftar: 50 baris + Muat lebih -> 51 baris.
@@ -4362,8 +4366,8 @@ test.describe.serial('alur pemilik', () => {
     const item = await catalogItemBySku(page, ws, 'D4L-1', email)
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2020-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2020-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4404,8 +4408,8 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4460,8 +4464,8 @@ test.describe.serial('alur pemilik', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${ws}/members$`))
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, cashierEmail)
     await expect(listItems(page)).toHaveCount(1)
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4480,8 +4484,8 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
     // Pilih A + pelanggan + periode selagi A masih aktif di peta halaman.
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(itemA.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(itemA.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     // A menjadi tidak aktif di antara pilihan termuat dan tulis pertama.
@@ -4492,10 +4496,10 @@ test.describe.serial('alur pemilik', () => {
     expect((await listDraftRows(page, ws, email)).length).toBe(0)
     // Tanpa reload: pilih B yang aktif. Pemberitahuan arsip hilang, tanggal
     // + tombol simpan kembali, pelanggan/periode dipertahankan.
-    await page.getByLabel('Barang').selectOption(itemB.id)
+    await selectField(page, 'Barang').selectOption(itemB.id)
     await expect(page.getByText('Barang diarsipkan — riwayat draf tetap dapat dibaca; draf baru tidak dapat dibuat.')).toHaveCount(0)
     await expect(page.getByText('barang tidak aktif')).toHaveCount(0)
-    await expect(page.getByLabel('Pelanggan')).toHaveValue(customer.id)
+    await expect(selectField(page, 'Pelanggan')).toHaveValue(customer.id)
     await expect(page.getByLabel('Mulai (UTC)')).toHaveValue('2047-01-01T00:00')
     await expect(page.getByLabel('Berakhir (UTC)')).toHaveValue('2047-02-01T00:00')
     await expect(page.getByLabel('Berakhir (UTC)')).toBeVisible()
@@ -4510,7 +4514,7 @@ test.describe.serial('alur pemilik', () => {
     expect(rows[0].status).toBe('draft')
     // Kembali ke A yang benar-benar tidak aktif: tetap ditolak server 409,
     // tanpa baris baru (A masih ditawarkan dari peta yang belum dimuat ulang).
-    await page.getByLabel('Barang').selectOption(itemA.id)
+    await selectField(page, 'Barang').selectOption(itemA.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-05-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-06-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4530,8 +4534,8 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Tanggal dan jam berakhir yang dicatat untuk draf ini (UTC).')).toBeVisible()
     await expect(page.getByText('tanggal berakhir tidak termasuk')).toHaveCount(0)
     await expect(page.getByText('sampai sebelum')).toHaveCount(0)
-    await page.getByLabel('Pelanggan').selectOption(customer.id)
-    await page.getByLabel('Barang').selectOption(item.id)
+    await selectField(page, 'Pelanggan').selectOption(customer.id)
+    await selectField(page, 'Barang').selectOption(item.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -4670,8 +4674,8 @@ test.describe.serial('alur pemilik', () => {
     )
     const emptyCustomer = await customerByName(page, emptySetup.ws, 'SHTE 1', emptySetup.email)
     const emptyItem = await catalogItemBySku(page, emptySetup.ws, 'SHTE-1', emptySetup.email)
-    await page.getByLabel('Pelanggan').selectOption(emptyCustomer.id)
-    await page.getByLabel('Barang').selectOption(emptyItem.id)
+    await selectField(page, 'Pelanggan').selectOption(emptyCustomer.id)
+    await selectField(page, 'Barang').selectOption(emptyItem.id)
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
@@ -5645,7 +5649,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.locator('h1')).toBeVisible()
     await expect(page.getByText('Belum ada serah terima untuk draf ini.')).toBeVisible()
     await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi pembuatan hold' })).toBeVisible()
     await page.getByRole('button', { name: 'Buat hold' }).click()
@@ -5765,7 +5769,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${ws}/members`))
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, cashierEmail)
     await expect(page.locator('h1')).toBeVisible()
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await expect(page.getByText('tidak punya izin mengelola data usaha')).toBeVisible()
@@ -5828,7 +5832,7 @@ test.describe.serial('alur pemilik', () => {
     // Handover draf kedua sesudah deactivate: guard menyempit TIDAK berlaku
     // untuk handover — server menolak 403, dan UI menampilkan penolakan itu.
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft2.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await expect(page.getByText('rental belum aktif di workspace ini')).toBeVisible()
@@ -5838,7 +5842,7 @@ test.describe.serial('alur pemilik', () => {
     const { email, ws, token, customer, item, asset, draft } = await seedCustodyReady(page, 'hilang-resp')
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     // Hold hilang.
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
       const u = new URL(route.request().url())
@@ -6076,7 +6080,7 @@ test.describe.serial('alur pemilik', () => {
     expect(accepted.status).toBe(201)
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${targetDraft.id}`, email)
-    await page.getByLabel('Unit').selectOption(targetAsset.id)
+    await selectField(page, 'Unit').selectOption(targetAsset.id)
     // Halaman pertama (50 baris) tidak memuat hold target; halaman
     // TIDAK otomatis merangkak — tombol eksplisit yang memuat lanjut.
     await expect(page.getByRole('button', { name: 'Muat lebih banyak hold' })).toBeVisible()
@@ -6145,7 +6149,7 @@ test.describe.serial('alur pemilik', () => {
     const { email, ws, token, customer, item, asset, draft } = await seedCustodyReady(page, 'r1-hold-kunci')
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     const seenKeys = new Set<string>()
     let postCount = 0
     let aborted = false
@@ -6270,7 +6274,7 @@ test.describe.serial('alur pemilik', () => {
       } else await route.continue()
     })
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await expect.poll(() => capturedKey, { timeout: 10000 }).not.toBe('')
@@ -6323,7 +6327,7 @@ test.describe.serial('alur pemilik', () => {
       } else await route.continue()
     })
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil pembuatan hold tidak diketahui' })).toBeVisible()
@@ -6361,7 +6365,7 @@ test.describe.serial('alur pemilik', () => {
       } else await route.continue()
     })
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     // GET custody gagal: pembuka hold tidak tampil (bukan tanpa-custody).
     await expect(page.getByRole('button', { name: 'Buat hold' })).toHaveCount(0)
     // GET no-custody spesifik berhasil: alur normal dapat dilanjutkan.
@@ -6417,7 +6421,7 @@ test.describe.serial('alur pemilik', () => {
     const realHold = hold.body as HoldRow
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     await expect(page.getByText('Hold aktif untuk unit ini.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Serahkan unit' })).toBeVisible()
     // GET terbaru mengembalikan ID yang sama dengan status efektif berubah.
@@ -6448,7 +6452,7 @@ test.describe.serial('alur pemilik', () => {
     const holdId = (hold.body as HoldRow).id
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     await expect(page.getByText('Hold aktif untuk unit ini.')).toBeVisible()
     // Hold kedaluwarsa sesudah halaman dimuat (bukti server nyata, bukan
     // injeksi): POST handover berikutnya ditolak 409 `hold tidak aktif`.
@@ -6523,7 +6527,7 @@ test.describe.serial('alur pemilik', () => {
       } else await route.continue()
     })
     await gotoAuthed(page, `/workspaces/${ws}/rental-custody/${draft.id}`, email)
-    await page.getByLabel('Unit').selectOption(asset.id)
+    await selectField(page, 'Unit').selectOption(asset.id)
     await page.getByRole('button', { name: 'Serahkan unit' }).click()
     await page.getByRole('button', { name: 'Serahkan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil serah terima tidak diketahui' })).toBeVisible()
@@ -7868,7 +7872,7 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
   })
 
   async function review(kind: 'receipt' | 'issue', item: number, quantity: string, reference: string) {
-    await page.getByLabel('Barang', { exact: true }).selectOption({ label: `Barang PILOT ${item} (PILOT-${item}) · pcs` })
+    await selectField(page, 'Barang').selectOption({ label: `Barang PILOT ${item} (PILOT-${item}) · pcs` })
     await page.getByLabel('Jenis mutasi').selectOption(kind)
     await page.getByLabel('Jumlah bulat').fill(quantity)
     await page.getByLabel('Referensi sumber').fill(reference)

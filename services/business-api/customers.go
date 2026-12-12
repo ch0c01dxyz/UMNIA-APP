@@ -223,5 +223,10 @@ func (s *server) handleListCustomers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "daftar pelanggan gagal dibaca")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "can_adjust_deposit": canAdjust})
+	canManage, err := s.hasPermission(tx, wsID, subject, "manage_business_data")
+	if err != nil {
+		writeError(w, 500, "izin pengelolaan gagal diperiksa")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "can_manage": canManage, "can_adjust_deposit": canAdjust})
 }

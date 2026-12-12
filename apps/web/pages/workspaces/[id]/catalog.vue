@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Barang katalog workspace (GET/POST /workspaces/{id}/catalog/items).
-// LIST+CREATE saja; tanpa edit/hapus/arsip/harga/stok/cari. Server
+// Server
 // otoritatif: baca butuh view_workspace, simpan butuh manage_business_data;
 // kasir melihat formulir dan menerima 403 saat simpan. SKU dipertahankan
 // apa adanya (trim saja, tanpa uppercase); duplikat SKU menjadi 409.
@@ -47,6 +47,8 @@ const loading = ref(false)
 const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
+const canManage = ref(false)
+const changeNotice = ref('')
 const items = ref<CatalogRow[]>([])
 const pageOffset = ref(0)
 const nextOffset = ref(0)
@@ -108,6 +110,8 @@ onMounted(async () => {
 })
 
 watch(wsId, async () => {
+  canManage.value = false
+  changeNotice.value = ''
   listGen++
   postGen++
   loadMoreGen++
@@ -141,8 +145,9 @@ async function load() {
     const ws = await apiFetch<Workspace>(s, `/api/workspaces/${wsId.value}`)
     if (stale(gen)) return
     workspace.value = ws.data
-    const list = await apiFetch<{ items: CatalogRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}`)
+    const list = await apiFetch<{ items: CatalogRow[], can_manage?: boolean }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
+    canManage.value = list.data.can_manage === true
     items.value = list.data.items
     pageOffset.value = 0
     nextOffset.value = list.data.items.length
@@ -174,12 +179,13 @@ async function loadMore(back = false) {
   loadingMore.value = true
   loadMoreError.value = null
   try {
-    const res = await apiFetch<{ items: CatalogRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
+    const res = await apiFetch<{ items: CatalogRow[], can_manage?: boolean }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
     if (stale(gen)) return
     if (!back && res.data.items.length === 0) {
       hasMore.value = false
       return
     }
+    canManage.value = res.data.can_manage === true
     items.value = res.data.items
     pageOffset.value = wantOffset
     nextOffset.value = wantOffset + res.data.items.length
@@ -210,8 +216,9 @@ async function refreshListAfterSave() {
   loadMoreError.value = null
   reloadError.value = null
   try {
-    const list = await apiFetch<{ items: CatalogRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}`)
+    const list = await apiFetch<{ items: CatalogRow[], can_manage?: boolean }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
+    canManage.value = list.data.can_manage === true
     items.value = list.data.items
     pageOffset.value = 0
     nextOffset.value = list.data.items.length
@@ -349,6 +356,12 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
+async function changed(notice: string) {
+  changeNotice.value = notice
+  saved.value = null
+  await refreshListAfterSave()
+}
+
 const tableHeaders = ['Kode barang', 'Nama', 'Satuan']
 function exportCells(row: CatalogRow): string[] {
   return [row.sku, row.name, row.unit]
@@ -463,14 +476,16 @@ function exportCells(row: CatalogRow): string[] {
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave">Muat ulang daftar</button>
           </p>
           <p v-if="items.length === 0 && !reloadError" class="muted">Belum ada barang.</p>
-          <WorkspaceDataTable v-else caption="Daftar barang" :headers="tableHeaders">
+          <WorkspaceDataTable v-else caption="Daftar barang" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
             <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/catalog/items`" filename="barang" :headers="tableHeaders" :cells="exportCells" /></template>
             <tr v-for="row in items" :key="row.id">
                 <td>{{ row.sku }}</td>
                 <td>{{ row.name }}</td>
                 <td>{{ row.unit }}</td>
+                <td v-if="canManage"><MasterRecordActions :row="row" :disabled="loadingMore || busy" @saved="changed" /></td>
             </tr>
           </WorkspaceDataTable>
+          <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
           <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
           <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
         </section>

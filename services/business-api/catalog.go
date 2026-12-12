@@ -173,5 +173,10 @@ func (s *server) handleListCatalogItems(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "daftar barang gagal dibaca")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	canManage, err := s.hasPermission(tx, wsID, subject, "manage_business_data")
+	if err != nil {
+		writeError(w, 500, "izin pengelolaan gagal diperiksa")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "can_manage": canManage})
 }

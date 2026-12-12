@@ -6,7 +6,12 @@ import (
 )
 
 func TestPhysicalRentalExchange(t *testing.T) {
-	env := setupPayments(t)
+	env := setupCustody(t)
+	t.Cleanup(func() {
+		if _, err := env.boot.Exec("DELETE FROM rental_exchanges WHERE workspace_id=$1", env.wsA); err != nil {
+			t.Error(err)
+		}
+	})
 	r := seedCustodyRefs(t, env, "EX-1", "exchange-original", time.Second, 12*time.Second, 23*time.Hour)
 	activateFinance(t, env, env.wsA, env.ownerToken)
 	prepare := func(key, price string) (string, string, string) {

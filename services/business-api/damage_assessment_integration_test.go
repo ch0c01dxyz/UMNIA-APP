@@ -25,7 +25,13 @@ func TestDamageAssessmentRentalBill(t *testing.T) {
 	if code, out := returnCustodyOutcome(t, env.srv, env.wsA, a.draftID, env.ownerToken, "returned-damage", "damaged"); code != 200 {
 		t.Fatal(code, out)
 	}
-	t.Cleanup(func() { env.boot.Exec("DELETE FROM rental_damage_assessments WHERE workspace_id=$1", env.wsA) })
+	t.Cleanup(func() {
+		for _, table := range []string{"rental_payments", "rental_payment_proposals", "rental_damage_assessments"} {
+			if _, err := env.boot.Exec("DELETE FROM "+table+" WHERE workspace_id=$1", env.wsA); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	post(5000, 200)
 	post(5000, 200)
 	post(6000, 409)

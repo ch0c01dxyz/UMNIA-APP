@@ -32,12 +32,23 @@ func (s *server) handleDamageAssessment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer tx.Rollback()
+	if write {
+		var allowed bool
+		if err := tx.QueryRowContext(r.Context(), "SELECT app.can_assess_damage($1)", ws).Scan(&allowed); err != nil {
+			writeError(w, 500, "akses penilaian belum dapat diperiksa")
+			return
+		}
+		if !allowed {
+			writeError(w, 403, "penilaian memerlukan akses petugas dan fitur persewaan aktif")
+			return
+		}
+	}
 	var have damageAssessment
 	err := tx.QueryRowContext(r.Context(), `SELECT amount_minor,reason FROM rental_damage_assessments
         WHERE workspace_id=$1 AND rental_contract_id=$2`, ws, draft).Scan(&have.Amount, &have.Reason)
 	if err == sql.ErrNoRows && !write {
 		var eligible bool
-		err = tx.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM rental_custody c
+		err = tx.QueryRowContext(r.Context(), `SELECT app.can_assess_damage($1) AND EXISTS(SELECT 1 FROM rental_custody c
             WHERE c.workspace_id=$1 AND c.rental_contract_id=$2 AND (c.status='damaged' OR
                 (c.status='lost' AND EXISTS(SELECT 1 FROM rental_component_receipts e WHERE e.workspace_id=$1 AND e.rental_contract_id=$2 AND e.outcome='damaged'))))`, ws, draft).Scan(&eligible)
 		if err != nil {

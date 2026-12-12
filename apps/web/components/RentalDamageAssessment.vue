@@ -14,15 +14,22 @@ const review = ref<Assessment | null>(null)
 const busy = ref(false)
 const problem = ref('')
 const valid = computed(() => /^[1-9]\d{0,9}$/.test(amount.value) && Number(amount.value) <= 2147483647 && !!reason.value.trim() && [...reason.value].length <= 500)
+function isAssessment(data: unknown): data is Assessment {
+  if (!data || typeof data !== 'object' || !('amount_minor' in data) || !('reason' in data)) return false
+  return typeof data.amount_minor === 'number' && Number.isInteger(data.amount_minor) && data.amount_minor >= 1 && data.amount_minor <= 2147483647
+    && typeof data.reason === 'string' && !!data.reason.trim() && [...data.reason].length <= 500
+}
 async function load() {
   if (!session || busy.value) return
   busy.value = true
   problem.value = ''
   eligible.value = false
   try {
-    const { data } = await apiFetch<Assessment | { eligible: boolean }>(session, path)
-    if ('eligible' in data) eligible.value = data.eligible
-    else saved.value = data
+    const { status, data } = await apiFetch<unknown>(session, path)
+    if (status !== 200) throw new Error('Unexpected status')
+    if (isAssessment(data)) saved.value = data
+    else if (data && typeof data === 'object' && 'eligible' in data && typeof data.eligible === 'boolean') eligible.value = data.eligible
+    else throw new Error('Invalid assessment')
   } catch { problem.value = 'Penilaian kerusakan belum dapat dimuat.' }
   finally { busy.value = false }
 }
@@ -30,7 +37,11 @@ async function save() {
   if (!session || !review.value || busy.value) return
   busy.value = true
   try {
-    saved.value = (await apiFetch<Assessment>(session, path, { method: 'POST', body: review.value })).data
+    const { status, data } = await apiFetch<unknown>(session, path, { method: 'POST', body: review.value })
+    if (status !== 200 || !isAssessment(data) || data.amount_minor !== review.value.amount_minor || data.reason !== review.value.reason) {
+      throw new Error('Assessment not confirmed')
+    }
+    saved.value = data
     review.value = null
   } catch (e) {
     eligible.value = false

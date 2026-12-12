@@ -88,3 +88,16 @@ func TestSandboxWorkspaceAccess(t *testing.T) {
 type sandboxTestTransport func(*http.Request) (*http.Response, error)
 
 func (f sandboxTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDefaultSandboxRouter(t *testing.T) {
+	const workspace = "00000000-0000-4000-8000-000000000001"
+	t.Setenv("UMNIA_AI_PILOT_WORKSPACE", workspace)
+	t.Setenv("UMNIA_AI_ROUTER_KEY", "test")
+	t.Setenv("UMNIA_AI_MODEL", "")
+	t.Setenv("UMNIA_AI_ROUTER_HOST", "")
+	t.Setenv("UMNIA_AI_ROUTER_PORT", "")
+	cfg, ok := sandboxConfig(workspace)
+	if !ok || cfg.endpoint != "http://127.0.0.1:20127/v1/chat/completions" || cfg.model != "bansosmontera/glm-5.3-flash" {
+		t.Fatal("unexpected managed router defaults")
+	}
+}

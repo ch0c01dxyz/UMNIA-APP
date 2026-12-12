@@ -35,6 +35,9 @@ type managedSandbox struct{ endpoint, key, model string }
 
 func sandboxConfig(workspace string) (managedSandbox, bool) {
 	config := managedSandbox{key: os.Getenv("UMNIA_AI_ROUTER_KEY"), model: os.Getenv("UMNIA_AI_MODEL")}
+	if config.model == "" {
+		config.model = "bansosmontera/glm-5.3-flash"
+	}
 	// These are the two documented local akanesia-router listeners. The browser
 	// cannot set a destination, model, credential or prompt.
 	host, port := os.Getenv("UMNIA_AI_ROUTER_HOST"), os.Getenv("UMNIA_AI_ROUTER_PORT")
@@ -45,7 +48,7 @@ func sandboxConfig(workspace string) (managedSandbox, bool) {
 		port = "20127"
 	}
 	if (host != "127.0.0.1" && host != "host.docker.internal") || (port != "20127" && port != "20128") ||
-		config.key == "" || config.model == "" || !isValidUUID(workspace) || !strings.EqualFold(workspace, os.Getenv("UMNIA_AI_PILOT_WORKSPACE")) {
+		config.key == "" || !isValidUUID(workspace) || !strings.EqualFold(workspace, os.Getenv("UMNIA_AI_PILOT_WORKSPACE")) {
 		return managedSandbox{}, false
 	}
 	config.endpoint = "http://" + host + ":" + port + "/v1/chat/completions"

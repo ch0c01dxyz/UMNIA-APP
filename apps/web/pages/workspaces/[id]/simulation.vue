@@ -98,6 +98,8 @@ function endDemo() {
   demoMessage.value = 'Pemutaran selesai. Data sesi sudah dihapus.'
 }
 
+const financeActive = computed(() => activeModules.value.includes('finance.basic'))
+const periodCosts = ref(''), inventoryRevenue = ref('')
 const days = ref(30)
 const quantity = ref(''), unitPrice = ref(''), factor = ref('')
 const projection = ref<ReturnType<typeof projectBusiness>>(null)
@@ -107,16 +109,20 @@ const reference = ref('')
 
 function resetForecast() {
   ;[quantity.value, unitPrice.value, factor.value] = lesson.value.example
+  periodCosts.value = '250000'
+  inventoryRevenue.value = '900000'
   projection.value = null
   estimateError.value = ''
 }
 watch(chosen, resetForecast, { flush: 'sync', immediate: true })
-watch([days, quantity, unitPrice, factor], () => { projection.value = null; estimateError.value = '' }, { flush: 'sync' })
+watch([days, quantity, unitPrice, factor, periodCosts, inventoryRevenue, financeActive], () => { projection.value = null; estimateError.value = '' }, { flush: 'sync' })
 function forecast() {
-  projection.value = projectBusiness(chosen.value, days.value, quantity.value, unitPrice.value, factor.value)
+  projection.value = projectBusiness(chosen.value, days.value, quantity.value, unitPrice.value, factor.value,
+    financeActive.value ? { periodCosts: periodCosts.value, inventoryRevenue: inventoryRevenue.value } : undefined)
   if (!projection.value) {
     estimateError.value = chosen.value === 'finance.basic' ? 'Isi angka bulat dan persentase 0 sampai 100.' :
       chosen.value === 'rental.basic' ? 'Isi angka bulat. Lama sewa minimal satu hari dan maksimal sepanjang periode.' : 'Periksa jumlah unit dan biaya. Gunakan angka bulat positif atau nol.'
+    if (financeActive.value) estimateError.value += ' Periksa juga pendapatan dan biaya periode. Isi nominal rupiah bulat dalam rentang perhitungan.'
     return
   }
   estimatedAt.value = new Date().toLocaleString('id-ID')
@@ -292,6 +298,15 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
           <div class="field"><label for="projection-quantity">{{ lesson.quantity }}</label><input id="projection-quantity" v-model="quantity" inputmode="numeric" maxlength="5" required></div>
           <div class="field"><label for="projection-price">{{ lesson.amount }}</label><input id="projection-price" v-model="unitPrice" inputmode="numeric" maxlength="14" required></div>
           <div class="field"><label for="projection-factor">{{ lesson.factor }}</label><input id="projection-factor" v-model="factor" inputmode="numeric" maxlength="6" required></div>
+          <fieldset v-if="financeActive" class="profit-inputs">
+            <legend>Asumsi untuk menghitung laba</legend>
+            <p v-if="chosen === 'finance.basic'">Gunakan tagihan untuk barang atau jasa yang sudah diberikan selama periode ini. Pisahkan uang muka dan deposit pelanggan.</p>
+            <div v-if="chosen === 'inventory.basic'" class="field"><label for="projection-revenue">Pendapatan terkait pemakaian stok selama periode (Rp)</label>
+              <input id="projection-revenue" v-model="inventoryRevenue" inputmode="numeric" maxlength="19" required></div>
+            <div class="field"><label for="projection-costs">{{ chosen === 'inventory.basic' ? 'Biaya lain di luar pemakaian stok (Rp)' : 'Seluruh biaya usaha dalam periode ini (Rp)' }}</label>
+              <input id="projection-costs" v-model="periodCosts" inputmode="numeric" maxlength="19" aria-describedby="projection-costs-hint" required>
+              <p id="projection-costs-hint" class="hint">Masukkan perkiraan biaya seperti upah, perawatan, dan sewa tempat. Isi 0 jika tidak ada biaya.</p></div>
+          </fieldset>
           <p v-if="estimateError" class="field-error" role="alert">{{ estimateError }}</p>
           <button class="btn run" type="submit">Hitung perkiraan</button>
         </form>
@@ -304,6 +319,20 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
               <template v-if="chosen === 'inventory.basic'"><dt>{{ projection.balance < 0 ? 'Kekurangan stok' : 'Sisa stok' }}</dt><dd>{{ Math.abs(projection.balance) }} unit</dd></template>
               <template v-if="chosen === 'finance.basic'"><dt>Tagihan belum terbayar</dt><dd>{{ money(projection.balance) }}</dd></template>
             </dl>
+            <template v-if="financeActive && projection.profit">
+              <h3>Perkiraan laba rugi · {{ days }} hari</h3>
+              <dl>
+                <dt>Pendapatan periode ini</dt><dd>{{ money(projection.profit.revenue) }}</dd>
+                <template v-if="chosen === 'inventory.basic'">
+                  <dt>Biaya pemakaian stok</dt><dd>{{ money(projection.profit.inventoryCost) }}</dd>
+                  <dt>Biaya lainnya</dt><dd>{{ money(projection.profit.otherCosts) }}</dd>
+                </template>
+                <dt>Total biaya</dt><dd>{{ money(projection.profit.costs) }}</dd>
+                <dt><strong>{{ projection.profit.net < 0 ? 'Perkiraan rugi' : projection.profit.net === 0 ? 'Impas' : 'Perkiraan laba' }}</strong></dt>
+                <dd><strong>{{ money(Math.abs(projection.profit.net)) }}</strong></dd>
+              </dl>
+              <p>Pendapatan dikurangi total biaya selama periode pilihan. Hasil dihitung sebelum pajak.</p>
+            </template>
             <p>{{ lesson.explanation }}</p><p class="details">Sumber: asumsi pada formulir · {{ chosen }} / v1 · {{ estimatedAt }}. Rata-rata dibulatkan ke rupiah terdekat.</p>
           </template>
           <div v-if="chosen === 'finance.basic'"><h3>Bandingkan dengan catatan usaha</h3>
@@ -367,6 +396,8 @@ nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .choices { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; }
 .choices .field { min-width: min(100%, 17rem); }
 .preview { align-self: start; }
+.profit-inputs { min-width: 0; margin: 1.25rem 0 0; padding: 1rem; border: 1px solid var(--line); border-radius: .65rem; }
+.profit-inputs legend { font-weight: 650; padding-inline: .3rem; }
 .run { margin: 1.25rem 0 0; min-height: 44px; }
 dl { margin: 1rem 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; }
 dt, dd { padding-bottom: .45rem; border-bottom: 1px solid #ccd5da; }

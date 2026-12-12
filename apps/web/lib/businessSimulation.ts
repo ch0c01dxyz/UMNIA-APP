@@ -22,7 +22,18 @@ export const moduleLessons = {
 export type SimulationModule = keyof typeof moduleLessons
 export const simulationModules = Object.keys(moduleLessons) as SimulationModule[]
 
-export function projectBusiness(module: SimulationModule, days: number, quantity: string, amount: string, factor: string) {
+type ProfitInputs = { periodCosts: string, inventoryRevenue: string }
+
+function parsePeriodAmount(value: string) {
+  return /^(?:\d{1,15}|\d{1,3}(?:\.\d{3}){1,4})$/.test(value) ? Number(value.replaceAll('.', '')) : NaN
+}
+
+type Projection = {
+  total: number, daily: number, balance: number
+  profit?: { revenue: number, otherCosts: number, inventoryCost: number, costs: number, net: number }
+}
+
+export function projectBusiness(module: SimulationModule, days: number, quantity: string, amount: string, factor: string, profitInputs?: ProfitInputs): Projection | null {
   if (![7, 30, 90].includes(days) || !/^\d{1,5}$/.test(quantity) || !/^\d{1,6}$/.test(factor) ||
       !/^(?:\d{1,10}|\d{1,3}(?:\.\d{3}){1,3})$/.test(amount)) return null
   const q = Number(quantity), f = Number(factor), price = Number(amount.replaceAll('.', ''))
@@ -40,5 +51,13 @@ export function projectBusiness(module: SimulationModule, days: number, quantity
     balance = gross - total
   }
   if (!Number.isSafeInteger(total)) return null
-  return { total, daily: Math.round(total / days), balance }
+  const projection = { total, daily: Math.round(total / days), balance }
+  if (!profitInputs) return projection
+  const otherCosts = parsePeriodAmount(profitInputs.periodCosts)
+  const inventoryCost = module === 'inventory.basic' ? total : 0
+  const revenue = module === 'inventory.basic' ? parsePeriodAmount(profitInputs.inventoryRevenue)
+    : module === 'finance.basic' ? gross : total
+  const costs = inventoryCost + otherCosts
+  if (!Number.isSafeInteger(revenue) || !Number.isSafeInteger(costs)) return null
+  return { ...projection, profit: { revenue, otherCosts, inventoryCost, costs, net: revenue - costs } }
 }

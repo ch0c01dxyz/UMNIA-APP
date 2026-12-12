@@ -190,6 +190,31 @@ func parseChatReply(raw []byte) (string, *chatProposal, bool) {
 	return answer, p, true
 }
 
+// When the user explicitly starts a new operation, earlier turns must not
+// determine the form type or supply values from a different transaction.
+var explicitChatActions = []struct {
+	kind    string
+	pattern *regexp.Regexp
+}{
+	{"approve_payment", regexp.MustCompile(`(?i)^(?:sebagai pemilik,? )?(?:konfirmasi|setujui|sahkan)\b.{0,60}(?:pembayaran|bayar)`)},
+	{"payment", regexp.MustCompile(`(?i)^(?:ajukan|catat|buat|tambahkan|proses)\b.{0,30}pembayaran\b`)},
+	{"return", regexp.MustCompile(`(?i)^(?:terima|catat|proses)\b.{0,30}(?:pengembalian|kembali)\b`)},
+	{"handover", regexp.MustCompile(`(?i)^(?:serahkan|catat penyerahan|proses penyerahan)\b`)},
+	{"rental", regexp.MustCompile(`(?i)^(?:buat|catat|tambah(?:kan)?)\s+(?:draf |kontrak |transaksi )?(?:sewa|penyewaan)\b`)},
+	{"price", regexp.MustCompile(`(?i)^(?:buat|catat|tambah(?:kan)?)\s+(?:data )?tarif\b`)},
+	{"customer", regexp.MustCompile(`(?i)^(?:buat|catat|tambah(?:kan)?)\s+(?:data )?pelanggan\b`)},
+	{"item", regexp.MustCompile(`(?i)^(?:buat|catat|tambah(?:kan)?)\s+(?:data )?barang\b`)},
+}
+
+func explicitChatAction(message string) string {
+	for _, action := range explicitChatActions {
+		if action.pattern.MatchString(message) {
+			return action.kind
+		}
+	}
+	return ""
+}
+
 func proposalAllowed(kind string, sources []string, manage, owner bool) bool {
 	if !manage {
 		return false
@@ -308,6 +333,11 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana. Untuk pertanyaan sewa, jelaskan status, periode dan harga yang tersedia. Nomor kontrak dalam rincian merujuk ke nomor baris tabel yang ditampilkan bersama jawaban. Nama penyewa dan barang ditampilkan di tabel. Jumlah kontrak mencakup semua status. Sebut sedang disewa hanya untuk barang yang sudah diserahkan dan belum kembali. Nilai kosong berarti harga belum disepakati. Hanya data berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw) + proposalInstruction}}
+	kind := explicitChatAction(input.Message)
+	if kind != "" {
+		input.History = nil
+		messages[0]["content"] += " Permintaan terakhir memulai transaksi baru dengan proposal.kind=" + kind + ". Siapkan formulir tersebut. Gunakan hanya nilai dari pesan terakhir."
+	}
 	for _, question := range input.History {
 		messages = append(messages, map[string]string{"role": "user", "content": question})
 	}
@@ -321,6 +351,10 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeGatewayError(w, errModelFormat)
 		return
+	}
+	if kind != "" && (proposal == nil || proposal.Kind != kind) {
+		proposal = &chatProposal{Kind: kind, Fields: map[string]string{}}
+		text = "Periksa dan lengkapi isian untuk permintaan ini sebelum menyimpan."
 	}
 	// A role, module or login can be revoked while the router is answering.
 	tx2, err := beginTenantSnapshot(ctx, s.db, subject, ws)

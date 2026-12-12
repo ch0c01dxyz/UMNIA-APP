@@ -1,0 +1,78 @@
+import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+
+test('chat master proposals require confirmation and preserve safe retry behavior', async ({ page }) => {
+  const ws = randomUUID()
+  const item = randomUUID()
+  const source = 'Katalog barang'
+  const savedBodies: Array<Record<string,string>> = []
+  const keys: string[] = []
+  const proposals = [
+    { kind: 'customer', fields: { name: 'Pelanggan contoh' } },
+    { kind: 'item', fields: { name: 'Tripod', sku: 'TRI', unit: 'unit' } },
+    { kind: 'price', fields: { item: 'TRI', period: 'day', amount: '10000' } }
+  ]
+  let turn = 0
+  await page.route('**/api/**', route => {
+    const request = route.request()
+    const u = new URL(request.url())
+    const path = u.pathname, base = '/api/workspaces/' + ws
+    if (path === '/api/auth/login') return route.fulfill({ json: { token: 'qa-session', subject_id: 'staff' } })
+    if (path === base) return route.fulfill({ json: { id: ws, name: 'Usaha pelatihan' } })
+    if (path === base + '/ai-chat') {
+      if (request.method() === 'GET') return route.fulfill({ json: { configured: true, can_manage_data: true, sources: [source] } })
+      return route.fulfill({ json: { answer: 'Periksa usulan.', sources: [source], proposal: proposals[turn++] } })
+    }
+    if (request.method() === 'GET' && path === base + '/catalog/items') {
+      const items = u.searchParams.get('offset') === '50'
+        ? [{ id: item, workspace_id: ws, name: 'Tripod', sku: 'TRI', status: 'active' }]
+        : Array.from({ length: 50 }, (_, i) => ({ id: randomUUID(), workspace_id: ws, name: 'Barang ' + i, sku: String(i), status: 'active' }))
+      return route.fulfill({ json: { items } })
+    }
+    if (request.method() === 'POST' && (path === base + '/customers' || path.startsWith(base + '/catalog/items'))) {
+      const body = request.postDataJSON()
+      savedBodies.push(body)
+      if (path === base + '/customers') return route.abort('failed')
+      if (path.endsWith('/prices')) {
+        const key = request.headers()['idempotency-key']
+        keys.push(key)
+        if (keys.length === 1) return route.abort('failed')
+        return route.fulfill({ status: 200, json: { ...body, id: randomUUID(), workspace_id: ws, catalog_item_id: item, client_request_id: key } })
+      }
+      return route.fulfill({ status: 201, json: { ...body, id: item, workspace_id: ws } })
+    }
+    return route.fulfill({ status: 404, json: { error: 'Tidak ditemukan.' } })
+  })
+  await page.goto('/login?next=' + encodeURIComponent('/workspaces/' + ws + '/ai-sandbox'))
+  await page.getByLabel('Email', { exact: true }).fill('master@example.test')
+  await page.getByLabel('Kata sandi', { exact: true }).fill('dummy-password')
+  await page.locator('form button[type="submit"]').click()
+  const chat = page.getByRole('region', { name: 'Percakapan usaha' })
+  async function ask(question: string) {
+    await chat.getByLabel('Pertanyaan Anda').fill(question)
+    await chat.getByRole('button', { name: 'Kirim pertanyaan' }).click()
+  }
+  await ask('Tambahkan pelanggan')
+  await expect(chat.getByLabel('Nama pelanggan')).toHaveValue('Pelanggan contoh')
+  expect(savedBodies).toHaveLength(0)
+  await chat.getByRole('button', { name: 'Simpan pelanggan' }).click()
+  await expect(chat.getByRole('link', { name: 'Periksa daftar pelanggan' })).toBeVisible()
+  await expect(chat.getByRole('button', { name: 'Simpan pelanggan' })).toHaveCount(0)
+  await ask('Tambahkan barang')
+  await chat.getByLabel('Nama barang').fill('Tripod besar')
+  await chat.getByRole('button', { name: 'Simpan barang' }).click()
+  await expect(chat.getByText('Barang berhasil disimpan.')).toBeVisible()
+  expect(savedBodies[1]).toEqual({ name: 'Tripod besar', sku: 'TRI', unit: 'unit' })
+  await ask('Tambahkan tarif')
+  await chat.getByRole('button', { name: 'Berikutnya' }).click()
+  await expect(chat.getByLabel('Barang yang akan diberi tarif')).toHaveValue(item)
+  await chat.getByLabel('Tarif per periode').fill('20.000,00')
+  await chat.getByRole('button', { name: 'Simpan tarif' }).click()
+  await chat.getByRole('button', { name: 'Kirim ulang tarif yang sama' }).click()
+  await expect(chat.getByText('Tarif berhasil disimpan.')).toBeVisible()
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
+  expect(keys[1]).toBe(keys[0])
+  expect(savedBodies[2]).toEqual({ amount_minor: '20000', billing_period: 'day', currency: 'IDR' })
+  expect(savedBodies[3]).toEqual(savedBodies[2])
+})

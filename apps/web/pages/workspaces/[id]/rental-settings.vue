@@ -184,6 +184,7 @@ onBeforeUnmount(() => { mounted.value = false })
     <form v-if="saved" @submit.prevent="saveSettings" @input="success = ''">
       <fieldset :disabled="saving || needsReload">
         <legend>Aturan per hari</legend>
+        <p class="hint">Tarif tetap yang disimpan berlaku untuk serah terima berikutnya. Setiap barang yang kembali terlambat menambah tagihan sesuai jumlah hari kalender di WIB. Metode persentase tersedia untuk simulasi.</p>
         <div class="field">
           <label for="fee-method">Metode denda</label>
           <select id="fee-method" ref="methodField" v-model="method">

@@ -171,7 +171,8 @@ jobs:
             -f services/business-api/migrations/021_owner_payment_approval.sql \
             -f services/business-api/migrations/022_payment_overpayment.sql \
             -f services/business-api/migrations/023_damage_assessments.sql \
-            -f services/business-api/migrations/024_rental_exchanges.sql
+            -f services/business-api/migrations/024_rental_exchanges.sql \
+            -f services/business-api/migrations/025_rental_late_charges.sql
           # Fixture DB bisnis (F1-OPERATOR-ENTITLEMENT-CI-FIX): skema
           # penuh 001-019, seperti deployment (configure-postgres.sh
           # selalu menerapkan 001-019 ke umnia_business). Preflight
@@ -204,7 +205,8 @@ jobs:
             -f services/business-api/migrations/021_owner_payment_approval.sql \
             -f services/business-api/migrations/022_payment_overpayment.sql \
             -f services/business-api/migrations/023_damage_assessments.sql \
-            -f services/business-api/migrations/024_rental_exchanges.sql
+            -f services/business-api/migrations/024_rental_exchanges.sql \
+            -f services/business-api/migrations/025_rental_late_charges.sql
           # Fixture negatif readiness: database yang berhenti di 002
           # (tanpa registry 003) harus dilaporkan belum siap.
           PGPASSWORD=ci-bootstrap-only psql -h localhost -U postgres -d umnia_partial \
@@ -309,6 +311,7 @@ jobs:
             -f services/business-api/migrations/022_payment_overpayment.sql \
             -f services/business-api/migrations/023_damage_assessments.sql \
             -f services/business-api/migrations/024_rental_exchanges.sql \
+            -f services/business-api/migrations/025_rental_late_charges.sql \
             -c "INSERT INTO schema_migrations (version) VALUES ('999_future') ON CONFLICT (version) DO NOTHING;"
       # Bukti klaster tunggal: jalur TCP (yang dipakai tes/snapshot) dan
       # jalur peer lokal (yang dipakai configure-postgres.sh via
@@ -453,7 +456,8 @@ jobs:
             -f services/business-api/migrations/021_owner_payment_approval.sql \
             -f services/business-api/migrations/022_payment_overpayment.sql \
             -f services/business-api/migrations/023_damage_assessments.sql \
-            -f services/business-api/migrations/024_rental_exchanges.sql
+            -f services/business-api/migrations/024_rental_exchanges.sql \
+            -f services/business-api/migrations/025_rental_late_charges.sql
       - name: Build + start business-api
         run: |
           go build -o /tmp/umnia-business-api .

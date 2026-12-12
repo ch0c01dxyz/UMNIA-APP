@@ -369,9 +369,57 @@ func decodeEmptyApprovalBody(w http.ResponseWriter, r *http.Request) error {
 
 // --- Baris + DTO (pola custodyRow/custodyToDTO) ---
 
-const paymentProposalColumns = `id, workspace_id, rental_contract_id, rental_agreed_price_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at`
+// Ordinary payments keep both fields NULL. Only an explicit excess split is frozen.
+type paymentAllocation struct {
+	Tendered sql.NullString
+	Action   sql.NullString
+}
+
+type paymentAllocationDTO struct {
+	TenderedMinor string `json:"tendered_minor,omitempty"`
+	ExcessAction  string `json:"excess_action,omitempty"`
+}
+
+func (a paymentAllocation) dto() paymentAllocationDTO {
+	return paymentAllocationDTO{TenderedMinor: a.Tendered.String, ExcessAction: a.Action.String}
+}
+
+func parsePaymentAllocation(applied int64, method string, tendered, action json.RawMessage) (paymentAllocation, bool) {
+	if tendered == nil {
+		return paymentAllocation{}, action == nil
+	}
+	var received, choice string
+	if json.Unmarshal(tendered, &received) != nil {
+		return paymentAllocation{}, false
+	}
+	total, ok := parseCanonicalMoney(received)
+	if !ok || total < applied {
+		return paymentAllocation{}, false
+	}
+	if total == applied {
+		return paymentAllocation{}, action == nil
+	}
+	if action != nil {
+		if json.Unmarshal(action, &choice) != nil || (choice != "change" && choice != "deposit") {
+			return paymentAllocation{}, false
+		}
+	} else if method == "transfer" {
+		choice = "deposit"
+	} else {
+		return paymentAllocation{}, false
+	}
+	if method == "transfer" && choice != "deposit" {
+		return paymentAllocation{}, false
+	}
+	return paymentAllocation{Tendered: sql.NullString{String: received, Valid: true}, Action: sql.NullString{String: choice, Valid: true}}, true
+}
+
+const paymentSplitChanged = "sisa tagihan berubah; periksa kembali pembagian pembayaran"
+
+const paymentProposalColumns = `id, workspace_id, rental_contract_id, rental_agreed_price_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, tendered_minor, excess_action`
 
 type paymentProposalRow struct {
+	paymentAllocation
 	ID, WorkspaceID, RentalContractID, RentalAgreedPriceID, ClientRequestID string
 	AmountMinor                                                             int64
 	Currency, Method                                                        string
@@ -383,11 +431,12 @@ type paymentProposalRow struct {
 func scanPaymentProposalRow(row *sql.Row) (paymentProposalRow, error) {
 	var p paymentProposalRow
 	err := row.Scan(&p.ID, &p.WorkspaceID, &p.RentalContractID, &p.RentalAgreedPriceID, &p.ClientRequestID,
-		&p.AmountMinor, &p.Currency, &p.Method, &p.Reference, &p.ProposedBy, &p.ProposedAt)
+		&p.AmountMinor, &p.Currency, &p.Method, &p.Reference, &p.ProposedBy, &p.ProposedAt, &p.Tendered, &p.Action)
 	return p, err
 }
 
 type paymentProposalDTO struct {
+	paymentAllocationDTO
 	ID                  string  `json:"id"`
 	RentalContractID    string  `json:"rental_contract_id"`
 	RentalAgreedPriceID string  `json:"rental_agreed_price_id"`
@@ -408,14 +457,15 @@ func paymentProposalToDTO(p paymentProposalRow) paymentProposalDTO {
 		ref = &s
 	}
 	return paymentProposalDTO{
-		ID: p.ID, RentalContractID: p.RentalContractID, RentalAgreedPriceID: p.RentalAgreedPriceID,
+		paymentAllocationDTO: p.paymentAllocation.dto(),
+		ID:                   p.ID, RentalContractID: p.RentalContractID, RentalAgreedPriceID: p.RentalAgreedPriceID,
 		AmountMinor: strconv.FormatInt(p.AmountMinor, 10), Currency: p.Currency, Method: p.Method,
 		Reference: ref, ProposedBy: p.ProposedBy, ProposedAt: p.ProposedAt.UTC().Format(time.RFC3339Nano),
 		ClientRequestID: p.ClientRequestID, Status: "pending",
 	}
 }
 
-const paymentColumns = `id, workspace_id, rental_contract_id, rental_agreed_price_id, proposal_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, approved_by, approved_at`
+const paymentColumns = `id, workspace_id, rental_contract_id, rental_agreed_price_id, proposal_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, approved_by, approved_at, tendered_minor, excess_action`
 
 // paymentColumnsWithReversal = paymentColumns + proyeksi pembalikan
 // turunan. Dipakai semua SELECT baris-tunggal agar DTO replay juga
@@ -425,6 +475,7 @@ const paymentColumnsWithReversal = paymentColumns + `,
 	 WHERE r.workspace_id = rental_payments.workspace_id AND r.payment_id = rental_payments.id)`
 
 type paymentRow struct {
+	paymentAllocation
 	ID, WorkspaceID, RentalContractID, RentalAgreedPriceID, ProposalID, ClientRequestID string
 	AmountMinor                                                                         int64
 	Currency, Method                                                                    string
@@ -439,11 +490,12 @@ type paymentRow struct {
 func scanPaymentRow(row *sql.Row) (paymentRow, error) {
 	var p paymentRow
 	err := row.Scan(&p.ID, &p.WorkspaceID, &p.RentalContractID, &p.RentalAgreedPriceID, &p.ProposalID, &p.ClientRequestID,
-		&p.AmountMinor, &p.Currency, &p.Method, &p.Reference, &p.ProposedBy, &p.ProposedAt, &p.ApprovedBy, &p.ApprovedAt, &p.ReversalID)
+		&p.AmountMinor, &p.Currency, &p.Method, &p.Reference, &p.ProposedBy, &p.ProposedAt, &p.ApprovedBy, &p.ApprovedAt, &p.Tendered, &p.Action, &p.ReversalID)
 	return p, err
 }
 
 type paymentDTO struct {
+	paymentAllocationDTO
 	ID                  string  `json:"id"`
 	ProposalID          string  `json:"proposal_id"`
 	RentalContractID    string  `json:"rental_contract_id"`
@@ -473,7 +525,8 @@ func paymentToDTO(p paymentRow) paymentDTO {
 		revID = &s
 	}
 	return paymentDTO{
-		ID: p.ID, ProposalID: p.ProposalID, RentalContractID: p.RentalContractID, RentalAgreedPriceID: p.RentalAgreedPriceID,
+		paymentAllocationDTO: p.paymentAllocation.dto(),
+		ID:                   p.ID, ProposalID: p.ProposalID, RentalContractID: p.RentalContractID, RentalAgreedPriceID: p.RentalAgreedPriceID,
 		AmountMinor: strconv.FormatInt(p.AmountMinor, 10), Currency: p.Currency, Method: p.Method,
 		Reference: ref, ProposedBy: p.ProposedBy, ProposedAt: p.ProposedAt.UTC().Format(time.RFC3339Nano),
 		ApprovedBy: p.ApprovedBy, ApprovedAt: p.ApprovedAt.UTC().Format(time.RFC3339Nano),
@@ -555,16 +608,17 @@ func reversalToDTO(p reversalRow) reversalDTO {
 }
 
 type paymentsHistoryDTO struct {
-	RentalContractID         string                `json:"rental_contract_id"`
-	RentalAgreedPriceID      string                `json:"rental_agreed_price_id"`
-	Currency                 string                `json:"currency"`
-	TotalMinor               string                `json:"total_minor"`
-	PaidMinor                string                `json:"paid_minor"`
-	OutstandingMinor         string                `json:"outstanding_minor"`
-	Payments                 []paymentDTO          `json:"payments"`
-	Reversals                []reversalDTO         `json:"reversals"`
-	PendingPaymentProposals  []paymentProposalDTO  `json:"pending_payment_proposals"`
-	PendingReversalProposals []reversalProposalDTO `json:"pending_reversal_proposals"`
+	CustomerDepositBalanceMinor string                `json:"customer_deposit_balance_minor"`
+	RentalContractID            string                `json:"rental_contract_id"`
+	RentalAgreedPriceID         string                `json:"rental_agreed_price_id"`
+	Currency                    string                `json:"currency"`
+	TotalMinor                  string                `json:"total_minor"`
+	PaidMinor                   string                `json:"paid_minor"`
+	OutstandingMinor            string                `json:"outstanding_minor"`
+	Payments                    []paymentDTO          `json:"payments"`
+	Reversals                   []reversalDTO         `json:"reversals"`
+	PendingPaymentProposals     []paymentProposalDTO  `json:"pending_payment_proposals"`
+	PendingReversalProposals    []reversalProposalDTO `json:"pending_reversal_proposals"`
 }
 
 // --- F2-02-C: ringkasan pembayaran workspace (read-only) ---
@@ -597,11 +651,11 @@ type financeSummaryDTO struct {
 func insertPaymentProposal(tx *sql.Tx, p paymentProposalRow) (string, error) {
 	var id string
 	err := tx.QueryRow(
-		`INSERT INTO rental_payment_proposals (id, workspace_id, rental_contract_id, rental_agreed_price_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		`INSERT INTO rental_payment_proposals (id, workspace_id, rental_contract_id, rental_agreed_price_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, tendered_minor, excess_action)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		 ON CONFLICT (workspace_id, client_request_id) DO NOTHING RETURNING id`,
 		p.ID, p.WorkspaceID, p.RentalContractID, p.RentalAgreedPriceID, p.ClientRequestID,
-		p.AmountMinor, p.Currency, p.Method, p.Reference, p.ProposedBy, p.ProposedAt).Scan(&id)
+		p.AmountMinor, p.Currency, p.Method, p.Reference, p.ProposedBy, p.ProposedAt, p.Tendered, p.Action).Scan(&id)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -614,11 +668,11 @@ func insertPaymentProposal(tx *sql.Tx, p paymentProposalRow) (string, error) {
 func insertPayment(tx *sql.Tx, p paymentRow) (string, error) {
 	var id string
 	err := tx.QueryRow(
-		`INSERT INTO rental_payments (id, workspace_id, rental_contract_id, rental_agreed_price_id, proposal_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, approved_by, approved_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		`INSERT INTO rental_payments (id, workspace_id, rental_contract_id, rental_agreed_price_id, proposal_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, approved_by, approved_at, tendered_minor, excess_action)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		 ON CONFLICT (workspace_id, client_request_id) DO NOTHING RETURNING id`,
 		p.ID, p.WorkspaceID, p.RentalContractID, p.RentalAgreedPriceID, p.ProposalID, p.ClientRequestID,
-		p.AmountMinor, p.Currency, p.Method, p.Reference, p.ProposedBy, p.ProposedAt, p.ApprovedBy, p.ApprovedAt).Scan(&id)
+		p.AmountMinor, p.Currency, p.Method, p.Reference, p.ProposedBy, p.ProposedAt, p.ApprovedBy, p.ApprovedAt, p.Tendered, p.Action).Scan(&id)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -773,9 +827,9 @@ func paymentKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 // paymentProposalMatches membandingkan usulan replay dengan payload
 // ternormalisasi + target permintaan saat ini.
-func paymentProposalMatches(p paymentProposalRow, draftID string, amount int64, currency, method string, reference sql.NullString) bool {
+func paymentProposalMatches(p paymentProposalRow, draftID string, amount int64, currency, method string, reference sql.NullString, allocation paymentAllocation) bool {
 	return p.RentalContractID == draftID && p.AmountMinor == amount && p.Currency == currency &&
-		p.Method == method && p.Reference == reference
+		p.Method == method && p.Reference == reference && p.paymentAllocation == allocation
 }
 
 // draftExists memeriksa draft di workspace ini (404 bila tidak ada).
@@ -799,10 +853,12 @@ func (s *server) handleProposePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		AmountMinor string  `json:"amount_minor"`
-		Currency    string  `json:"currency"`
-		Method      string  `json:"method"`
-		Reference   *string `json:"reference"`
+		TenderedMinor json.RawMessage `json:"tendered_minor"`
+		ExcessAction  json.RawMessage `json:"excess_action"`
+		AmountMinor   string          `json:"amount_minor"`
+		Currency      string          `json:"currency"`
+		Method        string          `json:"method"`
+		Reference     *string         `json:"reference"`
 	}
 	if err := decodeStrictJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "body tidak valid")
@@ -819,6 +875,11 @@ func (s *server) handleProposePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Method != "cash" && body.Method != "transfer" {
 		writeError(w, http.StatusBadRequest, "metode tidak valid")
+		return
+	}
+	allocation, ok := parsePaymentAllocation(amount, body.Method, body.TenderedMinor, body.ExcessAction)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "pembagian kelebihan pembayaran tidak valid")
 		return
 	}
 	reference, ok := normalizePaymentReference(body.Reference)
@@ -847,7 +908,7 @@ func (s *server) handleProposePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		if paymentProposalMatches(replayed, draftID, amount, body.Currency, body.Method, reference) {
+		if paymentProposalMatches(replayed, draftID, amount, body.Currency, body.Method, reference, allocation) {
 			writeJSON(w, http.StatusOK, paymentProposalToDTO(replayed))
 			return
 		}
@@ -880,8 +941,20 @@ func (s *server) handleProposePayment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "mata uang tidak cocok")
 		return
 	}
+	if allocation.Tendered.Valid {
+		_, _, outstanding, overCap, err := readPaymentTotals(tx, wsID, draftID)
+		if err != nil || overCap {
+			writeError(w, http.StatusInternalServerError, "total tidak konsisten")
+			return
+		}
+		if outstanding != body.AmountMinor {
+			writeError(w, http.StatusConflict, paymentSplitChanged)
+			return
+		}
+	}
 	row := paymentProposalRow{
-		ID: id, WorkspaceID: wsID, RentalContractID: draftID, RentalAgreedPriceID: fact.ID,
+		paymentAllocation: allocation,
+		ID:                id, WorkspaceID: wsID, RentalContractID: draftID, RentalAgreedPriceID: fact.ID,
 		ClientRequestID: key, AmountMinor: amount, Currency: body.Currency, Method: body.Method,
 		Reference: reference, ProposedBy: subject, ProposedAt: cutoff,
 	}
@@ -901,7 +974,7 @@ func (s *server) handleProposePayment(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "transaksi gagal")
 			return
 		}
-		if paymentProposalMatches(replayed, draftID, amount, body.Currency, body.Method, reference) {
+		if paymentProposalMatches(replayed, draftID, amount, body.Currency, body.Method, reference, allocation) {
 			writeJSON(w, http.StatusOK, paymentProposalToDTO(replayed))
 			return
 		}
@@ -1028,12 +1101,17 @@ func (s *server) handleApprovePayment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "total tidak konsisten")
 		return
 	}
+	if proposal.Tendered.Valid && proposal.AmountMinor != outstanding {
+		writeError(w, http.StatusConflict, paymentSplitChanged)
+		return
+	}
 	if proposal.AmountMinor > outstanding {
 		writeError(w, http.StatusConflict, "pembayaran melebihi sisa")
 		return
 	}
 	row := paymentRow{
-		ID: id, WorkspaceID: wsID, RentalContractID: draftID, RentalAgreedPriceID: proposal.RentalAgreedPriceID,
+		paymentAllocation: proposal.paymentAllocation,
+		ID:                id, WorkspaceID: wsID, RentalContractID: draftID, RentalAgreedPriceID: proposal.RentalAgreedPriceID,
 		ProposalID: proposalID, ClientRequestID: key, AmountMinor: proposal.AmountMinor,
 		Currency: proposal.Currency, Method: proposal.Method, Reference: proposal.Reference,
 		ProposedBy: proposal.ProposedBy, ProposedAt: proposal.ProposedAt,
@@ -1419,6 +1497,19 @@ func (s *server) handleGetPayments(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "total tidak konsisten")
 		return
 	}
+	// Deposits are attributed by the immutable agreed-price customer and currency.
+	// NUMERIC accumulation can exceed the value of an individual bigint payment.
+	var depositBalance string
+	err = tx.QueryRow(`SELECT COALESCE(SUM(p.tendered_minor::numeric - p.amount_minor), 0)::text
+        FROM rental_agreed_prices current_fact
+        JOIN rental_agreed_prices f ON f.workspace_id = current_fact.workspace_id AND f.customer_id = current_fact.customer_id AND f.currency = current_fact.currency
+        JOIN rental_payments p ON p.workspace_id = f.workspace_id AND p.rental_agreed_price_id = f.id
+        WHERE current_fact.workspace_id = $1 AND current_fact.id = $2 AND p.excess_action = 'deposit'
+        AND NOT EXISTS (SELECT 1 FROM rental_payment_reversals r WHERE r.workspace_id = p.workspace_id AND r.payment_id = p.id)`, wsID, fact.ID).Scan(&depositBalance)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "transaksi gagal")
+		return
+	}
 	// payments[] dengan proyeksi pembalikan turunan (reversed +
 	// reversal_id), terurut waktu approval lalu id.
 	paymentRows, err := tx.Query(
@@ -1436,7 +1527,7 @@ func (s *server) handleGetPayments(w http.ResponseWriter, r *http.Request) {
 	for paymentRows.Next() {
 		var p paymentRow
 		if err := paymentRows.Scan(&p.ID, &p.WorkspaceID, &p.RentalContractID, &p.RentalAgreedPriceID, &p.ProposalID, &p.ClientRequestID,
-			&p.AmountMinor, &p.Currency, &p.Method, &p.Reference, &p.ProposedBy, &p.ProposedAt, &p.ApprovedBy, &p.ApprovedAt, &p.ReversalID); err != nil {
+			&p.AmountMinor, &p.Currency, &p.Method, &p.Reference, &p.ProposedBy, &p.ProposedAt, &p.ApprovedBy, &p.ApprovedAt, &p.Tendered, &p.Action, &p.ReversalID); err != nil {
 			paymentRows.Close()
 			writeError(w, http.StatusInternalServerError, "transaksi gagal")
 			return
@@ -1491,7 +1582,7 @@ func (s *server) handleGetPayments(w http.ResponseWriter, r *http.Request) {
 	for pendingProposalRows.Next() {
 		var p paymentProposalRow
 		if err := pendingProposalRows.Scan(&p.ID, &p.WorkspaceID, &p.RentalContractID, &p.RentalAgreedPriceID, &p.ClientRequestID,
-			&p.AmountMinor, &p.Currency, &p.Method, &p.Reference, &p.ProposedBy, &p.ProposedAt); err != nil {
+			&p.AmountMinor, &p.Currency, &p.Method, &p.Reference, &p.ProposedBy, &p.ProposedAt, &p.Tendered, &p.Action); err != nil {
 			pendingProposalRows.Close()
 			writeError(w, http.StatusInternalServerError, "transaksi gagal")
 			return
@@ -1537,7 +1628,8 @@ func (s *server) handleGetPayments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, paymentsHistoryDTO{
-		RentalContractID: draftID, RentalAgreedPriceID: fact.ID, Currency: fact.Currency,
+		CustomerDepositBalanceMinor: depositBalance,
+		RentalContractID:            draftID, RentalAgreedPriceID: fact.ID, Currency: fact.Currency,
 		TotalMinor: strconv.FormatInt(fact.TotalMinor, 10), PaidMinor: paidText, OutstandingMinor: outstandingText,
 		Payments: payments, Reversals: reversals,
 		PendingPaymentProposals: pendingProposals, PendingReversalProposals: pendingReversals,

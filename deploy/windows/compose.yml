@@ -178,6 +178,7 @@ services:
       - -f
       - /migrations/020_current_quote_basis.sql
       - /migrations/021_owner_payment_approval.sql
+      - /migrations/022_payment_overpayment.sql
     depends_on:
       postgres-business:
         condition: service_healthy

@@ -103,8 +103,10 @@ jobs:
       # BUKAN via TCP, sebelum pemakaian TCP.
       - name: Install + bootstrap native PostgreSQL 16 (APT)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-16
+          # PostgreSQL 16 is supplied by Ubuntu Noble. Ignore unrelated runner feeds.
+          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu_sources[@]}" update -qq
+          sudo apt-get "${ubuntu_sources[@]}" install -y postgresql-16
           if ! pg_isready -h localhost -p 5432 -U postgres > /dev/null 2>&1; then
             sudo pg_ctlcluster 16 main start
           fi
@@ -396,8 +398,10 @@ jobs:
       # istimewa (peer auth OS postgres), BUKAN via TCP, sebelum pemakaian TCP.
       - name: Install + bootstrap native PostgreSQL 16 (APT)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-16
+          # PostgreSQL 16 is supplied by Ubuntu Noble. Ignore unrelated runner feeds.
+          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu_sources[@]}" update -qq
+          sudo apt-get "${ubuntu_sources[@]}" install -y postgresql-16
           if ! pg_isready -h localhost -p 5432 -U postgres > /dev/null 2>&1; then
             sudo pg_ctlcluster 16 main start
           fi

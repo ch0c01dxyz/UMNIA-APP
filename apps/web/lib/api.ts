@@ -22,7 +22,7 @@ export function resolveLoginTarget(raw: string | null | undefined): string {
   if (!raw || typeof raw !== 'string') return fallback
   if (raw.includes('\\') || raw.includes('%') || !raw.startsWith('/')) return fallback
   // Match these continuations before legacy routes strip the query.
-  const querylessTarget = raw.match(/^\/workspaces\/([0-9a-fA-F-]{36})\/(?:payment-summary|rental-settings)$/)
+  const querylessTarget = raw.match(/^\/workspaces\/([0-9a-fA-F-]{36})\/(?:payment-summary|rental-settings|ai-sandbox|simulation)$/)
   if (querylessTarget && UUID_RE.test(querylessTarget[1])) return raw
   let path = raw
   let query = ''

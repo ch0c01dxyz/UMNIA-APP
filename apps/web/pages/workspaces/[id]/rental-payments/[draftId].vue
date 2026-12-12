@@ -68,7 +68,7 @@ interface PaymentProposalRow extends Allocation { id: string, rental_contract_id
 interface PaymentRow extends Allocation { id: string, rental_contract_id: string, rental_agreed_price_id: string, proposal_id: string, amount_minor: string, currency: string, method: string, reference: string | null, proposed_by: string, proposed_at: string, approved_by: string, approved_at: string, client_request_id: string, reversed: boolean, reversal_id: string | null }
 interface ReversalProposalRow { id: string, payment_id: string, rental_contract_id: string, reason: string, proposed_by: string, proposed_at: string, client_request_id: string, status: string }
 interface ReversalRow { id: string, payment_id: string, rental_contract_id: string, reversal_proposal_id: string, reason: string, proposed_by: string, proposed_at: string, approved_by: string, approved_at: string, client_request_id: string }
-interface HistoryRow { customer_deposit_balance_minor?: string, rental_contract_id: string, rental_agreed_price_id: string, currency: string, total_minor: string, paid_minor: string, outstanding_minor: string, payments: PaymentRow[], reversals: ReversalRow[], pending_payment_proposals: PaymentProposalRow[], pending_reversal_proposals: ReversalProposalRow[] }
+interface HistoryRow { exchange_offset_minor?: string, late_minor?: string, damage_minor?: string, customer_deposit_balance_minor?: string, rental_contract_id: string, rental_agreed_price_id: string, currency: string, total_minor: string, paid_minor: string, outstanding_minor: string, payments: PaymentRow[], reversals: ReversalRow[], pending_payment_proposals: PaymentProposalRow[], pending_reversal_proposals: ReversalProposalRow[] }
 
 const PAGE_LIMIT = 50
 const PICKER_PAGE = 100
@@ -326,6 +326,9 @@ function isValidHistoryRow(row: unknown, draftId: string, expectedFact: FactRow 
   if (expectedFact && (!sameId(h.rental_agreed_price_id, expectedFact.id) ||
     h.currency !== expectedFact.currency || h.total_minor !== expectedFact.total_minor)) return false
   if (typeof h.currency !== 'string' || !CURRENCY_RE.test(h.currency)) return false
+  if (h.late_minor !== undefined && !isCanonicalMoney(h.late_minor)) return false
+  if (h.damage_minor !== undefined && !isCanonicalMoney(h.damage_minor)) return false
+  if (h.exchange_offset_minor !== undefined && !isCanonicalMoney(h.exchange_offset_minor)) return false
   if (h.customer_deposit_balance_minor !== undefined && (typeof h.customer_deposit_balance_minor !== 'string' || !MONEY_RE.test(h.customer_deposit_balance_minor))) return false
   if (!isCanonicalMoney(h.total_minor) || !isCanonicalMoney(h.paid_minor) || !isCanonicalMoney(h.outstanding_minor)) return false
   if (!Array.isArray(h.payments) || !Array.isArray(h.reversals) ||
@@ -1961,15 +1964,7 @@ async function resendRevAppr() {
       </div>
       <template v-else-if="workspace">
         <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
-        <nav class="site-nav page-nav" aria-label="Navigasi workspace">
-          <NuxtLink :to="`/workspaces/${wsId}/members`">Anggota</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Fitur</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/customers`">Pelanggan</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/assets`">Unit</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/prices`">Tarif</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/rentals`">Draf sewa</NuxtLink>
-        </nav>
+        
         <p>
           <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rentals`">Kembali ke Draf sewa</NuxtLink>
         </p>
@@ -2057,7 +2052,10 @@ async function resendRevAppr() {
           <p v-if="historyLoading" role="status">Memuat riwayat pembayaran…</p>
           <div v-else-if="history && historyLinksVerified">
             <p>Harga sewa: {{ formatRateAmount(history.total_minor, history.currency) }}</p>
+            <p v-if="history.late_minor && history.late_minor !== '0'">Denda keterlambatan: {{ formatRateAmount(history.late_minor, history.currency) }}</p>
+            <p v-if="history.damage_minor && history.damage_minor !== '0'">Denda kerusakan: {{ formatRateAmount(history.damage_minor, history.currency) }}</p>
             <p>Sudah dibayar: {{ formatRateAmount(history.paid_minor, history.currency) }}</p>
+            <p v-if="history.exchange_offset_minor && history.exchange_offset_minor !== '0'">Nilai tukar yang mengurangi tagihan: {{ formatRateAmount(history.exchange_offset_minor, history.currency) }}</p>
             <p>Sisa tagihan: {{ formatRateAmount(history.outstanding_minor, history.currency) }}</p>
             <p v-if="history.customer_deposit_balance_minor !== undefined">Saldo deposit pelanggan: {{ formatRateAmount(history.customer_deposit_balance_minor, history.currency) }}</p>
             <p class="hint">

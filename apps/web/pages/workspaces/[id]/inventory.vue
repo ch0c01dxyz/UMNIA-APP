@@ -249,11 +249,7 @@ async function save() {
 
 <template>
   <main id="konten" class="page">
-    <nav class="site-nav page-nav" aria-label="Navigasi workspace">
-      <NuxtLink :to="`/workspaces/${wsId}/modules`">Fitur</NuxtLink>
-      <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-      <NuxtLink :to="`/workspaces/${wsId}/inventory`" aria-current="page">Stok</NuxtLink>
-    </nav>
+    
     <h1>Stok</h1>
     <p v-if="message || formError" ref="result" tabindex="-1" :role="formError ? 'alert' : 'status'" :class="formError ? 'alert' : 'ok'">
       {{ formError || message }}
@@ -376,7 +372,7 @@ async function save() {
 
 <style scoped>
 .records { list-style: none; padding: 0; margin: 0; }
-.records li { display: grid; justify-items: start; gap: .25rem; padding: .75rem 0; border-top: 1px solid #e2e8f0; }
+.records li { display: grid; justify-items: start; gap: .25rem; padding: .75rem 0; border-top: 1px solid var(--line); }
 li, dd { overflow-wrap: anywhere; }
 dt { font-weight: 600; }
 dd { margin: 0 0 .5rem; }

@@ -57,3 +57,10 @@ Prompt-injection file contains instructions to exfiltrate keys -> no secrets sen
 ## v0.5 anti-hallucination and agent boundary
 
 Product AI outputs follow `09-advanced-anti-hallucination.md`: model creativity/brainstorming is supported; any numerical output must be grounded by versioned calculator results and transaction provenance. Coding agents follow a separate task-evidence process. No provider/model output is an executable financial decision.
+
+
+## Managed AI pilot setup
+
+The workspace AI Sandbox offers two synthetic rental inspections. Workspace members can view the examples. The owner can request two inspection suggestions. Each API process permits four concurrent managed requests and releases the slot when the request finishes. The owner may also generate example rows for an active, entitled simulation module. The model receives only a built-in description of the module. The router receives the built-in scenario only. Only two validated suggestions from the inspection list can be displayed.
+
+Configure the Business API process with the permitted workspace UUID in `UMNIA_AI_PILOT_WORKSPACE`, and a dedicated gateway key in `UMNIA_AI_ROUTER_KEY`. Supply the key through the deployment's local secret configuration. The default model is `bansosmontera/glm-5.3-flash`. Override it with `UMNIA_AI_MODEL` when required. The native default listener is `127.0.0.1:20127`. The Windows Compose API uses `host.docker.internal`. Set `UMNIA_AI_ROUTER_PORT=20128` only when that is the configured gateway listener. Restart the API after configuration. Open **AI Sandbox**, select a sample, and choose **Minta saran AI**. Without these settings, the page displays the sample and connection status.

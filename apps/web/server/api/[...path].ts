@@ -13,7 +13,10 @@ const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
 
 type Route = { method: 'GET' | 'POST', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote', noStore?: boolean }
 const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'summary'] }
+const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true }
+const AI_EXAMPLES: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'simulation-examples'], noStore: true }
 const ALLOWLIST: Route[] = [
+  { method: 'GET', segments: ['workspaces', 'uuid', 'simulation-snapshot', 'module'], noStore: true },
   { method: 'GET', segments: ['healthz'] },
   { method: 'POST', segments: ['auth', 'register'] },
   { method: 'POST', segments: ['auth', 'login'] },
@@ -21,6 +24,9 @@ const ALLOWLIST: Route[] = [
   { method: 'POST', segments: ['workspaces'] },
   { method: 'GET', segments: ['workspaces', 'uuid'] },
   PAYMENT_SUMMARY_ROUTE,
+  { method: 'GET', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true },
+  AI_SANDBOX_RUN,
+  AI_EXAMPLES,
   { method: 'GET', segments: ['workspaces', 'uuid', 'members'] },
   { method: 'POST', segments: ['workspaces', 'uuid', 'invites'] },
   { method: 'POST', segments: ['invites', 'accept'] },
@@ -52,7 +58,11 @@ const ALLOWLIST: Route[] = [
   // holds boleh query paginasi, empat lainnya tanpa query.
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'custody'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'component-returns'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'damage-assessment'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'component-returns'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'damage-assessment'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'exchange'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'exchange'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'holds'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'holds'] },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'handover'] },
@@ -233,7 +243,7 @@ export default defineEventHandler(async (event) => {
       headers,
       body,
       redirect: 'manual',
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
+      signal: AbortSignal.timeout((matched === AI_SANDBOX_RUN || matched === AI_EXAMPLES) ? 60000 : UPSTREAM_TIMEOUT_MS)
     })
   } catch {
     return fail(event, 502, 'layanan tidak tersedia')

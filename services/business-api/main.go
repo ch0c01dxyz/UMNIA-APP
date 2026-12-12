@@ -82,8 +82,8 @@ func checkDatabase(db *sql.DB) string {
 	var count int
 	// Operator-only markers are checked by their grant routines.
 	err := db.QueryRowContext(ctx,
-		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory', '019_billing_periods', '020_current_quote_basis', '021_owner_payment_approval', '022_payment_overpayment')`).Scan(&count)
-	if err != nil || count != 20 {
+		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory', '019_billing_periods', '020_current_quote_basis', '021_owner_payment_approval', '022_payment_overpayment', '023_damage_assessments', '024_rental_exchanges', '025_rental_late_charges')`).Scan(&count)
+	if err != nil || count != 23 {
 		return "error"
 	}
 	return "ok"
@@ -123,6 +123,9 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("GET /workspaces", srv.authMiddleware(srv.handleListWorkspaces))
 	mux.HandleFunc("POST /workspaces", srv.authMiddleware(srv.handleCreateWorkspace))
 	mux.HandleFunc("GET /workspaces/{id}", srv.authMiddleware(srv.handleGetWorkspace))
+	mux.HandleFunc("GET /workspaces/{id}/ai-sandbox", srv.authMiddleware(srv.handleAISandbox))
+	mux.HandleFunc("POST /workspaces/{id}/ai-sandbox", srv.authMiddleware(srv.handleAISandbox))
+	mux.HandleFunc("POST /workspaces/{id}/simulation-examples", srv.authMiddleware(srv.handleAISandbox))
 	mux.HandleFunc("GET /workspaces/{id}/members", srv.authMiddleware(srv.handleListMembers))
 	mux.HandleFunc("GET /workspaces/{id}/modules", srv.authMiddleware(srv.handleListModules))
 	mux.HandleFunc("POST /workspaces/{id}/modules/{module_id}/activate", srv.authMiddleware(srv.handleActivateModule))
@@ -156,12 +159,17 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/return", srv.authMiddleware(srv.handleReturnRental))
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/custody", srv.authMiddleware(srv.handleGetCustody))
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/component-returns", srv.authMiddleware(srv.handleComponentReturns))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/damage-assessment", srv.authMiddleware(srv.handleDamageAssessment))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/damage-assessment", srv.authMiddleware(srv.handleDamageAssessment))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/exchange", srv.authMiddleware(srv.handleRentalExchange))
+	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/exchange", srv.authMiddleware(srv.handleRentalExchange))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/component-returns", srv.authMiddleware(srv.handleComponentReturns))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payment-proposals", srv.authMiddleware(srv.handleProposePayment))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals", srv.authMiddleware(srv.handleApprovePayment))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals", srv.authMiddleware(srv.handleProposeReversal))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals/{proposal_id}/approvals", srv.authMiddleware(srv.handleApproveReversal))
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/payments", srv.authMiddleware(srv.handleGetPayments))
+	mux.HandleFunc("GET /workspaces/{id}/simulation-snapshot/{module}", srv.authMiddleware(srv.handleSimulationSnapshot))
 	mux.HandleFunc("GET /workspaces/{id}/finance/summary", srv.authMiddleware(srv.handleGetFinanceSummary))
 	mux.HandleFunc("POST /workspaces/{id}/invites", srv.authMiddleware(srv.handleCreateInvite))
 	mux.HandleFunc("POST /invites/accept", srv.authMiddleware(srv.handleAcceptInvite))

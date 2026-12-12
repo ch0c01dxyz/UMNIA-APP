@@ -108,6 +108,12 @@ func TestChatTextBoundsAndRedaction(t *testing.T) {
 }
 
 func TestChatProposalAccess(t *testing.T) {
+	for message, want := range map[string]string{"Tambahkan barang bernama Tripod dengan SKU TRI": "item", "Catat pembayaran sewa": "payment", "Bagaimana cara menambah tarif?": "", "Terima pengembalian unit": "return", "Tampilkan rincian sewa dan ekspor Excel": ""} {
+		if got := explicitChatAction(message); got != want {
+			t.Fatalf("explicitChatAction(%q)=%q, want %q", message, got, want)
+		}
+	}
+
 	text, p, ok := parseChatReply([]byte(`{"answer":"Periksa formulir.","proposal":{"kind":"price","fields":{"amount":"10000","period":"day"}}}`))
 	if !ok || text == "" || p == nil || p.Fields["amount"] != "10000" {
 		t.Fatal("valid rate proposal was lost")

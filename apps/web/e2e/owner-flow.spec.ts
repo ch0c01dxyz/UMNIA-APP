@@ -6651,12 +6651,12 @@ test.describe.serial('alur pemilik', () => {
     expect(files.length).toBe(8)
   })
 
-  test('pembayaran: tautan Pembayaran membuka halaman; usulkan 201 → aktor kedua setujui 201 → total berubah + audit', async ({ page }) => {
+  test('pembayaran: tautan Pembayaran membuka halaman; usulkan 201 → pemilik setujui 201 → total berubah + audit', async ({ page }) => {
     const { email, ws, token, customer, item, draft } = await seedPaymentReady(page, 'happy')
     const mgr2 = `man2-py-happy-${RUN}@e2e.umnia.local`
     await inviteManager(page, ws, mgr2, email)
-    await uiLogin(page, email)
-    await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
+    await uiLogin(page, mgr2)
+    await gotoAuthed(page, `/workspaces/${ws}/rentals`, mgr2)
     await page.getByRole('link', { name: 'Pembayaran', exact: true })
       .and(page.locator(`a[href="/workspaces/${ws}/rental-payments/${draft.id}"]`)).click()
     await expect(page).toHaveURL(new RegExp(`/workspaces/${ws}/rental-payments/${draft.id}`))
@@ -6670,17 +6670,15 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('heading', { name: 'Konfirmasi usulan pembayaran' })).toBeVisible()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
-    // Usulan sendiri tidak bisa disetujui sendiri: tombol nonaktif + penjelasan.
-    await expect(page.getByRole('button', { name: 'Setujui' })).toBeDisabled()
-    await expect(page.getByText('Persetujuan membutuhkan aktor kedua.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Setujui' })).toHaveCount(0)
+    await expect(page.getByText('Menunggu persetujuan Pemilik.')).toBeVisible()
     const hist1 = await getPayments(page, ws, draft.id, email)
     expect(hist1.status).toBe(200)
     expect((hist1.body as PaymentsHistoryDTO).pending_payment_proposals.length).toBe(1)
     expect((hist1.body as PaymentsHistoryDTO).paid_minor).toBe('0')
-    // Aktor kedua menyetujui lewat UI.
     await uiLogout(page)
-    await uiLogin(page, mgr2)
-    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, mgr2)
+    await uiLogin(page, email)
+    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
     await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
     await page.getByRole('button', { name: 'Setujui' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi persetujuan pembayaran' })).toBeVisible()
@@ -6701,14 +6699,12 @@ test.describe.serial('alur pemilik', () => {
     expect(countAudits(ws, 'rental_payment_posted')).toBe(1)
   })
 
-  test('pembayaran: pembalikan penuh — usulkan 201 → aktor kedua setujui 201 → reversed + paid kembali + audit', async ({ page }) => {
+  test('pembayaran: pembalikan penuh — usulkan 201 → pemilik setujui 201 → reversed + paid kembali + audit', async ({ page }) => {
     const { email, ws, token, customer, item, draft } = await seedPaymentReady(page, 'balik')
-    const mgr2 = `man2-py-balik-${RUN}@e2e.umnia.local`
-    await inviteManager(page, ws, mgr2, email)
     const prop = await proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash', reference: null })
     expect(prop.status).toBe(201)
     const propId = (prop.body as PaymentProposalDTO).id
-    const appr = await approvePayment(page, ws, draft.id, propId, mgr2, randomUUID())
+    const appr = await approvePayment(page, ws, draft.id, propId, email, randomUUID())
     expect(appr.status).toBe(201)
     const payId = (appr.body as PaymentDTO).id
     await uiLogin(page, email)
@@ -6719,9 +6715,6 @@ test.describe.serial('alur pemilik', () => {
     await page.getByLabel('Alasan pembalikan').fill('Salah catat nominal')
     await page.getByRole('button', { name: 'Usulkan pembalikan' }).click()
     await expect(page.getByText('Usulan pembalikan: Salah catat nominal')).toBeVisible()
-    await uiLogout(page)
-    await uiLogin(page, mgr2)
-    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, mgr2)
     await page.getByRole('button', { name: 'Setujui pembalikan' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi persetujuan pembalikan' })).toBeVisible()
     await page.getByRole('button', { name: 'Setujui pembalikan' }).click()
@@ -6744,8 +6737,6 @@ test.describe.serial('alur pemilik', () => {
 
   test('pembayaran: replay keempat tahap; kunci dipakai ulang 409; tanpa audit ganda', async ({ page }) => {
     const { email, ws, token, customer, item, draft } = await seedPaymentReady(page, 'replay')
-    const mgr2 = `man2-py-replay-${RUN}@e2e.umnia.local`
-    await inviteManager(page, ws, mgr2, email)
     const pk = randomUUID()
     const p1 = await proposePayment(page, ws, draft.id, email, pk, { amount_minor: '100000', currency: 'IDR', method: 'cash', reference: 'INV-1' })
     expect(p1.status).toBe(201)
@@ -6757,16 +6748,16 @@ test.describe.serial('alur pemilik', () => {
     expect(pMisuse.status).toBe(409)
     expect(pMisuse.body.error).toBe('kunci idempotency sudah dipakai untuk permintaan yang berbeda')
     const ak = randomUUID()
-    const a1 = await approvePayment(page, ws, draft.id, propId, mgr2, ak)
+    const a1 = await approvePayment(page, ws, draft.id, propId, email, ak)
     expect(a1.status).toBe(201)
     const payId = (a1.body as PaymentDTO).id
     expect((a1.body as PaymentDTO).client_request_id).toBe(ak)
-    const aReplay = await approvePayment(page, ws, draft.id, propId, mgr2, ak)
+    const aReplay = await approvePayment(page, ws, draft.id, propId, email, ak)
     expect(aReplay.status).toBe(200)
     expect((aReplay.body as PaymentDTO).id).toBe(payId)
     const p2 = await proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '50000', currency: 'IDR', method: 'cash', reference: null })
     expect(p2.status).toBe(201)
-    const aMisuse = await approvePayment(page, ws, draft.id, (p2.body as PaymentProposalDTO).id, mgr2, ak)
+    const aMisuse = await approvePayment(page, ws, draft.id, (p2.body as PaymentProposalDTO).id, email, ak)
     expect(aMisuse.status).toBe(409)
     expect(aMisuse.body.error).toBe('kunci idempotency sudah dipakai untuk permintaan yang berbeda')
     const rk = randomUUID()
@@ -6780,11 +6771,11 @@ test.describe.serial('alur pemilik', () => {
     expect(rMisuse.status).toBe(409)
     expect(rMisuse.body.error).toBe('kunci idempotency sudah dipakai untuk permintaan yang berbeda')
     const rak = randomUUID()
-    const ra1 = await approveReversal(page, ws, draft.id, payId, revPropId, mgr2, rak)
+    const ra1 = await approveReversal(page, ws, draft.id, payId, revPropId, email, rak)
     expect(ra1.status).toBe(201)
     const revId = (ra1.body as ReversalDTO).id
     expect((ra1.body as ReversalDTO).client_request_id).toBe(rak)
-    const raReplay = await approveReversal(page, ws, draft.id, payId, revPropId, mgr2, rak)
+    const raReplay = await approveReversal(page, ws, draft.id, payId, revPropId, email, rak)
     expect(raReplay.status).toBe(200)
     expect((raReplay.body as ReversalDTO).id).toBe(revId)
     expect(countAudits(ws, 'rental_payment_proposed')).toBe(2)
@@ -6796,18 +6787,20 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Dibatalkan')).toBeVisible()
   })
 
-  test('pembayaran: self-approval 403 kedua alur; kasir tulis 403; nominal melebihi sisa 409', async ({ page }) => {
+  test('pembayaran: manajer ditolak 403 kedua alur; kasir tulis 403; nominal melebihi sisa 409', async ({ page }) => {
     const { email, ws, token, customer, item, draft } = await seedPaymentReady(page, 'tolak')
-    const prop = await proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash', reference: null })
+    const mgr2 = `man2-py-tolak-${RUN}@e2e.umnia.local`
+    await inviteManager(page, ws, mgr2, email)
+    const prop = await proposePayment(page, ws, draft.id, mgr2, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash', reference: null })
     expect(prop.status).toBe(201)
     const propId = (prop.body as PaymentProposalDTO).id
-    const selfAppr = await approvePayment(page, ws, draft.id, propId, email, randomUUID())
+    const selfAppr = await approvePayment(page, ws, draft.id, propId, mgr2, randomUUID())
     expect(selfAppr.status).toBe(403)
-    expect(selfAppr.body.error).toBe('penyetuju harus berbeda dari pengusul')
-    await uiLogin(page, email)
-    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
-    await expect(page.getByRole('button', { name: 'Setujui' })).toBeDisabled()
-    await expect(page.getByText('Persetujuan membutuhkan aktor kedua.')).toBeVisible()
+    expect(selfAppr.body.error).toBe('hanya pemilik workspace yang dapat menyetujui')
+    await uiLogin(page, mgr2)
+    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, mgr2)
+    await expect(page.getByRole('button', { name: 'Setujui' })).toHaveCount(0)
+    await expect(page.getByText('Menunggu persetujuan Pemilik.')).toBeVisible()
     // Kasir: baca 200, tulis 403 (data dipertahankan, sesi tidak dibersihkan).
     const cashierEmail = `kasir-py-tolak-${RUN}@e2e.umnia.local`
     const code = await uiInvite(page, ws, cashierEmail, 'cashier', email)
@@ -6829,24 +6822,21 @@ test.describe.serial('alur pemilik', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${ws}/rental-payments/${draft.id}`))
     // Over-cap: usulkan 400000 (boleh), setujui → 409.
     await uiLogout(page)
-    const mgr2 = `man2-py-tolak-${RUN}@e2e.umnia.local`
-    await inviteManager(page, ws, mgr2, email)
     const big = await proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '400000', currency: 'IDR', method: 'cash', reference: null })
     expect(big.status).toBe(201)
-    const bigAppr = await approvePayment(page, ws, draft.id, (big.body as PaymentProposalDTO).id, mgr2, randomUUID())
+    const bigAppr = await approvePayment(page, ws, draft.id, (big.body as PaymentProposalDTO).id, email, randomUUID())
     expect(bigAppr.status).toBe(409)
     expect(bigAppr.body.error).toBe('pembayaran melebihi sisa')
-    // Self-approval pembalikan → 403.
     const pay2 = await proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '50000', currency: 'IDR', method: 'cash', reference: null })
     expect(pay2.status).toBe(201)
-    const pay2Appr = await approvePayment(page, ws, draft.id, (pay2.body as PaymentProposalDTO).id, mgr2, randomUUID())
+    const pay2Appr = await approvePayment(page, ws, draft.id, (pay2.body as PaymentProposalDTO).id, email, randomUUID())
     expect(pay2Appr.status).toBe(201)
     const pay2Id = (pay2Appr.body as PaymentDTO).id
-    const rev = await proposeReversal(page, ws, draft.id, pay2Id, email, randomUUID(), 'Koreksi')
+    const rev = await proposeReversal(page, ws, draft.id, pay2Id, mgr2, randomUUID(), 'Koreksi')
     expect(rev.status).toBe(201)
-    const selfRev = await approveReversal(page, ws, draft.id, pay2Id, (rev.body as ReversalProposalDTO).id, email, randomUUID())
+    const selfRev = await approveReversal(page, ws, draft.id, pay2Id, (rev.body as ReversalProposalDTO).id, mgr2, randomUUID())
     expect(selfRev.status).toBe(403)
-    expect(selfRev.body.error).toBe('penyetuju harus berbeda dari pengusul')
+    expect(selfRev.body.error).toBe('hanya pemilik workspace yang dapat menyetujui')
     expect(countAudits(ws, 'rental_payment_posted')).toBe(1)
   })
 
@@ -6887,14 +6877,14 @@ test.describe.serial('alur pemilik', () => {
     await inviteManager(page, ws, mgr2, email)
     const prop = await proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash', reference: null })
     expect(prop.status).toBe(201)
-    const appr = await approvePayment(page, ws, draft.id, (prop.body as PaymentProposalDTO).id, mgr2, randomUUID())
+    const appr = await approvePayment(page, ws, draft.id, (prop.body as PaymentProposalDTO).id, email, randomUUID())
     expect(appr.status).toBe(201)
     const payId = (appr.body as PaymentDTO).id
     const r1 = await proposeReversal(page, ws, draft.id, payId, email, randomUUID(), 'Alasan pertama')
     expect(r1.status).toBe(201)
     const r2 = await proposeReversal(page, ws, draft.id, payId, mgr2, randomUUID(), 'Alasan kedua')
     expect(r2.status).toBe(201)
-    const ra1 = await approveReversal(page, ws, draft.id, payId, (r1.body as ReversalProposalDTO).id, mgr2, randomUUID())
+    const ra1 = await approveReversal(page, ws, draft.id, payId, (r1.body as ReversalProposalDTO).id, email, randomUUID())
     expect(ra1.status).toBe(201)
     const ra2 = await approveReversal(page, ws, draft.id, payId, (r2.body as ReversalProposalDTO).id, email, randomUUID())
     expect(ra2.status).toBe(409)
@@ -6909,8 +6899,6 @@ test.describe.serial('alur pemilik', () => {
 
   test('pembayaran: respons hilang keempat tahap lalu kirim-ulang kunci sama 200/201; tanpa POST baru', async ({ page }) => {
     const { email, ws, token, customer, item, draft } = await seedPaymentReady(page, 'hilang')
-    const mgr2 = `man2-py-hilang-${RUN}@e2e.umnia.local`
-    await inviteManager(page, ws, mgr2, email)
     // Satu pencegat mencatat SEMUA POST (URL + kunci + body) dan hanya
     // membatalkan POST pertama tiap tahap (abortSuffix dikonsumsi sekali).
     const posts: Array<{ url: string, key: string, body: string }> = []
@@ -6939,10 +6927,10 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembayaran tidak diketahui' })).toBeVisible()
     await page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' }).click()
     await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
-    // Tahap 2: setujui pembayaran (aktor kedua).
+    // Tahap 2: setujui pembayaran sebagai pemilik.
     await uiLogout(page)
-    await uiLogin(page, mgr2)
-    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, mgr2)
+    await uiLogin(page, email)
+    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
     abortSuffix = '/approvals'
     await page.getByRole('button', { name: 'Setujui' }).click()
     await page.getByRole('button', { name: 'Setujui' }).click()
@@ -6960,10 +6948,10 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembalikan tidak diketahui' })).toBeVisible()
     await page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' }).click()
     await expect(page.getByText('Usulan pembalikan: Salah catat')).toBeVisible()
-    // Tahap 4: setujui pembalikan (aktor kedua).
+    // Tahap 4: setujui pembalikan sebagai pemilik.
     await uiLogout(page)
-    await uiLogin(page, mgr2)
-    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, mgr2)
+    await uiLogin(page, email)
+    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
     abortSuffix = '/approvals'
     await page.getByRole('button', { name: 'Setujui pembalikan' }).click()
     await page.getByRole('button', { name: 'Setujui pembalikan' }).click()
@@ -6998,8 +6986,6 @@ test.describe.serial('alur pemilik', () => {
 
   test('pembayaran: sukses malformed tetap tidak diketahui; usulan hilang dari pending → replay kunci sama', async ({ page }) => {
     const { email, ws, token, customer, item, draft } = await seedPaymentReady(page, 'malformed')
-    const mgr2 = `man2-py-malformed-${RUN}@e2e.umnia.local`
-    await inviteManager(page, ws, mgr2, email)
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
     // Respons 201 malformed (DTO kosong) → tetap tidak diketahui.
@@ -7017,7 +7003,7 @@ test.describe.serial('alur pemilik', () => {
     // Fulfill palsu tidak tercatat: kirim ulang kunci sama berhasil 201.
     await page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' }).click()
     await expect(page.getByText('Usulan pembayaran: 100000 unit tarif · IDR')).toBeVisible()
-    // Usulan kedua hilang dari pending karena disetujui aktor kedua lewat
+    // Usulan kedua hilang dari pending karena disetujui pemilik lewat
     // API; muat ulang mempertahankan upaya, replay kunci sama mengonfirmasi.
     // Simulasi "tercatat tetapi respons hilang": permintaan diteruskan ke
     // server (route.fetch) lalu klien hanya menerima DTO cacat — abort
@@ -7039,7 +7025,7 @@ test.describe.serial('alur pemilik', () => {
     const pending = (hist.body as PaymentsHistoryDTO).pending_payment_proposals
     const second = pending.find(p => p.amount_minor === '50000')
     if (!second) throw new Error('usulan kedua tidak tercatat sesudah respons hilang')
-    const appr = await approvePayment(page, ws, draft.id, second.id, mgr2, randomUUID())
+    const appr = await approvePayment(page, ws, draft.id, second.id, email, randomUUID())
     expect(appr.status).toBe(201)
     await page.getByRole('button', { name: 'Muat ulang data' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil usulan pembayaran tidak diketahui' })).toBeVisible()
@@ -7052,13 +7038,11 @@ test.describe.serial('alur pemilik', () => {
 
   test('pembayaran: GET menyelesaikan approval memagari POST lama; tanpa panel pemulihan', async ({ page }) => {
     const { email, ws, token, customer, item, draft } = await seedPaymentReady(page, 'settle')
-    const mgr2 = `man2-py-settle-${RUN}@e2e.umnia.local`
-    await inviteManager(page, ws, mgr2, email)
     const prop = await proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash', reference: null })
     expect(prop.status).toBe(201)
     const propId = (prop.body as PaymentProposalDTO).id
-    await uiLogin(page, mgr2)
-    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, mgr2)
+    await uiLogin(page, email)
+    await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
     let releasePost!: () => void
     const postHeld = new Promise<void>((resolve) => { releasePost = resolve })
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
@@ -7071,7 +7055,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Setujui' }).click()
     await page.getByRole('button', { name: 'Setujui' }).click()
     // POST tertahan; setujui lewat API dengan kunci berbeda.
-    const appr = await approvePayment(page, ws, draft.id, propId, mgr2, randomUUID())
+    const appr = await approvePayment(page, ws, draft.id, propId, email, randomUUID())
     expect(appr.status).toBe(201)
     await page.getByRole('button', { name: 'Muat ulang data' }).click()
     await expect(page.getByText('Pembayaran posted aktif: 100000 unit tarif · IDR')).toBeVisible()
@@ -7267,7 +7251,7 @@ test.describe.serial('alur pemilik', () => {
         unrelated: { proposal_id: randomUUID() }, amount: { amount_minor: '99999' }, fact: { rental_agreed_price_id: randomUUID() },
         currency: { currency: 'USD' }, method: { method: 'cash' }, reference: { reference: other.reference?.trim() ?? null },
         nullReference: { reference: null }, proposer: { proposed_by: fixture.actor }, time: { proposed_at: other.approved_at },
-        selfApproval: { approved_by: other.proposed_by }
+        invalidApprover: { approved_by: 'invalid' }
       }
       for (const [label, change] of Object.entries(changes)) await retain(a, label, { payments: [{ ...other, ...change }] })
       await refresh(a, { payments: [other] })
@@ -7312,7 +7296,7 @@ test.describe.serial('alur pemilik', () => {
       const a = await begin(page, 'reversal')
       const other = { ...a.reversal, approved_by: fixture.alternate }
       const changes = { reason: { reason: 'Alasan berbeda' }, proposer: { proposed_by: fixture.actor },
-        time: { proposed_at: other.approved_at }, selfApproval: { approved_by: other.proposed_by } }
+        time: { proposed_at: other.approved_at }, invalidApprover: { approved_by: 'invalid' } }
       for (const [label, change] of Object.entries(changes)) await retain(a, label, linked(a.payment, { ...other, ...change }))
       await refresh(a, linked(a.payment, other))
       await settled(a, true)
@@ -7608,11 +7592,9 @@ test.describe.serial('alur pemilik', () => {
     }
     // 01: riwayat live (posted + pending), tiga lebar.
     const a = await seedPaymentReady(page, 'shot')
-    const mgrA = `man2-py-shot-${RUN}@e2e.umnia.local`
-    await inviteManager(page, a.ws, mgrA, a.email)
     const propA = await proposePayment(page, a.ws, a.draft.id, a.email, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'transfer', reference: 'INV-9' })
     expect(propA.status).toBe(201)
-    const apprA = await approvePayment(page, a.ws, a.draft.id, (propA.body as PaymentProposalDTO).id, mgrA, randomUUID())
+    const apprA = await approvePayment(page, a.ws, a.draft.id, (propA.body as PaymentProposalDTO).id, a.email, randomUUID())
     expect(apprA.status).toBe(201)
     const propA2 = await proposePayment(page, a.ws, a.draft.id, a.email, randomUUID(), { amount_minor: '50000', currency: 'IDR', method: 'cash', reference: null })
     expect(propA2.status).toBe(201)
@@ -7677,15 +7659,13 @@ test.describe.serial('alur pemilik', () => {
     await page.unrouteAll({ behavior: 'wait' })
     // 09: dibatalkan (posted lalu dibalik lewat API).
     const d = await seedPaymentReady(page, 'shot-rev')
-    const mgrD = `man2-py-shot-rev-${RUN}@e2e.umnia.local`
-    await inviteManager(page, d.ws, mgrD, d.email)
     const propD = await proposePayment(page, d.ws, d.draft.id, d.email, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash', reference: null })
     expect(propD.status).toBe(201)
-    const apprD = await approvePayment(page, d.ws, d.draft.id, (propD.body as PaymentProposalDTO).id, mgrD, randomUUID())
+    const apprD = await approvePayment(page, d.ws, d.draft.id, (propD.body as PaymentProposalDTO).id, d.email, randomUUID())
     expect(apprD.status).toBe(201)
     const revD = await proposeReversal(page, d.ws, d.draft.id, (apprD.body as PaymentDTO).id, d.email, randomUUID(), 'Salah catat')
     expect(revD.status).toBe(201)
-    const apprRevD = await approveReversal(page, d.ws, d.draft.id, (apprD.body as PaymentDTO).id, (revD.body as ReversalProposalDTO).id, mgrD, randomUUID())
+    const apprRevD = await approveReversal(page, d.ws, d.draft.id, (apprD.body as PaymentDTO).id, (revD.body as ReversalProposalDTO).id, d.email, randomUUID())
     expect(apprRevD.status).toBe(201)
     await page.setViewportSize({ width: 360, height: 640 })
     await uiLogin(page, d.email)

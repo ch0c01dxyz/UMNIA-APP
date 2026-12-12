@@ -91,8 +91,8 @@ async function seedUsdPayment(h: PaymentSummaryHelpers, page: Page, seed: Paymen
   const price = await h.seedPriceOne(page.request, ws, token, item.id, start, '2047-04-01T00:00:00Z', '250000', 'USD')
   const draft = await h.seedDraftOne(page.request, ws, token, customer.id, item.id, start, '2047-03-03T00:00:00Z')
   await created(h.acceptPrice(page, ws, draft.id, email, randomUUID(), price.id, '500000'))
-  const proposal = await created(h.proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '200000', currency: 'USD', method: 'transfer' }))
-  await created(h.approvePayment(page, ws, draft.id, proposal, manager, randomUUID()))
+  const proposal = await created(h.proposePayment(page, ws, draft.id, manager, randomUUID(), { amount_minor: '200000', currency: 'USD', method: 'transfer' }))
+  await created(h.approvePayment(page, ws, draft.id, proposal, email, randomUUID()))
 }
 
 async function liveLifecycle(h: PaymentSummaryHelpers, page: Page): Promise<void> {
@@ -101,7 +101,7 @@ async function liveLifecycle(h: PaymentSummaryHelpers, page: Page): Promise<void
   const cashier = await joinWorkspace(h, page, seed, 'cashier')
   await h.inviteManager(page, ws, manager, email)
   await seedUsdPayment(h, page, seed, manager)
-  const proposal = await created(h.proposePayment(page, ws, draft.id, email, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash' }))
+  const proposal = await created(h.proposePayment(page, ws, draft.id, manager, randomUUID(), { amount_minor: '100000', currency: 'IDR', method: 'cash' }))
   const reader = await enterSession(h, page, manager), reads = observeReads(page)
   let count = 0
   const read = async (idr: typeof factOnly) => {
@@ -113,7 +113,7 @@ async function liveLifecycle(h: PaymentSummaryHelpers, page: Page): Promise<void
     await reads.check(...repeated(ws, count))
   }
   await read({ ...factOnly, pending_payment_proposals_count: 1 })
-  const payment = await created(h.approvePayment(page, ws, draft.id, proposal, manager, randomUUID()))
+  const payment = await created(h.approvePayment(page, ws, draft.id, proposal, email, randomUUID()))
   const posted = currencyRow('IDR', '300000', '100000', '200000', [1, 0, 0, 0])
   await read(posted)
   const propose = () => created(h.proposeReversal(page, ws, draft.id, payment, email, randomUUID(), 'Salah catat'))
@@ -124,7 +124,7 @@ async function liveLifecycle(h: PaymentSummaryHelpers, page: Page): Promise<void
   for (const file of ['summary-360.png', 'summary-768.png', 'summary-1440.png'] as const) {
     await captureState(page, file, () => expectRows(page, pending, GOLDEN[1]))
   }
-  await created(h.approveReversal(page, ws, draft.id, payment, reversal, manager, randomUUID()))
+  await created(h.approveReversal(page, ws, draft.id, payment, reversal, email, randomUUID()))
   const reversed = { ...factOnly, payments_count: 1, reversals_count: 1, pending_reversal_proposals_count: 1 }
   await read(reversed)
   h.revokeFinance(ws)

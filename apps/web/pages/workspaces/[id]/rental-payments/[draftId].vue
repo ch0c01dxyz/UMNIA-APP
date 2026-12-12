@@ -48,11 +48,6 @@ import { billingPeriods, formatRateAmount, isBillingPeriod, type BillingPeriod }
 // terkomit, tidak ada restart kunci-baru. Pemulihan hanya hidup di
 // memori halaman ini.
 //
-// Persetujuan butuh aktor kedua (server menolak 403 bila penyetuju sama
-// dengan pengusul); tombol persetujuan dinonaktifkan untuk pengusul
-// sendiri. Persetujuan pembalikan juga dinonaktifkan bila target sudah
-// dibalik, termasuk saat usulan pesaing masih tercantum pending.
-//
 // Konteks draf: fakta harga yang disepakati membawa pelanggan, barang,
 // dan periode — fakta yang tervalidasi sudah cukup sebagai konteks.
 // Baris draf dari lookup adalah pemeriksaan status tambahan, bukan
@@ -219,7 +214,7 @@ function isValidPaymentProposalRow(row: unknown, draftId: string): row is Paymen
 
 function hasValidApproval(row: PaymentRow | ReversalRow): boolean {
   if (typeof row.proposed_by !== 'string' || !UUID_RE.test(row.proposed_by)) return false
-  if (typeof row.approved_by !== 'string' || !UUID_RE.test(row.approved_by) || sameId(row.approved_by, row.proposed_by)) return false
+  if (typeof row.approved_by !== 'string' || !UUID_RE.test(row.approved_by)) return false
   const proposedAt = typeof row.proposed_at === 'string' ? parseServerInstant(row.proposed_at) : null
   const approvedAt = typeof row.approved_at === 'string' ? parseServerInstant(row.approved_at) : null
   return proposedAt !== null && approvedAt !== null && approvedAt >= proposedAt
@@ -509,6 +504,7 @@ const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const readDenied = ref(false)
 const workspace = ref<Workspace | null>(null)
+const isOwner = computed(() => workspace.value?.id === wsId.value && typeof workspace.value.owner_subject_id === 'string' && UUID_RE.test(subjectId.value) && sameId(workspace.value.owner_subject_id, subjectId.value))
 
 const fact = ref<FactRow | null>(null)
 const factLoading = ref(false)
@@ -620,7 +616,7 @@ const propTargetLive = computed(() => writeReadsReady.value && !!propAttempt.val
 const apprTargetLive = computed(() => {
   const a = apprAttempt.value
   if (!writeReadsReady.value || !a || !history.value || !isAttemptHistory(history.value, a)) return false
-  if (sameId(a.proposedBy, a.actorId)) return false
+  if (!isOwner.value) return false
   return history.value.pending_payment_proposals.some(p => sameId(p.id, a.proposalId) && matchesPaymentFields(p, a))
 })
 const revPropTargetLive = computed(() => {
@@ -632,7 +628,7 @@ const revPropTargetLive = computed(() => {
 const revApprTargetLive = computed(() => {
   const a = revApprAttempt.value
   if (!writeReadsReady.value || !a || !history.value || !isAttemptHistory(history.value, a)) return false
-  if (sameId(a.proposedBy, a.actorId)) return false
+  if (!isOwner.value) return false
   if (!history.value.pending_reversal_proposals.some(r => sameId(r.id, a.proposalId) && matchesReversalFields(r, a))) return false
   const pay = history.value.payments.find(p => p.id.toLowerCase() === a.paymentId.toLowerCase())
   return !!pay && !pay.reversed
@@ -1462,7 +1458,7 @@ function openPropConfirmation() {
 
 function openApprConfirmation(p: PaymentProposalRow) {
   if (apprAttempt.value || !writeReadsReady.value) return
-  if (sameId(p.proposed_by, subjectId.value)) return
+  if (!isOwner.value) return
   const ctx = attemptContext()
   if (!ctx) return
   apprAttempt.value = {
@@ -1521,7 +1517,7 @@ function openRevPropConfirmation(pay: PaymentRow) {
 
 function openRevApprConfirmation(rp: ReversalProposalRow) {
   if (revApprAttempt.value || !writeReadsReady.value || !fact.value) return
-  if (sameId(rp.proposed_by, subjectId.value)) return
+  if (!isOwner.value) return
   if (isPaymentReversed(rp.payment_id)) return
   const ctx = attemptContext()
   if (!ctx) return
@@ -1676,7 +1672,7 @@ async function resendProp() {
 
 async function submitAppr(resend = false) {
   const s = session
-  if (!s || apprInFlight) return
+  if (!s || !isOwner.value || apprInFlight) return
   if ((apprUnknown.value || apprConflict.value !== null) && !resend) return
   if (resend && (!apprUnknown.value || apprConflict.value !== null)) return
   const a = apprAttempt.value
@@ -1807,7 +1803,7 @@ async function resendRevProp() {
 
 async function submitRevAppr(resend = false) {
   const s = session
-  if (!s || revApprInFlight) return
+  if (!s || !isOwner.value || revApprInFlight) return
   if ((revApprUnknown.value || revApprConflict.value !== null) && !resend) return
   if (resend && (!revApprUnknown.value || revApprConflict.value !== null)) return
   const a = revApprAttempt.value
@@ -2003,9 +1999,9 @@ async function resendRevAppr() {
               <ul>
                 <li v-for="p in history.pending_payment_proposals" :key="p.id">
                   <p>Usulan pembayaran: {{ p.amount_minor }} unit tarif · {{ p.currency }} — {{ methodLabel(p.method) }}<span v-if="p.reference"> · {{ p.reference }}</span><br>Diusulkan: {{ p.proposed_at }} (UTC)</p>
-                  <p v-if="sameId(p.proposed_by, subjectId)">Persetujuan membutuhkan aktor kedua.</p>
-                  <p v-if="!apprAttempt" data-payment-stage="approval">
-                    <button type="button" class="btn" :disabled="!writeReadsReady || apprBusy || sameId(p.proposed_by, subjectId)" @click="openApprConfirmation(p)">Setujui</button>
+                  <p v-if="!isOwner">Menunggu persetujuan Pemilik.</p>
+                  <p v-if="isOwner && !apprAttempt" data-payment-stage="approval">
+                    <button type="button" class="btn" :disabled="!writeReadsReady || apprBusy" @click="openApprConfirmation(p)">Setujui</button>
                   </p>
                 </li>
               </ul>
@@ -2029,10 +2025,10 @@ async function resendRevAppr() {
               <ul>
                 <li v-for="rp in history.pending_reversal_proposals" :key="rp.id">
                   <p>Usulan pembalikan: {{ rp.reason }}<br>Diusulkan: {{ rp.proposed_at }} (UTC)</p>
-                  <p v-if="sameId(rp.proposed_by, subjectId)">Persetujuan membutuhkan aktor kedua.</p>
+                  <p v-if="!isOwner">Menunggu persetujuan Pemilik.</p>
                   <p v-else-if="isPaymentReversed(rp.payment_id)">Persetujuan tidak lagi tersedia untuk pembayaran ini.</p>
-                  <p v-if="!revApprAttempt" data-payment-stage="reversal-approval">
-                    <button type="button" class="btn" :disabled="!writeReadsReady || revApprBusy || sameId(rp.proposed_by, subjectId) || isPaymentReversed(rp.payment_id)" @click="openRevApprConfirmation(rp)">Setujui pembalikan</button>
+                  <p v-if="isOwner && !revApprAttempt" data-payment-stage="reversal-approval">
+                    <button type="button" class="btn" :disabled="!writeReadsReady || revApprBusy || isPaymentReversed(rp.payment_id)" @click="openRevApprConfirmation(rp)">Setujui pembalikan</button>
                   </p>
                 </li>
               </ul>
@@ -2085,7 +2081,7 @@ async function resendRevAppr() {
               <p>Nominal: {{ propAttempt.amount }} unit tarif · {{ propAttempt.currency }} — {{ methodLabel(propAttempt.method) }}<span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span></p>
               <p>
                 Usulan pembayaran mencatat pembayaran untuk draf ini. Pembayaran hanya tercatat sesudah
-                disetujui aktor kedua.
+                disetujui Pemilik.
               </p>
               <p v-if="propPostDenied" class="field-error">{{ propPostDenied }}</p>
               <p v-if="isFinanceDenied(propPostDenied)">{{ FINANCE_GUIDANCE }}</p>
@@ -2207,7 +2203,7 @@ async function resendRevAppr() {
               <p>Pembayaran: {{ revPropAttempt.paymentAmount }} unit tarif · {{ revPropAttempt.currency }}</p>
               <p>
                 Pembalikan penuh membatalkan catatan pembayaran ini. Ini bukan pengembalian uang, dan
-                pembalikan hanya tercatat sesudah disetujui aktor kedua.
+                pembalikan hanya tercatat sesudah disetujui Pemilik.
               </p>
               <p>
                 <label for="pay-reason">Alasan pembalikan</label>

@@ -38,10 +38,9 @@ const issues = {
   denied: ['Tidak ada izin', 'Akun Anda tidak dapat melihat ringkasan pembayaran di workspace ini.'],
   failed: ['Ringkasan tidak dapat ditampilkan', 'Pilih Muat ulang untuk mencoba membaca data kembali.']
 } as const
-const RGB_CHANNEL_MAX = 255
 const pageStyle = Object.fromEntries(Object.entries(tokens).map(([name, { $value }]) => [
   `--report-${name}`, 'colorSpace' in $value
-    ? `rgb(${$value.components.map(channel => Math.round(channel * RGB_CHANNEL_MAX)).join(', ')})` : `${$value.value}${$value.unit}`
+    ? `var(--${name})` : `${$value.value}${$value.unit}`
 ] as const))
 const utcFormat = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'long', timeStyle: 'medium', timeZone: 'UTC', hourCycle: 'h23'

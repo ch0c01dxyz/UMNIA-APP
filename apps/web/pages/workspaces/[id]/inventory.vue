@@ -376,7 +376,7 @@ async function save() {
 
 <style scoped>
 .records { list-style: none; padding: 0; margin: 0; }
-.records li { display: grid; justify-items: start; gap: .25rem; padding: .75rem 0; border-top: 1px solid #e2e8f0; }
+.records li { display: grid; justify-items: start; gap: .25rem; padding: .75rem 0; border-top: 1px solid var(--line); }
 li, dd { overflow-wrap: anywhere; }
 dt { font-weight: 600; }
 dd { margin: 0 0 .5rem; }

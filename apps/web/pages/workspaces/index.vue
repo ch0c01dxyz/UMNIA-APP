@@ -64,9 +64,9 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.directory { padding-top: clamp(1.5rem, 4vw, 3rem); max-width: 56rem; background: transparent; color: #172943; }
+.directory { padding-top: clamp(1.5rem, 4vw, 3rem); max-width: 56rem; background: transparent; color: var(--ink); }
 .directory-list { padding: 0; margin-top: 1.25rem; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: .75rem; }
-.directory-list a { display: flex; align-items: center; justify-content: space-between; gap: .75rem; height: 100%; min-height: 4.25rem; padding: 1rem 1.25rem; border: 1px solid #cddae3; border-radius: .75rem; background: #fff; color: #1a3b58; text-decoration: none; font-weight: 650; }
-.directory-list a:hover { border-color: #4e7892; background: #f9fcff; }
-.directory-list small { display: block; font-weight: 400; color: #52657a; }
+.directory-list a { display: flex; align-items: center; justify-content: space-between; gap: .75rem; height: 100%; min-height: 4.25rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 650; }
+.directory-list a:hover { border-color: var(--link); background: var(--wash); }
+.directory-list small { display: block; font-weight: 400; color: var(--muted); }
 </style>

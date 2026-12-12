@@ -105,13 +105,13 @@ async function ask() {
 
 <style scoped>
 .sandbox { max-width: 70rem; }
-.practice { display: grid; gap: 1.75rem; margin-block: 1.5rem; border-block: 1px solid #d3dce0; padding-block: 1.5rem; }
+.practice { display: grid; gap: 1.75rem; margin-block: 1.5rem; border-block: 1px solid var(--line); padding-block: 1.5rem; }
 .practice h2 { margin: 0 0 1rem; font-size: 1.25rem; }
 .practice label { display: block; font-weight: 650; margin-block-end: .4rem; }
 .practice select { min-height: 44px; font: inherit; width: 100%; }
-.example { border-inline-start: .25rem solid #947026; padding: .85rem 1rem; background: #faf7ed; margin-block-start: 1rem; }
+.example { border-inline-start: .25rem solid var(--accent); padding: .85rem 1rem; background: var(--warm); margin-block-start: 1rem; }
 .example h3 { margin: 0; }
-.advice { background: #f0f5f6; border-radius: .65rem; padding: 1.25rem; }
+.advice { background: var(--wash); border-radius: .65rem; padding: 1.25rem; }
 .advice ol { padding-inline-start: 1.4rem; }
 .advice li + li { margin-block-start: .5rem; }
 @media (min-width: 48rem) { .practice { grid-template-columns: 1fr 1fr; } }

@@ -11,7 +11,7 @@ useHead({ title: 'Pengaturan denda — UMNIA' })
 
 const pageStyle = Object.fromEntries(Object.entries(tokens).map(([key, { $value }]) => [
   `--fee-${key}`, 'components' in $value
-    ? `color(srgb ${$value.components.join(' ')})`
+    ? `var(--${key})`
     : `${$value.value}${$value.unit}`
 ]))
 const route = useRoute()

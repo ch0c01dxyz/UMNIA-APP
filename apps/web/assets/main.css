@@ -126,3 +126,14 @@ ul.plain li, ol.plain li { margin: 0.375rem 0; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+.workspace-shell { min-height: 100vh; background: #f4f7fa; }
+.workspace-shell .site-header { max-width: none; padding: .65rem max(1rem, calc((100vw - 70rem) / 2)); align-items: center; border-color: #d7e1e8; }
+.workspace-shell .site-header .brand { color: #163b59; font-weight: 800; letter-spacing: -.035em; }
+.workspace-shell .site-header .site-nav { gap: .25rem 1rem; }
+.workspace-shell .site-header .site-nav a, .workspace-shell .site-header .link-button {
+  display: inline-flex; align-items: center; min-height: 44px; color: #284965;
+}
+@media (max-width: 34rem) {
+  .workspace-shell .site-header { gap: .1rem .75rem; }
+}

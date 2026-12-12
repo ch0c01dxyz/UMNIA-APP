@@ -1,4 +1,6 @@
 <script setup lang="ts">
+const route = useRoute()
+const dashboard = computed(() => route.path.endsWith('/modules') || route.path === '/workspaces')
 const nuxtApp = useNuxtApp()
 const session = computed(() => nuxtApp.$session ?? null)
 const authed = computed(() => session.value?.isAuthed.value ?? false)
@@ -10,7 +12,7 @@ function logout() {
 </script>
 
 <template>
-  <div>
+  <div :class="{ 'workspace-shell': dashboard }">
     <a class="skip-link" href="#konten">Lewat ke konten utama</a>
     <header class="page site-header">
       <NuxtLink to="/" class="brand">UMNIA</NuxtLink>

@@ -93,7 +93,7 @@ func chatFacts(ctx context.Context, tx *sql.Tx, ws string, sources []string) (ma
 	return facts, nil
 }
 
-var chatSensitive = regexp.MustCompile(`(?i)\b(?:bearer\s+\S+|(?:password|kata\s+sandi|pin|api[_ -]?key|token|secret)(?:\s*[:=]\s*|\s+(?:(?:saya|anda)\s+)?(?:(?:adalah|ialah)\s+)?)\S+|sk-[a-z0-9_-]{6,}|eyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:62|08)[0-9 -]{8,13}[0-9])\b`)
+var chatSensitive = regexp.MustCompile(`(?i)\b(?:bearer\s+\S+|(?:password|kata\s+sandi|pin|api[_ -]?key|token|secret)(?:\s*[:=]\s*|\s+(?:(?:saya|anda)\s+)?(?:(?:adalah|ialah)\s+)?)\S+|sk-[a-z0-9_-]{6,}|eyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:628|08)[0-9 -]{8,13}[0-9])\b`)
 
 func chatText(input string, limit int) (string, bool) {
 	text := strings.TrimSpace(input)

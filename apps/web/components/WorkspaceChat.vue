@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ApiError, apiFetch, redirectToLogin } from '~/lib/api'
 
+import { formatRateAmount } from '~/lib/billingPeriod'
+type Rental = { customer: string, item: string, start: string, end: string, status: string, amount: string | null, currency: string | null }
+const rentalDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })
 type Scope = { configured: boolean, sources: string[] }
-type Turn = { question: string, answer: string, sources: string[] }
+type Turn = { question: string, answer: string, sources: string[], rentals?: Rental[] | null }
 const route = useRoute()
 const session = useNuxtApp().$session ?? null
 const workspace = computed(() => String(route.params.id))
@@ -53,12 +56,12 @@ async function send() {
   pending.value = message
   draft.value = error.value = ''
   try {
-    const { data } = await apiFetch<{ answer: string, sources: string[] }>(session, base.value + '/ai-chat', { method: 'POST', body })
+    const { data } = await apiFetch<{ answer: string, sources: string[], rentals?: Rental[] | null }>(session, base.value + '/ai-chat', { method: 'POST', body })
     if (current !== generation) return
     if (!data?.answer || !Array.isArray(data.sources)) throw new Error('answer')
     if (scope.value.sources.some(source => !data.sources.includes(source))) turns.value = []
     scope.value.sources = data.sources
-    turns.value.push({ question: message, answer: data.answer, sources: data.sources })
+    turns.value.push({ question: message, answer: data.answer, sources: data.sources, rentals: data.rentals })
   } catch (e) {
     if (current !== generation) return
     if (e instanceof ApiError && e.status === 401) { redirectToLogin(session, route.path); return }
@@ -87,6 +90,17 @@ async function send() {
       <article v-for="(turn, index) in turns" :key="index" class="turn">
         <div class="question"><strong>Anda</strong><p>{{ turn.question }}</p></div>
         <div class="answer"><strong>Asisten AI</strong><p>{{ turn.answer }}</p>
+          <details v-if="turn.rentals?.length" :open="/sewa|kontrak|penyewa|rental/i.test(turn.question)">
+            <summary>Rincian kontrak sewa ({{ turn.rentals.length }} terbaru)</summary>
+            <WorkspaceDataTable caption="Rincian kontrak sewa dalam jawaban ini" :headers="['No.', 'Penyewa', 'Barang', 'Status', 'Mulai (WIB)', 'Selesai (WIB)', 'Harga disepakati']">
+              <tr v-for="(r, n) in turn.rentals" :key="n">
+                <td>{{ n + 1 }}</td><td>{{ r.customer }}</td><td>{{ r.item }}</td><td>{{ r.status }}</td>
+                <td>{{ rentalDate.format(new Date(r.start)) }}</td><td>{{ rentalDate.format(new Date(r.end)) }}</td>
+                <td>{{ r.amount !== null && r.currency ? formatRateAmount(r.amount, r.currency) : 'Belum disepakati' }}</td>
+              </tr>
+            </WorkspaceDataTable>
+            <NuxtLink :to="base.replace('/api/', '/') + '/rentals'">Lihat semua kontrak sewa</NuxtLink>
+          </details>
           <small v-if="turn.sources.length">Sumber tersedia · {{ turn.sources.join(' · ') }}</small>
         </div>
       </article>
@@ -114,7 +128,7 @@ async function send() {
 .turn { display: grid; gap: .75rem; margin-block: 1.25rem; }
 .question, .answer { max-width: min(68ch, 95%); padding: .7rem 1rem; border-radius: .75rem; }
 .question { justify-self: end; margin-inline-start: auto; background: var(--warm); }
-.answer { background: var(--wash); }
+.answer { min-width: 0; background: var(--wash); }
 .question p, .answer p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat small { color: var(--muted); }
 .chat form { margin-block-start: 1.25rem; display: grid; gap: .55rem; }

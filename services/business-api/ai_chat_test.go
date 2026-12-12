@@ -37,6 +37,9 @@ func TestWorkspaceChatScope(t *testing.T) {
 	if !slices.Contains(available, any(chatFees)) || !slices.Contains(available, any(chatFinance)) || slices.Contains(available, any(chatStock)) {
 		t.Fatal(available)
 	}
+	cust, item := seedDraftRefs(t, env, "chat-scope")
+	start, end := liveWindow()
+	seedDraftForHold(t, env, cust, item, start, end)
 	previous := sandboxHTTP
 	defer func() { sandboxHTTP = previous }()
 	var prompts []string
@@ -53,13 +56,21 @@ func TestWorkspaceChatScope(t *testing.T) {
 	if res["answer"] != "Belum ada kontrak." || len(prompts) != 1 {
 		t.Fatal(res)
 	}
+	rows := res["rentals"].([]any)
+	if len(rows) != 1 {
+		t.Fatal("missing contract details")
+	}
+	row := rows[0].(map[string]any)
+	if row["customer"] != "Pelanggan Rental" || row["item"] != "Barang Rental" || row["amount"] != nil || row["status"] != "Draf" {
+		t.Fatal("incorrect contract detail")
+	}
 	var payload struct {
 		Messages []struct{ Role, Content string }
 	}
 	if json.Unmarshal([]byte(prompts[0]), &payload) != nil || len(payload.Messages) != 3 || payload.Messages[0].Role != "system" || payload.Messages[1].Content != "Tolong lihat pengaturan." {
 		t.Fatal("incorrect chat context")
 	}
-	for _, value := range []string{env.wsA, env.wsB, env.mgrID, "uji@contoh.id", chatFees, chatStock} {
+	for _, value := range []string{env.wsA, env.wsB, env.mgrID, "Pelanggan Rental", "Barang Rental", "uji@contoh.id", chatFees, chatStock} {
 		if strings.Contains(prompts[0], value) {
 			t.Fatal("prompt exceeded manager scope")
 		}

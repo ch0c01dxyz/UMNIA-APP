@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -58,6 +59,44 @@ func (s *server) chatSources(ctx context.Context, tx *sql.Tx, ws, subject string
 		}
 	}
 	return sources, nil
+}
+
+// Keep customer and catalog labels in the first-party response. The model only
+// receives dates, lifecycle and agreed amounts identified by row number.
+type chatRentalRow struct {
+	Customer string    `json:"customer"`
+	Item     string    `json:"item"`
+	Start    time.Time `json:"start"`
+	End      time.Time `json:"end"`
+	Status   string    `json:"status"`
+	Amount   *string   `json:"amount"`
+	Currency *string   `json:"currency"`
+}
+
+func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRow, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT p.display_name, i.name, r.starts_at, r.ends_at,
+ CASE WHEN c.status='returned' THEN 'Sudah kembali' WHEN c.status='out' THEN 'Sedang disewa'
+ WHEN a.id IS NOT NULL THEN 'Harga disepakati' ELSE 'Draf' END,
+ a.total_minor::text, a.currency
+ FROM (SELECT * FROM rental_contracts WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC LIMIT 20) r
+ JOIN parties p ON (p.workspace_id,p.id)=(r.workspace_id,r.customer_id)
+ JOIN catalog_items i ON (i.workspace_id,i.id)=(r.workspace_id,r.catalog_item_id)
+ LEFT JOIN rental_agreed_prices a ON (a.workspace_id,a.rental_contract_id)=(r.workspace_id,r.id)
+ LEFT JOIN rental_custody c ON (c.workspace_id,c.rental_contract_id)=(r.workspace_id,r.id)
+ ORDER BY r.created_at DESC,r.id DESC`, ws)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []chatRentalRow{}
+	for rows.Next() {
+		var v chatRentalRow
+		if err := rows.Scan(&v.Customer, &v.Item, &v.Start, &v.End, &v.Status, &v.Amount, &v.Currency); err != nil {
+			return nil, err
+		}
+		result = append(result, v)
+	}
+	return result, rows.Err()
 }
 
 func chatFacts(ctx context.Context, tx *sql.Tx, ws string, sources []string) (map[string]any, error) {
@@ -177,6 +216,19 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeChatAccessError(w, err)
 		return
 	}
+	var rentals []chatRentalRow
+	if slices.Contains(sources, chatRental) {
+		rentals, err = readChatRentals(ctx, tx, ws)
+		if err != nil {
+			writeChatAccessError(w, err)
+			return
+		}
+		details := make([]map[string]any, 0, len(rentals))
+		for idx, v := range rentals {
+			details = append(details, map[string]any{"nomor": idx + 1, "mulai": v.Start, "selesai": v.End, "status": v.Status, "nilai_disepakati": v.Amount, "mata_uang": v.Currency})
+		}
+		facts["rincian_20_kontrak_terbaru"] = details
+	}
 	raw, err := json.Marshal(facts)
 	if err != nil {
 		writeChatAccessError(w, err)
@@ -187,7 +239,7 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "Permintaan chat gagal dicatat.")
 		return
 	}
-	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana dan ringkas. Hanya data ringkasan berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw)}}
+	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana. Untuk pertanyaan sewa, jelaskan status, periode dan harga yang tersedia. Nomor kontrak dalam rincian merujuk ke nomor baris tabel yang ditampilkan bersama jawaban. Nama penyewa dan barang ditampilkan di tabel. Jumlah kontrak mencakup semua status. Sebut sedang disewa hanya untuk barang yang sudah diserahkan dan belum kembali. Nilai kosong berarti harga belum disepakati. Hanya data berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw)}}
 	for _, question := range input.History {
 		messages = append(messages, map[string]string{"role": "user", "content": question})
 	}
@@ -230,5 +282,5 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, map[string]any{"answer": text, "sources": sources})
+	writeJSON(w, 200, map[string]any{"answer": text, "sources": sources, "rentals": rentals})
 }

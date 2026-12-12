@@ -633,7 +633,7 @@ function exportCells(row: AssetRow): string[] {
         <section class="card" aria-labelledby="add-heading">
           <h2 id="add-heading">Tambah unit</h2>
           <p class="small muted">
-            Penambahan memerlukan izin pengelolaan; izin diperiksa saat menyimpan.
+            Satu unit adalah satu benda fisik yang bisa diserahkan kepada penyewa. Jika Anda punya tiga kamera dengan tipe yang sama, buat satu barang di katalog, lalu daftarkan tiga unit di sini.
           </p>
           <div v-if="formDenied" ref="formAlert" class="alert" role="alert" tabindex="-1">
             <p>{{ formDenied }}</p>
@@ -710,10 +710,10 @@ function exportCells(row: AssetRow): string[] {
                 type="text"
                 autocomplete="off"
                 :aria-invalid="serialError !== null"
-                :aria-describedby="serialError ? 'asset-serial-error' : undefined"
+                :aria-describedby="serialError ? 'asset-serial-error' : 'asset-serial-hint'"
               >
               <p v-if="serialError" id="asset-serial-error" class="field-error">{{ serialError }}</p>
-              <p v-else class="hint">Maksimal 64 karakter. Huruf besar dan kecil dibedakan.</p>
+              <p v-else id="asset-serial-hint" class="hint">Gunakan nomor seri pada barang atau kode unik buatan Anda, misalnya KAM-01 dan KAM-02. Maksimal 64 karakter. Huruf besar dan kecil dibedakan.</p>
             </div>
             <button type="submit" class="btn" :disabled="busy || submitBlocked">
               {{ busy ? 'Menyimpan…' : 'Simpan unit' }}

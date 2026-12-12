@@ -7843,6 +7843,7 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
   await seedItems(page.request, ws, token, 2, 'PILOT')
   await page.getByRole('link', { name: 'Fitur', exact: true }).click()
 
+  await expect(page.getByRole('link', { name: 'Stok', exact: true })).toHaveCount(0)
   const module = page.getByRole('region', { name: 'Stok Sederhana' })
   await module.getByRole('button', { name: 'Aktifkan Stok Sederhana' }).click()
   await module.getByRole('button', { name: 'Ya, aktifkan' }).click()

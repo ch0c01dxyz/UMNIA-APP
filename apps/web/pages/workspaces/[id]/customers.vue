@@ -64,6 +64,7 @@ const hasMore = ref(false)
 const loadingMore = ref(false)
 const loadMoreError = ref<string | null>(null)
 const reloadError = ref<string | null>(null)
+const reloadOffset = ref(0)
 
 const displayName = ref('')
 const nameError = ref<string | null>(null)
@@ -180,6 +181,7 @@ async function readCustomers(offset: number, limit: number) {
 }
 
 function showPage(list: CustomerList, offset: number) {
+  reloadError.value = null
   items.value = list.items.slice(0, PAGE_LIMIT)
   pageOffset.value = offset
   hasMore.value = list.items.length > PAGE_LIMIT
@@ -212,20 +214,21 @@ async function changePage(offset: number) {
   }
 }
 
-async function refreshListAfterSave() {
+async function refreshListAfterSave(offset = 0) {
   const s = session
   if (!s) return
   const gen = ++listGen
   // Reset daftar yang koheren: muat-lebih lama dibatalkan kepemilikannya
   // dan flag-nya dibersihkan supaya paginasi baru tetap bisa dipakai.
   loadMoreGen++
-  loadingMore.value = false
+  loadingMore.value = true
+  reloadOffset.value = offset
   loadMoreError.value = null
   reloadError.value = null
   try {
-    const list = await readCustomers(0, PAGE_LIMIT + 1)
+    const list = await readCustomers(offset, PAGE_LIMIT + 1)
     if (stale(gen)) return
-    showPage(list, 0)
+    showPage(list, offset)
   } catch (err) {
     if (stale(gen)) return
     if (err instanceof ApiError && err.status === 401) {
@@ -233,6 +236,8 @@ async function refreshListAfterSave() {
       return
     }
     reloadError.value = 'Data tersimpan, tetapi daftar gagal dimuat ulang. Coba muat ulang daftar.'
+  } finally {
+    if (!stale(gen)) loadingMore.value = false
   }
 }
 
@@ -310,10 +315,11 @@ async function saveAdjustment() {
     if (stalePost(gen)) return
     if (![200, 201].includes(status) || !data?.id || data.customer_id !== customer.id || !/^\d+$/.test(data.balance_minor)) throw new Error('Invalid receipt')
     const row = items.value.find(item => item.id === customer.id)
-    if (row) row.deposit_minor = data.balance_minor
+    if (row) row.deposit_minor = undefined
     adjustmentNotice.value = `Koreksi deposit ${customer.display_name} tersimpan. Saldo setelah koreksi ${formatDeposit(data.balance_minor)}.`
     selected.value = review.value = null
     uncertain.value = false
+    await refreshListAfterSave(pageOffset.value)
   } catch (e) {
     if (stalePost(gen)) return
     if (e instanceof ApiError && e.status === 401) { redirectToLogin(session, route.fullPath); return }
@@ -509,7 +515,7 @@ async function resendCreate() {
           <h2 id="list-heading">Daftar pelanggan</h2>
           <p v-if="reloadError" class="alert" role="alert">
             {{ reloadError }}
-            <button type="button" class="btn btn-secondary" @click="refreshListAfterSave">Muat ulang daftar</button>
+            <button type="button" class="btn btn-secondary" @click="refreshListAfterSave(reloadOffset)">Muat ulang daftar</button>
           </p>
           <WorkspaceDataTable caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canAdjust ? [...exportHeaders, 'Tindakan'] : exportHeaders">
             <template #tools>
@@ -517,7 +523,7 @@ async function resendCreate() {
             </template>
             <tr v-for="c in items" :key="c.id">
               <td>{{ c.display_name }}</td><td class="deposit-value">{{ formatDeposit(c.deposit_minor) }}</td>
-              <td v-if="canAdjust"><button class="btn btn-secondary" type="button" :disabled="!!selected || loadingMore" @click="openEditor(c)">Koreksi saldo<span class="sr-only"> {{ c.display_name }}</span></button></td>
+              <td v-if="canAdjust"><button class="btn btn-secondary" type="button" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo<span class="sr-only"> {{ c.display_name }}</span></button></td>
             </tr>
           </WorkspaceDataTable>
           <p v-if="!items.length && !reloadError" class="muted">Belum ada pelanggan.</p>

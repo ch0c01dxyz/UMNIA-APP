@@ -1379,19 +1379,19 @@ test.describe.serial('proxy + sesi', () => {
     })
     expect(propMisuse.status()).toBe(409)
     expect(((await propMisuse.json()) as { error: string }).error).toBe('kunci idempotency sudah dipakai untuk permintaan yang berbeda')
-    // Self-approval → 403; body approval bukan {} → 400.
-    const selfAppr = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payment-proposals/${propBody.id}/approvals`, {
-      headers: { ...auth, 'Idempotency-Key': `prx-pay-self-${RUN}` }, data: {}
+    // Manager approval → 403; body approval bukan {} → 400.
+    const managerAppr = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payment-proposals/${propBody.id}/approvals`, {
+      headers: { ...auth2, 'Idempotency-Key': `prx-pay-self-${RUN}` }, data: {}
     })
-    expect(selfAppr.status()).toBe(403)
-    expect(((await selfAppr.json()) as { error: string }).error).toBe('penyetuju harus berbeda dari pengusul')
+    expect(managerAppr.status()).toBe(403)
+    expect(((await managerAppr.json()) as { error: string }).error).toBe('hanya pemilik workspace yang dapat menyetujui')
     const badBody = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payment-proposals/${propBody.id}/approvals`, {
-      headers: { ...auth2, 'Idempotency-Key': `prx-pay-badbody-${RUN}` }, data: { amount_minor: '100000' }
+      headers: { ...auth, 'Idempotency-Key': `prx-pay-badbody-${RUN}` }, data: { amount_minor: '100000' }
     })
     expect(badBody.status()).toBe(400)
     const apprKey = `prx-pay-appr-${RUN}`
     const appr = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payment-proposals/${propBody.id}/approvals`, {
-      headers: { ...auth2, 'Idempotency-Key': apprKey }, data: {}
+      headers: { ...auth, 'Idempotency-Key': apprKey }, data: {}
     })
     expect(appr.status()).toBe(201)
     const apprBody = (await appr.json()) as { id: string, proposal_id: string, amount_minor: string, client_request_id: string, reversed: boolean, reversal_id: string | null }
@@ -1401,12 +1401,12 @@ test.describe.serial('proxy + sesi', () => {
     expect(apprBody.reversed).toBe(false)
     expect(apprBody.reversal_id).toBeNull()
     const apprReplay = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payment-proposals/${propBody.id}/approvals`, {
-      headers: { ...auth2, 'Idempotency-Key': apprKey }, data: {}
+      headers: { ...auth, 'Idempotency-Key': apprKey }, data: {}
     })
     expect(apprReplay.status()).toBe(200)
     expect(((await apprReplay.json()) as { id: string }).id).toBe(apprBody.id)
     const apprAgain = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payment-proposals/${propBody.id}/approvals`, {
-      headers: { ...auth2, 'Idempotency-Key': `prx-pay-appr2-${RUN}` }, data: {}
+      headers: { ...auth, 'Idempotency-Key': `prx-pay-appr2-${RUN}` }, data: {}
     })
     expect(apprAgain.status()).toBe(409)
     expect(((await apprAgain.json()) as { error: string }).error).toBe('proposal sudah disetujui')
@@ -1426,7 +1426,7 @@ test.describe.serial('proxy + sesi', () => {
     })
     expect(bigProp.status()).toBe(201)
     const bigAppr = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payment-proposals/${((await bigProp.json()) as { id: string }).id}/approvals`, {
-      headers: { ...auth2, 'Idempotency-Key': `prx-pay-big-appr-${RUN}` }, data: {}
+      headers: { ...auth, 'Idempotency-Key': `prx-pay-big-appr-${RUN}` }, data: {}
     })
     expect(bigAppr.status()).toBe(409)
     expect(((await bigAppr.json()) as { error: string }).error).toBe('pembayaran melebihi sisa')
@@ -1448,7 +1448,7 @@ test.describe.serial('proxy + sesi', () => {
     expect(((await revReplay.json()) as { id: string }).id).toBe(revBody.id)
     const revApprKey = `prx-pay-revappr-${RUN}`
     const revAppr = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payments/${apprBody.id}/reversal-proposals/${revBody.id}/approvals`, {
-      headers: { ...auth2, 'Idempotency-Key': revApprKey }, data: {}
+      headers: { ...auth, 'Idempotency-Key': revApprKey }, data: {}
     })
     expect(revAppr.status()).toBe(201)
     const revApprBody = (await revAppr.json()) as { id: string, payment_id: string, reversal_proposal_id: string, reason: string, client_request_id: string }
@@ -1457,7 +1457,7 @@ test.describe.serial('proxy + sesi', () => {
     expect(revApprBody.reason).toBe('Salah catat')
     expect(revApprBody.client_request_id).toBe(revApprKey)
     const revApprReplay = await request.post(`/api/workspaces/${wsId}/rental/contracts/${draftId}/payments/${apprBody.id}/reversal-proposals/${revBody.id}/approvals`, {
-      headers: { ...auth2, 'Idempotency-Key': revApprKey }, data: {}
+      headers: { ...auth, 'Idempotency-Key': revApprKey }, data: {}
     })
     expect(revApprReplay.status()).toBe(200)
     expect(((await revApprReplay.json()) as { id: string }).id).toBe(revApprBody.id)

@@ -219,27 +219,7 @@ async function activate(id: ActivationModule) {
               </NuxtLink>
             </div>
           </section>
-          <nav class="site-nav page-nav activity-nav" aria-label="Navigasi workspace">
-            <h2>Kegiatan usaha</h2>
-            <div class="nav-group">
-              <h3>Persewaan</h3>
-              <NuxtLink :to="`/workspaces/${wsId}/rentals`">Draf sewa</NuxtLink>
-              <NuxtLink :to="`/workspaces/${wsId}/customers`">Pelanggan</NuxtLink>
-              <NuxtLink :to="`/workspaces/${wsId}/prices`">Tarif</NuxtLink>
-            </div>
-            <div class="nav-group">
-              <h3>Barang dan stok</h3>
-              <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-              <NuxtLink :to="`/workspaces/${wsId}/assets`">Unit</NuxtLink>
-              <NuxtLink :to="`/workspaces/${wsId}/inventory`">Stok</NuxtLink>
-            </div>
-            <div class="nav-group">
-              <h3>Pengelolaan</h3>
-              <NuxtLink :to="`/workspaces/${wsId}/payment-summary`">Ringkasan pembayaran</NuxtLink>
-              <NuxtLink :to="`/workspaces/${wsId}/members`">Anggota</NuxtLink>
-              <a href="#module-settings">Fitur</a>
-            </div>
-          </nav>
+          
           <section id="module-settings" class="module-settings" aria-labelledby="settings-title">
             <h2 id="settings-title">Pengaturan modul</h2>
             <p class="muted">Lihat fitur yang aktif dan atur penggunaannya di usaha Anda.</p>
@@ -324,15 +304,15 @@ async function activate(id: ActivationModule) {
 .dashboard h2 { margin: 0 0 .3rem; font-size: 1.35rem; line-height: 1.25; }
 .switch, .settings-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); font-weight: 650; }
 .switch { flex-shrink: 0; font-size: .88rem; }
-.dashboard-grid { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3.6fr); gap: 1.5rem; align-items: start; }
-.trial { grid-column: 2; padding: clamp(1.25rem, 3vw, 2rem); background: linear-gradient(115deg,#10343e,#143c46 65%,#205353); border-radius: 1rem; color: white; }
+.dashboard-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 1.5rem; align-items: start; }
+.trial { grid-column: 1; padding: clamp(1.25rem, 3vw, 2rem); background: linear-gradient(115deg,#27231f,#36271e 65%,#523520); border-radius: 1rem; color: white; }
 .trial h2 { font-size: clamp(1.45rem, 3vw, 2rem); }
-.trial-intro { margin: 0; color: #d1e0ed; }
+.trial-intro { margin: 0; color: #eee3d6; }
 .trial-tools { margin-top: 1.25rem; }
-.trial-tool { display: flex; flex: 1; flex-direction: column; gap: .35rem; min-width: 0; padding: 1.1rem 1.25rem; border: 1px solid #58758b; border-radius: .75rem; background: #15505a; color: #fff; text-decoration: none; }
+.trial-tool { display: flex; flex: 1; flex-direction: column; gap: .35rem; min-width: 0; padding: 1.1rem 1.25rem; border: 1px solid #78573f; border-radius: .75rem; background: #382e26; color: #fff; text-decoration: none; }
 .trial-tool:nth-child(2) { background: #47382e; border-color: #92745e; }
 .trial-tool strong { font-size: 1.25rem; }
-.trial-tool > span { color: #e3eff4; font-size: .9rem; }
+.trial-tool > span { color: #f6eade; font-size: .9rem; }
 .trial-tool .tool-action { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: .7rem; font-weight: 650; color: #fff; }
 .tool-action b { font-size: 1.2rem; }
 .trial-tool:hover .tool-action { text-decoration: underline; }
@@ -343,14 +323,14 @@ async function activate(id: ActivationModule) {
 .nav-group h3 { margin: 0 .4rem .25rem; }
 .nav-group a { padding: .5rem .4rem; border-radius: .4rem; font-weight: 580; color: var(--ink); text-decoration: none; }
 .nav-group a:hover, .nav-group a:focus-visible { background: var(--wash); text-decoration: underline; }
-.module-settings { grid-column: 2; min-width: 0; }
+.module-settings { grid-column: 1; min-width: 0; }
 .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: .9rem; margin-top: 1rem; }
 .module-card { padding: 1.1rem; margin: 0; border-radius: .75rem; border-color: var(--line); }
 .module-card h3 { margin: 0; font-size: 1.08rem; }
 .module-card p, .settings-link { font-size: .94rem; }
 .module-card .small { font-size: .8rem; }
 .module-card .ok { width: fit-content; border-radius: .375rem; padding: .2rem .55rem; background: var(--ok-bg); font-weight: 650; }
-.module-card .btn { margin: .5rem .2rem .25rem 0; padding: .55rem .75rem; color: #fff; background: #224d72; border-color: var(--link); border-radius: .45rem; }
+.module-card .btn { margin: .5rem .2rem .25rem 0; padding: .55rem .75rem; color: #fff; background: #9e3a06; border-color: var(--link); border-radius: .45rem; }
 .module-card .btn-secondary { background: var(--surface); color: var(--link); }
 .other-modules { margin-top: 1rem; padding: .4rem 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
 .other-modules summary { min-height: 44px; padding: .65rem 0; font-weight: 650; cursor: pointer; }

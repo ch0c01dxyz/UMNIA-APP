@@ -983,17 +983,7 @@ async function resendCreate() {
       </div>
       <template v-else-if="workspace">
         <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
-        <nav class="site-nav page-nav" aria-label="Navigasi workspace">
-          <NuxtLink :to="`/workspaces/${wsId}/members`">Anggota</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Fitur</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/customers`">Pelanggan</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/assets`">Unit</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/prices`">Tarif</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/rentals`">Draf sewa</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/payment-summary`">Ringkasan pembayaran</NuxtLink>
-          <NuxtLink v-if="workspace.owner_subject_id === session?.subjectId.value" :to="`/workspaces/${wsId}/rental-settings`">Pengaturan denda</NuxtLink>
-        </nav>
+        <p><NuxtLink v-if="workspace.owner_subject_id === session?.subjectId.value" :to="`/workspaces/${wsId}/rental-settings`">Pengaturan denda</NuxtLink></p>
         <p class="small">
           Draf ini tidak mereservasi barang, tidak menjamin ketersediaan, tidak memilih unit fisik, dan tidak mengunci harga.
         </p>

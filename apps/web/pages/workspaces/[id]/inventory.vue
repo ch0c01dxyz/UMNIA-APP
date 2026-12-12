@@ -249,11 +249,7 @@ async function save() {
 
 <template>
   <main id="konten" class="page">
-    <nav class="site-nav page-nav" aria-label="Navigasi workspace">
-      <NuxtLink :to="`/workspaces/${wsId}/modules`">Fitur</NuxtLink>
-      <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-      <NuxtLink :to="`/workspaces/${wsId}/inventory`" aria-current="page">Stok</NuxtLink>
-    </nav>
+    
     <h1>Stok</h1>
     <p v-if="message || formError" ref="result" tabindex="-1" :role="formError ? 'alert' : 'status'" :class="formError ? 'alert' : 'ok'">
       {{ formError || message }}

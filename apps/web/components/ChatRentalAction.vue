@@ -191,7 +191,7 @@ async function save(){
       <form v-if="!review" @submit.prevent="prepare">
         <fieldset :disabled="busy || contextBusy">
           <div v-for="key in needed" :key="key" class="field">
-            <label>{{ pickNames[key] }}<select v-model="picks[key]" required>
+            <label>{{ pickNames[key] }}<select v-model="picks[key]" :aria-label="pickNames[key]" required>
               <option value="">Pilih {{ pickNames[key].toLowerCase() }}</option>
               <option v-for="row in options(key)" :key="row.id" :value="row.id">{{ label(key,row) }}</option>
             </select></label>

@@ -153,7 +153,8 @@ async function send() {
 .question { justify-self: end; margin-inline-start: auto; background: var(--warm); }
 .answer { min-width: 0; background: var(--wash); }
 .question p, .answer p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-links, .answer td:last-child { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.answer td a { display: block; }
+.chat-links { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .chat small { color: var(--muted); }
 .chat form { margin-block-start: 1.25rem; display: grid; gap: .55rem; }
 .chat label { font-weight: 650; }

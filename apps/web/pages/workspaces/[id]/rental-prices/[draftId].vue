@@ -1180,7 +1180,12 @@ async function resendAccept() {
           <h2 id="quote-heading">Penawaran harga</h2>
           <p v-if="quoteLoading" role="status">Memuat penawaran…</p>
           <div v-else-if="quoteError" class="alert" role="alert">
-            <p>{{ quoteError }}</p>
+            <template v-if="quoteError === 'harga efektif tidak ditemukan'">
+              <p>Belum ada tarif yang berlaku saat sewa dimulai.</p>
+              <p v-if="contextFromIso">Waktu mulai sewa (UTC): {{ contextFromIso }}</p>
+              <p>Periksa jadwal tarif barang ini. Tarif yang baru berlaku setelah sewa dimulai tidak digunakan untuk draf ini.</p>
+            </template>
+            <p v-else>{{ quoteError }}</p>
             <p v-if="quoteErrorActionable">
               <NuxtLink :to="`/workspaces/${wsId}/prices`">Lihat tarif</NuxtLink>
             </p>

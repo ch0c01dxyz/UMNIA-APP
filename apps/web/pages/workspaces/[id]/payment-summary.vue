@@ -21,8 +21,8 @@ function resolveReaderPath(fullPath: string): string {
 
 const rupiah = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const amounts = [
-  ['total_minor', 'Jumlah harga disepakati'], ['paid_minor', 'Pembayaran tercatat aktif'],
-  ['outstanding_minor', 'Sisa plafon acuan']
+  ['total_minor', 'Total tagihan'], ['paid_minor', 'Pembayaran tercatat aktif'],
+  ['outstanding_minor', 'Sisa tagihan']
 ] as const
 const countGroups = [
   { title: 'Catatan yang sudah dibukukan', fields: [
@@ -212,7 +212,7 @@ onMounted(() => {
       </section>
       <aside v-if="report.currencies.length" class="guide" aria-labelledby="guide-title">
         <h2 id="guide-title">Cara membaca ringkasan</h2>
-        <p>Harga yang disepakati menjadi plafon acuan tiap draf. Sisa plafon adalah bagian yang belum tertutup pembayaran aktif, bukan saldo kas.</p>
+        <p>Total tagihan mencakup harga sewa dan biaya tambahan yang sudah dicatat. Sisa tagihan adalah jumlah yang masih perlu dibayar pelanggan.</p>
         <p>Pembayaran yang dibalik tidak lagi masuk jumlah aktif, tetapi catatan pembayarannya tetap dihitung. Pembalikan catatan bukan pengembalian uang.</p>
         <p>Usulan tanpa catatan tidak mengubah jumlah pembayaran dan bukan daftar yang perlu disetujui. Usulan pembalikan lain tetap terhitung meski pembayarannya sudah dibalik.</p>
       </aside>

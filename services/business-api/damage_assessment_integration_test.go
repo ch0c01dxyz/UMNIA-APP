@@ -37,4 +37,19 @@ func TestDamageAssessmentRentalBill(t *testing.T) {
 	if err != nil || h["outstanding_minor"] != strconv.FormatInt(base+5000, 10) || h["damage_minor"] != "5000" {
 		t.Fatal(h)
 	}
+	activateFinance(t, env, env.wsA, env.ownerToken)
+	due := strconv.FormatInt(base+5000, 10)
+	code, prop := proposePayment(t, env.srv, env.wsA, a.draftID, env.mgrToken, "assess-prop", map[string]any{"amount_minor": due, "currency": "IDR", "method": "cash"})
+	if code != 201 {
+		t.Fatal(code, prop)
+	}
+	code, paid := approvePayment(t, env.srv, env.wsA, a.draftID, prop["id"].(string), env.ownerToken, "assess-pay")
+	if code != 201 {
+		t.Fatal(code, paid)
+	}
+	code, report := getFinanceSummary(t, env.srv, env.wsA, env.ownerToken)
+	if code != 200 {
+		t.Fatal(code, report)
+	}
+	assertSummaryCurrency(t, report, "IDR", due, due, "0", 1, 0, 0, 0)
 }

@@ -155,7 +155,7 @@ html { scroll-padding-block: 5rem 5rem; }
 .menu-toggle:hover,.theme-control:hover { background: #44372e; }
 #business-menu svg,.menu-toggle svg { width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #business-menu { position: fixed; z-index: 6; top: var(--top); bottom: var(--bottom); left: 0; width: var(--rail); padding: 1rem .65rem; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--line); }
-#business-menu a { display: flex; align-items: center; gap: .7rem; min-width: 44px; min-height: 44px; padding: .5rem .85rem; margin: .12rem 0; border-radius: .55rem; color: var(--muted); font-size: .92rem; font-weight: 600; text-decoration: none; }
+#business-menu a { display: flex; align-items: center; gap: .7rem; min-width: 46px; min-height: 46px; padding: .5rem .85rem; margin: .12rem 0; border-radius: .55rem; color: var(--muted); font-size: .92rem; font-weight: 600; text-decoration: none; }
 #business-menu a:hover { color: var(--ink); background: var(--wash); }
 #business-menu a[aria-current="page"] { color: var(--link); background: var(--warm); box-shadow: inset 3px 0 var(--accent); }
 .compact #business-menu a { justify-content: center; padding-inline: .4rem; }

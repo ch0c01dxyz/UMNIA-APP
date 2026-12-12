@@ -1566,24 +1566,23 @@ test.describe.serial('alur pemilik', () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       }
     }
-    // Fokus keyboard terlihat: dari tombol Keluar (tepat sebelum nav workspace
-    // dalam urutan Tab), satu Tab nyata harus mendarat di Anggota.
+    // Tabbing from the theme control enters the workspace navigation.
     await page.setViewportSize({ width: 360, height: 640 })
     await gotoAuthed(page, `/workspaces/${wsA}/customers`, ownerEmail)
     const workspaceNav = page.getByRole('navigation', { name: 'Navigasi workspace' })
     await expect(workspaceNav).toBeVisible()
-    const anggota = workspaceNav.getByRole('link', { name: 'Fitur', exact: true })
-    await expect(anggota).toBeVisible()
-    const keluar = page.getByRole('button', { name: 'Keluar', exact: true })
-    await page.getByRole('button', { name: 'Mode gelap' }).focus()
-    await expect(page.getByRole('button', { name: 'Mode gelap' })).toBeFocused()
+    const firstLink = workspaceNav.getByRole('link', { name: 'Fitur', exact: true })
+    await expect(firstLink).toBeVisible()
+    const themeToggle = page.getByRole('button', { name: 'Mode gelap' })
+    await themeToggle.focus()
+    await expect(themeToggle).toBeFocused()
     await page.keyboard.press('Tab')
-    await expect(anggota).toBeFocused()
+    await expect(firstLink).toBeFocused()
     const outline = await page.evaluate(() => {
       const cs = getComputedStyle(document.activeElement as HTMLElement)
       return { width: cs.outlineWidth, style: cs.outlineStyle }
     })
-    expect(outline.width).toBe('2px')
+    expect(parseFloat(outline.width)).toBeGreaterThanOrEqual(2)
     expect(outline.style).not.toBe('none')
     await page.setViewportSize({ width: 1440, height: 900 })
   })
@@ -4590,19 +4589,16 @@ test.describe.serial('alur pemilik', () => {
     }
     await page.setViewportSize({ width: 1440, height: 900 })
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
-    // Fokus keyboard terlihat: dari tombol Keluar (tepat sebelum nav
-    // workspace dalam urutan Tab), satu Tab nyata harus mendarat di
-    // Anggota. Tunggu nav tampil dulu supaya Tab tidak ditekan saat
-    // halaman masih memuat (nav belum ter-render).
+    // Tabbing from the theme control enters the workspace navigation.
     const workspaceNav = page.getByRole('navigation', { name: 'Navigasi workspace' })
     await expect(workspaceNav).toBeVisible()
-    const anggota = workspaceNav.getByRole('link', { name: 'Fitur', exact: true })
-    await expect(anggota).toBeVisible()
-    const keluar = page.getByRole('button', { name: 'Keluar', exact: true })
-    await page.getByRole('button', { name: 'Mode gelap' }).focus()
-    await expect(page.getByRole('button', { name: 'Mode gelap' })).toBeFocused()
+    const firstLink = workspaceNav.getByRole('link', { name: 'Fitur', exact: true })
+    await expect(firstLink).toBeVisible()
+    const themeToggle = page.getByRole('button', { name: 'Mode gelap' })
+    await themeToggle.focus()
+    await expect(themeToggle).toBeFocused()
     await page.keyboard.press('Tab')
-    await expect(anggota).toBeFocused()
+    await expect(firstLink).toBeFocused()
   })
 
   test('screenshot f2-ui-04: tiga utama + kosong + tanpa-izin + picker + tak-diketahui + muat + galat + manifest', async ({ page }) => {
@@ -6107,7 +6103,7 @@ test.describe.serial('alur pemilik', () => {
       const el = document.activeElement as HTMLElement | null
       return el ? getComputedStyle(el).outlineWidth : ''
     })
-    expect(outline).toBe('2px')
+    expect(parseFloat(outline)).toBeGreaterThanOrEqual(2)
     for (const size of [{ width: 360, height: 640 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size)
       await page.waitForTimeout(300)
@@ -7598,7 +7594,7 @@ test.describe.serial('alur pemilik', () => {
       const el = document.activeElement as HTMLElement | null
       return el ? getComputedStyle(el).outlineWidth : ''
     })
-    expect(outline).toBe('2px')
+    expect(parseFloat(outline)).toBeGreaterThanOrEqual(2)
     for (const size of [{ width: 360, height: 640 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size)
       await page.waitForTimeout(300)

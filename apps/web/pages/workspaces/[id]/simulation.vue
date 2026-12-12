@@ -47,7 +47,8 @@ const canInviteMembers = ref(false)
 const topic = ref<TrainingLessonId | 'overview'>('overview')
 const availableLessons = computed(() => trainingLessons.filter(item => {
   if (item.id === 'member') return canInviteMembers.value
-  if (item.id === 'stock') return canManageData.value && activeModules.value.includes('inventory.basic')
+  if (item.id === 'catalog-removal') return true
+  if (item.id === 'stock' || item.id === 'stock-out') return canManageData.value && activeModules.value.includes('inventory.basic')
   return canManageData.value
 }))
 const training = computed(() => availableLessons.value.find(item => item.id === topic.value))

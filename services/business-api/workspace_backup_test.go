@@ -13,7 +13,7 @@ func TestWorkspaceArchiveRestore(t *testing.T) {
 	if os.Getenv("UMNIA_WORKSPACE_BACKUP_DATABASE_URL") == "" {
 		t.Skip("archive QA database login required")
 	}
-	env := setupMasterData(t)
+	env := setupPayments(t)
 	t.Setenv("UMNIA_WORKSPACE_BACKUP_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	call := func(ws, scope, action, token, plan string, body []byte, want int) []byte {
 		t.Helper()
@@ -103,5 +103,29 @@ func TestWorkspaceArchiveRestore(t *testing.T) {
 	var kept, overwritten bool
 	if err := env.boot.QueryRow("SELECT EXISTS(SELECT FROM parties WHERE id=$1),EXISTS(SELECT FROM parties WHERE id=$2)", later, a).Scan(&kept, &overwritten); err != nil || !kept || overwritten {
 		t.Fatalf("unexpected final state %v %v %v", kept, overwritten, err)
+	}
+
+	draft, _, total := seedPaymentChain(t, env, "ARCH-PAY", "archive-pay")
+	code, proposal := proposePayment(t, env.srv, env.wsA, draft, env.ownerToken, "archive-p", map[string]string{
+		"amount_minor": total, "currency": "IDR", "method": "cash",
+	})
+	if code != http.StatusCreated {
+		t.Fatal(code, proposal)
+	}
+	code, payment := approvePayment(t, env.srv, env.wsA, draft, proposal["id"].(string), env.ownerToken, "archive-a")
+	if code != http.StatusCreated {
+		t.Fatal(code, payment)
+	}
+	finance := call(env.wsA, "finance.basic", "export", env.ownerToken, "", nil, 200)
+	if _, err := env.boot.Exec("DELETE FROM rental_payments WHERE workspace_id=$1 AND id=$2", env.wsA, payment["id"]); err != nil {
+		t.Fatal(err)
+	}
+	var recovery archiveReport
+	if err := json.Unmarshal(call(env.wsA, "finance.basic", "preview", env.ownerToken, "", finance, 200), &recovery); err != nil || recovery.Missing != 1 || !recovery.CanRestore {
+		t.Fatalf("payment preview: %+v error %v", recovery, err)
+	}
+	call(env.wsA, "finance.basic", "restore", env.ownerToken, recovery.Plan, finance, 200)
+	if _, paid, outstanding := totalsFromGET(t, env, draft); paid != total || outstanding != "0" {
+		t.Fatalf("restored payment: paid=%s outstanding=%s", paid, outstanding)
 	}
 }

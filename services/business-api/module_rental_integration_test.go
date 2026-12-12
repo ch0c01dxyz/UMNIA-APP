@@ -338,7 +338,7 @@ func TestRentalFreshSchema(t *testing.T) {
 			t.Fatalf("policy %s: want 1, got %d", want.policy, n)
 		}
 	}
-	if err := boot.QueryRow(`SELECT count(*) FROM pg_policies WHERE tablename = 'rental_contracts'`).Scan(&n); err != nil {
+	if err := boot.QueryRow(`SELECT count(*) FROM pg_policies WHERE tablename = 'rental_contracts' AND roles <> ARRAY['umnia_workspace_archive']::name[]`).Scan(&n); err != nil {
 		t.Fatalf("count policies: %v", err)
 	}
 	if n != 2 {

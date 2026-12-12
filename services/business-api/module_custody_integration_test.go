@@ -350,7 +350,7 @@ func TestCustodyFreshSchema(t *testing.T) {
 	// Kebijakan: tepat 3 (select/insert/update).
 	var n int
 	if err := boot.QueryRow(
-		`SELECT count(*) FROM pg_policies WHERE tablename = 'rental_custody'`).Scan(&n); err != nil {
+		`SELECT count(*) FROM pg_policies WHERE tablename = 'rental_custody' AND roles <> ARRAY['umnia_workspace_archive']::name[]`).Scan(&n); err != nil {
 		t.Fatalf("kebijakan rental_custody: %v", err)
 	}
 	if n != 3 {

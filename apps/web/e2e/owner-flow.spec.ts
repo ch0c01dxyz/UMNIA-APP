@@ -4688,9 +4688,9 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('link', { name: 'Lihat harga' }).click()
     await expect(page).toHaveURL(`/workspaces/${ws}/rental-prices/${draft.id}`)
     await expect(page.getByRole('heading', { name: 'Harga draf' })).toBeVisible()
-    await expect(page.getByText('Tarif: 150000 unit tarif · IDR per 24 jam')).toBeVisible()
+    await expect(page.getByText('Tarif: Rp 150.000,00 per 24 jam')).toBeVisible()
     await expect(page.getByText('2 unit 24 jam')).toBeVisible()
-    await expect(page.getByText('Total: 300000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Total: Rp 300.000,00')).toBeVisible()
     await expect(page.locator('section[aria-labelledby="quote-heading"]').getByText('Periode yang dicatat: mulai 2047-01-01T00:00:00Z; berakhir 2047-01-03T00:00:00Z (UTC)')).toBeVisible()
     await expect(page.getByText('Berlaku tarif: 2047-01-01T00:00:00Z sampai sebelum 2047-02-01T00:00:00Z (UTC)')).toBeVisible()
     await expect(page.getByText('Belum ada harga yang dicatat untuk draf ini.')).toBeVisible()
@@ -4701,7 +4701,7 @@ test.describe.serial('alur pemilik', () => {
     expect((await getFact(page, ws, draft.id, email)).status).toBe(404)
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
     await expect(page.getByRole('heading', { name: 'Harga tercatat' })).toBeVisible()
-    await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)
     const fact = await getFact(page, ws, draft.id, email)
     expect(fact.status).toBe(200)
@@ -4725,14 +4725,14 @@ test.describe.serial('alur pemilik', () => {
     const draft = await seedDraftOne(page.request, ws, token, customer.id, item.id, '2048-01-30T17:30:00Z', '2048-03-30T17:30:00Z')
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, email)
     await expect(page.getByText('2 unit bulan kalender')).toBeVisible()
-    await expect(page.getByText('Total: 700000 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Total: Rp 700.000,00')).toBeVisible()
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi pencatatan harga' })).toBeVisible()
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
     await expect(page.getByRole('heading', { name: 'Harga tercatat' })).toBeVisible()
     for (const view of ['rental-custody', 'rental-payments']) {
       await gotoAuthed(page, `/workspaces/${ws}/${view}/${draft.id}`, email)
-      await expect(page.getByText(/Harga yang dicatat: 700000.*2 × bulan kalender/)).toBeVisible()
+      await expect(page.getByText(/Harga yang dicatat: Rp 700\.000,00.*2 × bulan kalender/)).toBeVisible()
     }
   })
 
@@ -4789,7 +4789,7 @@ test.describe.serial('alur pemilik', () => {
     const recorded = await acceptPrice(page, ws, draftA.id, email, randomUUID(), quoteA.body.price_version_id, quoteA.body.total_minor)
     expect(recorded.status).toBe(201)
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
-    await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Hasil pencatatan tidak diketahui' })).toHaveCount(0)
     expect(countAudits(ws, 'agreed_price_recorded')).toBe(1)
@@ -4858,7 +4858,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page).toHaveURL(`/workspaces/${ws}/members`)
     await uiLogin(page, cashierEmail)
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, cashierEmail)
-    await expect(page.getByText('Tarif: 150000 unit tarif · IDR per 24 jam')).toBeVisible()
+    await expect(page.getByText('Tarif: Rp 150.000,00 per 24 jam')).toBeVisible()
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
     await expect(page.getByRole('alert')).toContainText('tidak punya izin mengelola data usaha')
@@ -4882,7 +4882,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page).toHaveURL(`/workspaces/${ws}/customers`)
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, email)
     await expect(page.getByRole('heading', { name: 'Harga draf' })).toBeVisible()
-    await expect(page.getByText('Tarif: 150000 unit tarif · IDR per 24 jam')).toBeVisible()
+    await expect(page.getByText('Tarif: Rp 150.000,00 per 24 jam')).toBeVisible()
   })
 
   test('harga draf: draf di luar 50 pertama butuh paging eksplisit; tanpa rantai otomatis', async ({ page }) => {
@@ -4950,7 +4950,7 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draftNoTariff.id}`, email)
     await expect(page.getByText('Belum ada tarif yang berlaku saat sewa dimulai.')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Lihat tarif' })).toBeVisible()
-    await expect(page.getByText('Total: 0 unit tarif')).toHaveCount(0)
+    await expect(page.getByText('Total: Rp 0,00')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)
     // Overflow: tarif maksimum × 2 unit melampaui int64.
     await seedPriceOne(page.request, ws, token, item.id, '2047-01-01T00:00:00Z', '2047-02-01T00:00:00Z', '9223372036854775807')
@@ -4958,17 +4958,17 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draftOverflow.id}`, email)
     await expect(page.getByText('total di luar batas yang dapat diwakili')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Lihat tarif' })).toBeVisible()
-    await expect(page.getByText('Total: 0 unit tarif')).toHaveCount(0)
+    await expect(page.getByText('Total: Rp 0,00')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)
   })
 
   test('harga draf: uang eksak di atas 2^53 + nol + maksimum; batas 24 jam mikrodetik', async ({ page }) => {
     const { email, ws, token, customer } = await priceSetup(page, 'hp7b')
     const cases: Array<{ tag: string, amount: string, from: string, to: string, unitsText: string, totalText: string }> = [
-      { tag: 'big', amount: '9007199254740993', from: '2047-01-01T00:00:00Z', to: '2047-01-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: 9007199254740993 unit tarif · IDR' },
-      { tag: 'zero', amount: '0', from: '2047-02-01T00:00:00Z', to: '2047-02-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: 0 unit tarif · IDR' },
-      { tag: 'max', amount: '9223372036854775807', from: '2047-03-01T00:00:00Z', to: '2047-03-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: 9223372036854775807 unit tarif · IDR' },
-      { tag: 'micro', amount: '150000', from: '2047-04-01T00:00:00Z', to: '2047-04-02T00:00:00.000001Z', unitsText: '2 unit 24 jam', totalText: 'Total: 300000 unit tarif · IDR' }
+      { tag: 'big', amount: '9007199254740993', from: '2047-01-01T00:00:00Z', to: '2047-01-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: Rp 9.007.199.254.740.993,00' },
+      { tag: 'zero', amount: '0', from: '2047-02-01T00:00:00Z', to: '2047-02-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: Rp 0,00' },
+      { tag: 'max', amount: '9223372036854775807', from: '2047-03-01T00:00:00Z', to: '2047-03-02T00:00:00Z', unitsText: '1 unit 24 jam', totalText: 'Total: Rp 9.223.372.036.854.775.807,00' },
+      { tag: 'micro', amount: '150000', from: '2047-04-01T00:00:00Z', to: '2047-04-02T00:00:00.000001Z', unitsText: '2 unit 24 jam', totalText: 'Total: Rp 300.000,00' }
     ]
     await uiLogin(page, email)
     for (let i = 0; i < cases.length; i++) {
@@ -5049,7 +5049,7 @@ test.describe.serial('alur pemilik', () => {
     const other = await acceptPrice(page, b.ws, draftB.id, b.email, randomUUID(), quoteB.body.price_version_id, quoteB.body.total_minor)
     expect(other.status).toBe(201)
     await page.getByRole('alert').getByRole('button', { name: 'Muat ulang harga' }).click()
-    await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Hasil pencatatan tidak diketahui' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)
@@ -5129,8 +5129,8 @@ test.describe.serial('alur pemilik', () => {
     )
     await page.locator('section[aria-labelledby="quote-heading"]').getByRole('button', { name: 'Muat ulang harga' }).click()
     await expect(page.getByText('Penawaran berubah sejak konfirmasi dibuka.')).toBeVisible()
-    await expect(page.getByText('Penawaran terbaru: 1999998 unit tarif · IDR')).toBeVisible()
-    await expect(page.getByText('Total: 300000 unit tarif · IDR').first()).toBeVisible()
+    await expect(page.getByText('Penawaran terbaru: Rp 1.999.998,00')).toBeVisible()
+    await expect(page.getByText('Total: Rp 300.000,00').first()).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
     // (b) Batal pra-POST membuang konfirmasi; panel dapat dibuka lagi lalu 201.
     await page.getByRole('button', { name: 'Batalkan' }).click()
@@ -5235,8 +5235,8 @@ test.describe.serial('alur pemilik', () => {
     psql(`UPDATE module_installations SET status='inactive', deactivated_at=now() WHERE workspace_id='${ws}' AND module_id='rental.basic'`)
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draftA.id}`, email)
-    await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
-    await expect(page.getByText('Tarif: 150000 unit tarif · IDR per 24 jam')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
+    await expect(page.getByText('Tarif: Rp 150.000,00 per 24 jam')).toBeVisible()
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draftB.id}`, email)
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
@@ -5270,7 +5270,7 @@ test.describe.serial('alur pemilik', () => {
       await page.setViewportSize(size)
       await uiLogin(page, email)
       await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, email)
-      await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
+      await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)
       await shot('01-price', 'recorded-fact-live', 'live', size.width)
     }
@@ -5393,13 +5393,13 @@ test.describe.serial('alur pemilik', () => {
     // ringkasan/kunci asli selamat, kandidat TIDAK tampil sebagai fakta.
     await expect(page.getByRole('heading', { name: 'Hasil pencatatan tidak diketahui' })).toBeVisible()
     await expect(page.getByText('Fakta yang dibaca memakai kunci yang sama tetapi tidak cocok dengan permintaan ini; pencatatan tetap tidak diketahui.')).toBeVisible()
-    await expect(page.getByText('Harga yang dicatat: 1998 unit tarif · IDR')).toHaveCount(0)
-    await expect(page.getByRole('alert').getByText('Total: 200 unit tarif · IDR')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 1.998,00')).toHaveCount(0)
+    await expect(page.getByRole('alert').getByText('Total: Rp 200,00')).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
     // GET asli berikutnya mengembalikan fakta cocok (kunci sama, total 200).
     await page.getByRole('alert').getByRole('button', { name: 'Muat ulang harga' }).click()
     await expect(page.getByRole('heading', { name: 'Harga tercatat' })).toBeVisible()
-    await expect(page.getByText('Harga yang dicatat: 200 unit tarif · IDR (2 × 24 jam @ 100 unit tarif · IDR)')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 200,00 (2 × 24 jam @ Rp 100,00)')).toBeVisible()
     expect(countAudits(ws, 'agreed_price_recorded')).toBe(1)
   })
 
@@ -5438,7 +5438,7 @@ test.describe.serial('alur pemilik', () => {
     const otherA = await acceptPrice(page, a.ws, draftA.id, a.email, randomUUID(), quoteA.body.price_version_id, quoteA.body.total_minor)
     expect(otherA.status).toBe(201)
     await page.locator('section[aria-labelledby="quote-heading"]').getByRole('button', { name: 'Muat ulang harga' }).click()
-    await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Hasil pencatatan tidak diketahui' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Catat harga ini' })).toHaveCount(0)
     releasePostA()
@@ -5446,7 +5446,7 @@ test.describe.serial('alur pemilik', () => {
     // POST lama 500 tidak boleh membangkitkan panel pemulihan tanpa attempt.
     await expect(page.getByRole('heading', { name: 'Hasil pencatatan tidak diketahui' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Harga tercatat' })).toHaveCount(0)
-    await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
     expect(postAttemptsA).toBe(1)
     expect(countAudits(a.ws, 'agreed_price_recorded')).toBe(1)
     await page.unrouteAll({ behavior: 'wait' })
@@ -5490,7 +5490,7 @@ test.describe.serial('alur pemilik', () => {
     await page.waitForTimeout(1000)
     await expect(page.getByRole('heading', { name: 'Harga tercatat' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Hasil pencatatan tidak diketahui' })).toHaveCount(0)
-    await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
     expect(postAttemptsB).toBe(1)
     expect(countAudits(b.ws, 'agreed_price_recorded')).toBe(1)
     await page.unrouteAll({ behavior: 'wait' })
@@ -5582,7 +5582,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${ws}/rental-custody/${draft.id}`))
     await expect(page.locator('h1')).toBeVisible()
     await expect(page.getByText('Belum ada serah terima untuk draf ini.')).toBeVisible()
-    await expect(page.getByText('Harga yang dicatat: 300000 unit tarif · IDR (2 × 24 jam @ 150000 unit tarif · IDR)')).toBeVisible()
+    await expect(page.getByText('Harga yang dicatat: Rp 300.000,00 (2 × 24 jam @ Rp 150.000,00)')).toBeVisible()
     await page.getByLabel('Unit').selectOption(asset.id)
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await expect(page.getByRole('heading', { name: 'Konfirmasi pembuatan hold' })).toBeVisible()

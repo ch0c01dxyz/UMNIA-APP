@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { billingPeriods, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
+import { billingPeriods, formatRateAmount, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
 // Serah terima unit workspace (GET custody / GET holds / POST holds /
 // POST handover / POST return untuk satu draft; GET koleksi 50 baris
 // hanya untuk konteks draf, GET holds 50 baris untuk hold yang hidup).
@@ -2020,7 +2020,7 @@ async function resendRet() {
           <p v-if="factLoading" role="status">Memuat harga yang dicatat…</p>
           <div v-else-if="fact">
             <p>
-              Harga yang dicatat: {{ fact.total_minor }} unit tarif · {{ fact.currency }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ fact.amount_minor }} unit tarif · {{ fact.currency }}), dicatat {{ fact.accepted_at }} (UTC).
+              Harga yang dicatat: {{ formatRateAmount(fact.total_minor, fact.currency) }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ formatRateAmount(fact.amount_minor, fact.currency) }}), dicatat {{ fact.accepted_at }} (UTC).
             </p>
             <p class="hint">
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan

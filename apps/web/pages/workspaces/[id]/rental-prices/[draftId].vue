@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { billingPeriods, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
+import { billingPeriods, formatRateAmount, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
 // Harga draf workspace (GET quote / POST accept-price / GET agreed-price
 // untuk satu draft; GET koleksi 50 baris hanya untuk konteks draf).
 // Halaman ini TIDAK membuat/mengubah draf, TIDAK memilih holds/aset,
@@ -1197,9 +1197,9 @@ async function resendAccept() {
           </div>
           <template v-else-if="quote">
             <p>
-              Tarif: {{ quote.amount_minor }} unit tarif · {{ quote.currency }} per {{ billingPeriods[quote.billing_period ?? 'day'].label }}<br>
+              Tarif: {{ formatRateAmount(quote.amount_minor, quote.currency) }} per {{ billingPeriods[quote.billing_period ?? 'day'].label }}<br>
               {{ quote.units }} unit {{ billingPeriods[quote.billing_period ?? 'day'].label }}<br>
-              Total: {{ quote.total_minor }} unit tarif · {{ quote.currency }}
+              Total: {{ formatRateAmount(quote.total_minor, quote.currency) }}
             </p>
             <p>Periode yang dicatat: mulai {{ quote.starts_at }}; berakhir {{ quote.ends_at }} (UTC)</p>
             <p>Berlaku tarif: {{ quote.valid_from }}<template v-if="quote.valid_to"> sampai sebelum {{ quote.valid_to }}</template> (UTC)</p>
@@ -1207,8 +1207,7 @@ async function resendAccept() {
             <p v-else-if="quote.billing_period === 'week'" class="hint">Satu minggu adalah 7 × 24 jam. Sisa periode dihitung satu minggu penuh.</p>
             <p v-else class="hint">
               Satu unit = 24 jam penuh; sisa waktu dihitung satu unit penuh; minimal 1 unit. Periode dihitung dari
-              selisih waktu UTC draft, bukan hari kalender lokal. Nilai tampil apa adanya sebagai unit tersimpan,
-              tanpa konversi mata uang.
+              selisih waktu mulai dan berakhirnya sewa.
             </p>
           </template>
           <p>
@@ -1221,7 +1220,7 @@ async function resendAccept() {
           <p v-if="factLoading" role="status">Memuat harga yang dicatat…</p>
           <div v-else-if="fact">
             <p>
-              Harga yang dicatat: {{ fact.total_minor }} unit tarif · {{ fact.currency }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ fact.amount_minor }} unit tarif · {{ fact.currency }}), dicatat {{ fact.accepted_at }} (UTC).
+              Harga yang dicatat: {{ formatRateAmount(fact.total_minor, fact.currency) }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ formatRateAmount(fact.amount_minor, fact.currency) }}), dicatat {{ fact.accepted_at }} (UTC).
             </p>
             <p class="hint">
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan
@@ -1247,7 +1246,7 @@ async function resendAccept() {
           </p>
           <div v-if="quoteChangedNotice" class="alert" role="alert">
             <p>{{ quoteChangedNotice }} Ringkasan di bawah tetap memakai penawaran yang dikonfirmasi.</p>
-            <p v-if="quoteChangedNew">Penawaran terbaru: {{ quoteChangedNew.total_minor }} unit tarif · {{ quoteChangedNew.currency }} ({{ quoteChangedNew.units }} × {{ billingPeriods[quoteChangedNew.billing_period ?? 'day'].label }} @ {{ quoteChangedNew.amount_minor }} unit tarif · {{ quoteChangedNew.currency }}).</p>
+            <p v-if="quoteChangedNew">Penawaran terbaru: {{ formatRateAmount(quoteChangedNew.total_minor, quoteChangedNew.currency) }} ({{ quoteChangedNew.units }} × {{ billingPeriods[quoteChangedNew.billing_period ?? 'day'].label }} @ {{ formatRateAmount(quoteChangedNew.amount_minor, quoteChangedNew.currency) }}).</p>
           </div>
           <div v-if="attempt && !unknownOutcome && conflict === null" class="alert" role="alert">
             <h3 ref="formAlert" tabindex="-1">Konfirmasi pencatatan harga</h3>
@@ -1256,10 +1255,10 @@ async function resendAccept() {
               mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC).
             </p>
             <p>
-              Tarif: {{ attempt.amountMinor }} unit tarif · {{ attempt.currency }} per {{ billingPeriods[attempt.billingPeriod].label }};
+              Tarif: {{ formatRateAmount(attempt.amountMinor, attempt.currency) }} per {{ billingPeriods[attempt.billingPeriod].label }};
               {{ attempt.units }} unit {{ billingPeriods[attempt.billingPeriod].label }}.
             </p>
-            <p>Total: {{ attempt.totalMinor }} unit tarif · {{ attempt.currency }}</p>
+            <p>Total: {{ formatRateAmount(attempt.totalMinor, attempt.currency) }}</p>
             <p>Berlaku tarif: {{ attempt.validFromIso }}<template v-if="attempt.validToIso"> sampai sebelum {{ attempt.validToIso }}</template> (UTC)</p>
             <p>
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan
@@ -1283,7 +1282,7 @@ async function resendAccept() {
             </p>
             <p v-if="attempt">
               Permintaan yang belum pasti: {{ attempt.customerLabel }} — {{ attempt.itemLabel }}. Periode yang dicatat:
-              mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC). Total: {{ attempt.totalMinor }} unit tarif · {{ attempt.currency }}.
+              mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC). Total: {{ formatRateAmount(attempt.totalMinor, attempt.currency) }}.
             </p>
             <p v-if="replayError" class="field-error">Kirim ulang ditolak: {{ replayError }}</p>
             <p v-if="settleError" class="field-error">{{ settleError }}</p>
@@ -1305,7 +1304,7 @@ async function resendAccept() {
             </p>
             <p v-if="attempt">
               Permintaan yang belum pasti: {{ attempt.customerLabel }} — {{ attempt.itemLabel }}. Periode yang dicatat:
-              mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC). Total: {{ attempt.totalMinor }} unit tarif · {{ attempt.currency }}.
+              mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC). Total: {{ formatRateAmount(attempt.totalMinor, attempt.currency) }}.
             </p>
             <p>
               <button type="button" class="btn btn-secondary" :disabled="refreshing || busy" @click="refreshReads('Harga gagal dimuat ulang. Coba muat ulang harga.')">Muat ulang harga</button>
@@ -1324,7 +1323,7 @@ async function resendAccept() {
             </p>
             <p v-if="attempt">
               Permintaan yang belum pasti: {{ attempt.customerLabel }} — {{ attempt.itemLabel }}. Periode yang dicatat:
-              mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC). Total: {{ attempt.totalMinor }} unit tarif · {{ attempt.currency }}.
+              mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC). Total: {{ formatRateAmount(attempt.totalMinor, attempt.currency) }}.
             </p>
             <p>
               <button type="button" class="btn btn-secondary" :disabled="refreshing || busy" @click="refreshReads('Harga gagal dimuat ulang. Coba muat ulang harga.')">Muat ulang harga</button>
@@ -1341,7 +1340,7 @@ async function resendAccept() {
           <h3 id="saved-heading" ref="savedHeading" tabindex="-1">Harga tercatat</h3>
           <p>
             Harga untuk <strong>{{ savedCustomerLabel }} — {{ savedItemLabel }}</strong> sudah tercatat:
-            {{ saved.total_minor }} unit tarif · {{ saved.currency }} ({{ saved.units }} × {{ billingPeriods[saved.billing_period ?? 'day'].label }} @ {{ saved.amount_minor }} unit tarif · {{ saved.currency }}),
+            {{ formatRateAmount(saved.total_minor, saved.currency) }} ({{ saved.units }} × {{ billingPeriods[saved.billing_period ?? 'day'].label }} @ {{ formatRateAmount(saved.amount_minor, saved.currency) }}),
             dicatat {{ saved.accepted_at }} (UTC).
           </p>
         </div>

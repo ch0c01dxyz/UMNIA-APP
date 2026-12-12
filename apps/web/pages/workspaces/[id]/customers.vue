@@ -1,17 +1,15 @@
 <script setup lang="ts">
-// Pelanggan workspace (GET/POST /workspaces/{id}/customers).
-// LIST+CREATE saja; tanpa edit/hapus/arsip/cari. Server otoritatif:
-// baca butuh view_workspace, simpan butuh manage_business_data; kasir
-// melihat formulir dan menerima 403 saat simpan (bukan disembunyikan).
-// Hanya 201 dengan baris yang valid yang mengonfirmasi simpan; create
-// TIDAK idempotent, jadi tidak ada ulang otomatis dan hasil tak
-// diketahui ditangani eksplisit (R1).
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
+import { formatRateAmount } from '~/lib/billingPeriod'
+import { exportExcel } from '~/lib/exportExcel'
+
+definePageMeta({ key: route => route.path })
 useHead({ title: 'Pelanggan — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface CustomerRow { id: string, workspace_id: string, type: string, display_name: string, created_at: string, updated_at: string }
+interface CustomerRow { id: string, workspace_id: string, type: string, display_name: string, created_at: string, updated_at: string, deposit_minor?: string }
+interface CustomerList { items: CustomerRow[], can_adjust_deposit?: boolean }
 
 const PAGE_LIMIT = 50
 const NAME_MAX_RUNES = 200
@@ -44,7 +42,24 @@ const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
 const items = ref<CustomerRow[]>([])
-const nextOffset = ref(0)
+const pageOffset = ref(0)
+const canAdjust = ref(false)
+const exporting = ref(false)
+const exportError = ref('')
+const selected = ref<CustomerRow | null>(null)
+const adjustmentBusy = ref(false)
+const adjustmentNotice = ref('')
+const direction = ref<'credit' | 'debit'>('credit')
+const amount = ref('')
+const reason = ref('')
+const review = ref<{ direction: 'credit' | 'debit', amount_minor: string, reason: string } | null>(null)
+const retryKey = ref('')
+const uncertain = ref(false)
+const adjustmentError = ref('')
+const reviewHeading = ref<HTMLElement>()
+const editorHeading = ref<HTMLElement>()
+const formatDeposit = (value?: string) => value != null && /^-?\d+$/.test(value) ? formatRateAmount(value, 'IDR') : 'Belum tersedia'
+const exportHeaders = ['Nama pelanggan', 'Saldo deposit (Rp)']
 const hasMore = ref(false)
 const loadingMore = ref(false)
 const loadMoreError = ref<string | null>(null)
@@ -96,7 +111,13 @@ onMounted(async () => {
   await load()
 })
 
-watch(wsId, async () => {
+watch([wsId, () => session?.token.value], async () => {
+  items.value = []
+  workspace.value = null
+  selected.value = review.value = null
+  canAdjust.value = uncertain.value = adjustmentBusy.value = exporting.value = false
+  adjustmentError.value = adjustmentNotice.value = exportError.value = ''
+  displayName.value = ''
   listGen++
   postGen++
   loadMoreGen++
@@ -106,8 +127,8 @@ watch(wsId, async () => {
   lockedPayload.value = ''
   saved.value = null
   unknownOutcome.value = false
-  await load()
-})
+  if (session?.token.value) await load()
+}, { flush: 'sync' })
 
 onUnmounted(() => {
   listGen++
@@ -130,11 +151,9 @@ async function load() {
     const ws = await apiFetch<Workspace>(s, `/api/workspaces/${wsId.value}`)
     if (stale(gen)) return
     workspace.value = ws.data
-    const list = await apiFetch<{ items: CustomerRow[] }>(s, `/api/workspaces/${wsId.value}/customers?limit=${PAGE_LIMIT}`)
+    const list = await readCustomers(0, PAGE_LIMIT + 1)
     if (stale(gen)) return
-    items.value = list.data.items
-    nextOffset.value = list.data.items.length
-    hasMore.value = list.data.items.length === PAGE_LIMIT
+    showPage(list, 0)
   } catch (err) {
     if (stale(gen)) return
     if (err instanceof ApiError && err.status === 401) {
@@ -153,27 +172,31 @@ async function load() {
   }
 }
 
-async function loadMore() {
+async function readCustomers(offset: number, limit: number) {
+  const query = 'limit=' + limit + (offset ? '&offset=' + offset : '')
+  const res = await apiFetch<CustomerList>(session, `/api/workspaces/${wsId.value}/customers?${query}`)
+  if (!Array.isArray(res.data?.items) || res.data.items.some(row => row.workspace_id !== wsId.value)) throw new Error('Invalid customer list')
+  return res.data
+}
+
+function showPage(list: CustomerList, offset: number) {
+  items.value = list.items.slice(0, PAGE_LIMIT)
+  pageOffset.value = offset
+  hasMore.value = list.items.length > PAGE_LIMIT
+  canAdjust.value = list.can_adjust_deposit === true
+}
+
+async function changePage(offset: number) {
   const s = session
-  if (!s || loadingMore.value || !hasMore.value) return
+  if (!s || loadingMore.value || offset < 0 || selected.value) return
   const gen = listGen
   const myLoad = ++loadMoreGen
-  const wantOffset = nextOffset.value
   loadingMore.value = true
   loadMoreError.value = null
   try {
-    const res = await apiFetch<{ items: CustomerRow[] }>(s, `/api/workspaces/${wsId.value}/customers?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
-    if (stale(gen)) return
-    const seen = new Set(items.value.map(i => i.id))
-    for (const row of res.data.items) {
-      if (!seen.has(row.id)) {
-        items.value.push(row)
-        seen.add(row.id)
-      }
-    }
-    // Kursor dari jumlah mentah yang diterima, bukan panjang render.
-    nextOffset.value = wantOffset + res.data.items.length
-    hasMore.value = res.data.items.length === PAGE_LIMIT
+    const list = await readCustomers(offset, PAGE_LIMIT + 1)
+    if (stale(gen) || myLoad !== loadMoreGen) return
+    showPage(list, offset)
   } catch (err) {
     if (stale(gen)) return
     if (err instanceof ApiError && err.status === 401) {
@@ -200,11 +223,9 @@ async function refreshListAfterSave() {
   loadMoreError.value = null
   reloadError.value = null
   try {
-    const list = await apiFetch<{ items: CustomerRow[] }>(s, `/api/workspaces/${wsId.value}/customers?limit=${PAGE_LIMIT}`)
+    const list = await readCustomers(0, PAGE_LIMIT + 1)
     if (stale(gen)) return
-    items.value = list.data.items
-    nextOffset.value = list.data.items.length
-    hasMore.value = list.data.items.length === PAGE_LIMIT
+    showPage(list, 0)
   } catch (err) {
     if (stale(gen)) return
     if (err instanceof ApiError && err.status === 401) {
@@ -213,6 +234,99 @@ async function refreshListAfterSave() {
     }
     reloadError.value = 'Data tersimpan, tetapi daftar gagal dimuat ulang. Coba muat ulang daftar.'
   }
+}
+
+async function downloadCustomers() {
+  if (exporting.value || !session) return
+  exporting.value = true
+  exportError.value = ''
+  const gen = postGen
+  const token = session.token.value
+  try {
+    const rows: string[][] = []
+    const seen = new Set<string>()
+    const batch = 100
+    for (let offset = 0; ; offset += batch) {
+      const list = await readCustomers(offset, batch)
+      if (stalePost(gen) || session.token.value !== token) return
+      for (const customer of list.items) {
+        if (seen.has(customer.id)) continue
+        seen.add(customer.id)
+        rows.push([customer.display_name, customer.deposit_minor ?? 'Belum tersedia'])
+      }
+      if (list.items.length < batch) break
+    }
+    await exportExcel('pelanggan', exportHeaders, rows)
+  } catch (e) {
+    if (stalePost(gen) || session.token.value !== token) return
+    if (e instanceof ApiError && e.status === 401) redirectToLogin(session, route.fullPath)
+    else exportError.value = e instanceof ApiError ? e.message : 'Ekspor pelanggan gagal. Coba lagi.'
+  } finally { if (!stalePost(gen)) exporting.value = false }
+}
+
+function openEditor(row: CustomerRow) {
+  if (!canAdjust.value || selected.value) return
+  selected.value = row
+  direction.value = 'credit'
+  amount.value = reason.value = adjustmentError.value = adjustmentNotice.value = ''
+  review.value = null
+  uncertain.value = false
+  nextTick(() => editorHeading.value?.focus())
+}
+
+function reviewAdjustment() {
+  if (!selected.value || adjustmentBusy.value || uncertain.value) return
+  const raw = amount.value.trim()
+  const value = raw.replaceAll('.', '')
+  if (!/^(?:[1-9]\d*|[1-9]\d{0,2}(?:\.\d{3})+)$/.test(raw) || BigInt(value) > 9223372036854775807n) {
+    adjustmentError.value = 'Isi jumlah rupiah positif tanpa pecahan.'
+    return
+  }
+  if (!reason.value.trim() || runeLen(reason.value.trim()) > 300) {
+    adjustmentError.value = 'Isi alasan koreksi hingga 300 karakter.'
+    return
+  }
+  if (direction.value === 'debit' && selected.value.deposit_minor != null && BigInt(value) > BigInt(selected.value.deposit_minor)) {
+    adjustmentError.value = 'Jumlah pengurangan melebihi saldo deposit pelanggan.'
+    return
+  }
+  adjustmentError.value = ''
+  retryKey.value = crypto.randomUUID()
+  review.value = { direction: direction.value, amount_minor: value, reason: reason.value.trim() }
+  nextTick(() => reviewHeading.value?.focus())
+}
+
+async function saveAdjustment() {
+  if (!review.value || !selected.value || !session || !canAdjust.value || adjustmentBusy.value) return
+  const customer = selected.value
+  const gen = postGen
+  adjustmentBusy.value = true
+  adjustmentError.value = ''
+  try {
+    const { data, status } = await apiFetch<{ id: string, customer_id: string, balance_minor: string }>(session,
+      `/api/workspaces/${wsId.value}/customers/${customer.id}/deposit-adjustments`, {
+        method: 'POST', body: review.value, idempotencyKey: retryKey.value
+      })
+    if (stalePost(gen)) return
+    if (![200, 201].includes(status) || !data?.id || data.customer_id !== customer.id || !/^\d+$/.test(data.balance_minor)) throw new Error('Invalid receipt')
+    const row = items.value.find(item => item.id === customer.id)
+    if (row) row.deposit_minor = data.balance_minor
+    adjustmentNotice.value = `Koreksi deposit ${customer.display_name} tersimpan. Saldo setelah koreksi ${formatDeposit(data.balance_minor)}.`
+    selected.value = review.value = null
+    uncertain.value = false
+  } catch (e) {
+    if (stalePost(gen)) return
+    if (e instanceof ApiError && e.status === 401) { redirectToLogin(session, route.fullPath); return }
+    if (e instanceof ApiError && [400, 403, 404, 409, 422].includes(e.status)) {
+      adjustmentError.value = e.message
+      review.value = null
+      uncertain.value = false
+      if (e.status === 403) canAdjust.value = false
+    } else {
+      uncertain.value = true
+      adjustmentError.value = 'Hasil koreksi belum diketahui. Periksa kembali dengan permintaan yang sama agar saldo tidak dikoreksi dua kali.'
+    }
+  } finally { if (!stalePost(gen)) adjustmentBusy.value = false }
 }
 
 // Hasil tak diketahui (jaringan/timeout/500/502, status sukses yang tak
@@ -397,18 +511,52 @@ async function resendCreate() {
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave">Muat ulang daftar</button>
           </p>
-          <p v-if="items.length === 0 && !reloadError" class="muted">Belum ada pelanggan.</p>
-          <ul v-else class="plain">
-            <li v-for="c in items" :key="c.id">{{ c.display_name }}</li>
-          </ul>
-          <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-          <p v-if="hasMore">
-            <button type="button" class="btn btn-secondary" :disabled="loadingMore" @click="loadMore">
-              {{ loadingMore ? 'Memuat…' : 'Muat lebih' }}
-            </button>
-          </p>
+          <WorkspaceDataTable caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canAdjust ? [...exportHeaders, 'Tindakan'] : exportHeaders">
+            <template #tools>
+              <button type="button" class="btn btn-secondary" :disabled="exporting || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
+            </template>
+            <tr v-for="c in items" :key="c.id">
+              <td>{{ c.display_name }}</td><td class="deposit-value">{{ formatDeposit(c.deposit_minor) }}</td>
+              <td v-if="canAdjust"><button class="btn btn-secondary" type="button" :disabled="!!selected || loadingMore" @click="openEditor(c)">Koreksi saldo<span class="sr-only"> {{ c.display_name }}</span></button></td>
+            </tr>
+          </WorkspaceDataTable>
+          <p v-if="!items.length && !reloadError" class="muted">Belum ada pelanggan.</p>
+          <p v-if="exportError || loadMoreError" class="alert" role="alert">{{ exportError || loadMoreError }}</p>
+          <nav v-if="items.length || pageOffset" class="customer-paging" aria-label="Halaman daftar pelanggan">
+            <button type="button" class="btn btn-secondary" :disabled="!pageOffset || loadingMore || !!selected" @click="changePage(pageOffset - PAGE_LIMIT)">Sebelumnya</button>
+            <span aria-live="polite">Halaman {{ Math.floor(pageOffset / PAGE_LIMIT) + 1 }}</span>
+            <button type="button" class="btn btn-secondary" :disabled="!hasMore || loadingMore || !!selected" @click="changePage(pageOffset + PAGE_LIMIT)">{{ loadingMore ? 'Memuat…' : 'Berikutnya' }}</button>
+          </nav>
+          <p v-if="adjustmentNotice" class="alert alert-ok" role="status">{{ adjustmentNotice }}</p>
+          <section v-if="selected" class="card deposit-editor" aria-labelledby="edit-saldo">
+            <h3 id="edit-saldo" ref="editorHeading" tabindex="-1">Koreksi saldo · {{ selected.display_name }}</h3>
+            <p>Saldo deposit saat ini <strong>{{ formatDeposit(selected.deposit_minor) }}</strong></p>
+            <p v-if="adjustmentError" class="alert" role="alert">{{ adjustmentError }}</p>
+            <form v-if="!review && canAdjust" @submit.prevent="reviewAdjustment">
+              <div class="field"><label for="deposit-direction">Jenis koreksi</label><select id="deposit-direction" v-model="direction"><option value="credit">Tambah saldo</option><option value="debit">Kurangi saldo</option></select></div>
+              <div class="field"><label for="deposit-amount">Jumlah koreksi (Rp)</label><input id="deposit-amount" v-model="amount" required maxlength="25" inputmode="numeric" placeholder="Contoh: 20.000"></div>
+              <div class="field"><label for="deposit-reason">Alasan koreksi</label><textarea id="deposit-reason" v-model="reason" required maxlength="300" rows="2"></textarea></div>
+              <button class="btn">Periksa koreksi</button>
+            </form>
+            <div v-if="review">
+              <h4 ref="reviewHeading" tabindex="-1">Konfirmasi koreksi deposit</h4>
+              <p>{{ review.direction === 'credit' ? 'Tambah' : 'Kurangi' }} saldo sebesar <strong>{{ formatDeposit(review.amount_minor) }}</strong>. Alasan: {{ review.reason }}</p>
+              <p>Koreksi ini akan dicatat dalam riwayat saldo pelanggan.</p>
+              <button type="button" class="btn" :disabled="adjustmentBusy" @click="saveAdjustment">{{ adjustmentBusy ? 'Menyimpan…' : uncertain ? 'Periksa kembali koreksi yang sama' : 'Simpan koreksi' }}</button>
+              <button v-if="!uncertain" class="btn btn-secondary" type="button" :disabled="adjustmentBusy" @click="review = null">Ubah isian</button>
+            </div>
+            <button v-if="!uncertain" class="btn btn-secondary" type="button" :disabled="adjustmentBusy" @click="selected = null">Tutup koreksi</button>
+          </section>
         </section>
       </template>
     </template>
   </main>
 </template>
+
+<style scoped>
+.deposit-value { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.customer-paging { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .75rem; margin-top: 1rem; }
+.customer-paging .btn, td .btn { margin: 0; }
+.deposit-editor button + button { margin-inline-start: .5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>

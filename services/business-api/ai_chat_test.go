@@ -87,8 +87,8 @@ func TestChatTextBoundsAndRedaction(t *testing.T) {
 			t.Fatal("malformed message accepted")
 		}
 	}
-	masked, ok := chatText("email a@example.com, token=abcdef, sk-1234567890", 1600)
-	if !ok || strings.Contains(masked, "example") || strings.Contains(masked, "abcdef") || strings.Contains(masked, "1234567890") {
+	masked, ok := chatText("email a@example.com, token=abcdef, sk-1234567890, PIN saya 654321, kata sandi saya adalah ujirahasia", 1600)
+	if !ok || strings.Contains(masked, "example") || strings.Contains(masked, "abcdef") || strings.Contains(masked, "1234567890") || strings.Contains(masked, "654321") || strings.Contains(masked, "ujirahasia") {
 		t.Fatal("sensitive text survived")
 	}
 }

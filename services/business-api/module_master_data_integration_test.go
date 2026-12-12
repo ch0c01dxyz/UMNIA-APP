@@ -163,29 +163,34 @@ func TestMasterDataFreshSchema(t *testing.T) {
 			t.Fatalf("hak runtime %s %s: want %v, got %v", p.table, p.action, p.want, got)
 		}
 	}
-	// Kebijakan: SELECT + INSERT terpisah di tiap tabel.
-	for _, want := range []struct{ table, policy, cmd string }{
-		{"parties", "parties_select", "SELECT"},
-		{"parties", "parties_insert", "INSERT"},
-		{"catalog_items", "catalog_items_select", "SELECT"},
-		{"catalog_items", "catalog_items_insert", "INSERT"},
-	} {
+	// Migration 027 confines maintenance policies to the dedicated editor role.
+	expectedPolicies := []struct{ table, policy, cmd, role string }{
+		{"parties", "parties_select", "SELECT", "public"},
+		{"parties", "parties_insert", "INSERT", "public"},
+		{"parties", "master_edit", "UPDATE", "umnia_master_editor"},
+		{"parties", "master_delete", "DELETE", "umnia_master_editor"},
+		{"catalog_items", "catalog_items_select", "SELECT", "public"},
+		{"catalog_items", "catalog_items_insert", "INSERT", "public"},
+		{"catalog_items", "master_edit", "UPDATE", "umnia_master_editor"},
+		{"catalog_items", "master_delete", "DELETE", "umnia_master_editor"},
+	}
+	for _, want := range expectedPolicies {
 		var n int
 		if err := boot.QueryRow(
-			`SELECT count(*) FROM pg_policies WHERE tablename = $1 AND policyname = $2 AND cmd = $3`,
-			want.table, want.policy, want.cmd).Scan(&n); err != nil {
+			`SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = $1 AND policyname = $2 AND cmd = $3 AND roles = ARRAY[$4::name]`,
+			want.table, want.policy, want.cmd, want.role).Scan(&n); err != nil {
 			t.Fatalf("cek policy %s: %v", want.policy, err)
 		}
 		if n != 1 {
-			t.Fatalf("policy %s %s: want 1, got %d", want.table, want.policy, n)
+			t.Fatalf("policy %s %s for %s: want 1, got %d", want.table, want.policy, want.role, n)
 		}
 	}
 	var n int
-	if err := boot.QueryRow(`SELECT count(*) FROM pg_policies WHERE tablename IN ('parties', 'catalog_items')`).Scan(&n); err != nil {
+	if err := boot.QueryRow(`SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('parties', 'catalog_items')`).Scan(&n); err != nil {
 		t.Fatalf("count policies: %v", err)
 	}
-	if n != 4 {
-		t.Fatalf("policies master data: want 4, got %d", n)
+	if n != len(expectedPolicies) {
+		t.Fatalf("policies master data: want %d, got %d", len(expectedPolicies), n)
 	}
 	// CHECK: parties 2 (type, display_name), catalog_items 4 (sku,
 	// name, unit, status) + 1 UNIQUE (workspace_id, sku). Migrasi 006
@@ -209,15 +214,15 @@ func TestMasterDataFreshSchema(t *testing.T) {
 			t.Fatalf("constraints %s: want CHECK %d + UNIQUE %d, got CHECK %d + UNIQUE %d", want.table, want.checks, want.unique, c, u)
 		}
 	}
-	// Seed izin: manage_business_data hanya owner + manager.
+	// Migration 029 also grants master data maintenance to operations staff.
 	var roles string
 	if err := boot.QueryRow(
 		`SELECT string_agg(role, ',' ORDER BY role) FROM role_permissions WHERE permission = 'manage_business_data'`,
 	).Scan(&roles); err != nil {
 		t.Fatalf("seed manage_business_data: %v", err)
 	}
-	if roles != "manager,owner" {
-		t.Fatalf("seed manage_business_data: want manager,owner, got %q", roles)
+	if roles != "manager,operations,owner" {
+		t.Fatalf("seed manage_business_data: want manager,operations,owner, got %q", roles)
 	}
 }
 
@@ -356,7 +361,7 @@ func TestMasterDataRLSAndPermissions(t *testing.T) {
 		_, _ = boot.Exec(`DELETE FROM parties WHERE workspace_id IN ($1, $2)`, wsA, wsB)
 	})
 
-	// has_permission langsung: manage_business_data hanya owner+manager;
+	// has_permission langsung untuk owner, manager, kasir dan nonanggota;
 	// view_workspace untuk ketiga role anggota, bukan nonmember.
 	for name, tc := range map[string]struct {
 		id   string

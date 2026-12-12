@@ -347,7 +347,12 @@ jobs:
       - name: Build operator CLI
         run: go build -o /tmp/grant-entitlement ./cmd/grant-entitlement
         working-directory: services/business-api
+      - name: Enable the dedicated login in the disposable archive test database
+        run: |
+          psql "$BUSINESS_BOOTSTRAP_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE umnia_workspace_archive LOGIN PASSWORD 'ci-test-archive'"
       - name: Test (integration gate)
+        env:
+          UMNIA_WORKSPACE_BACKUP_DATABASE_URL: postgres://umnia_workspace_archive:ci-test-archive@localhost:5432/umnia_test?sslmode=disable
         run: |
           test -n "$BUSINESS_DATABASE_URL" || { echo "BUSINESS_DATABASE_URL wajib di gate integrasi"; exit 1; }
           go test -v ./... 2>&1 | tee test.log

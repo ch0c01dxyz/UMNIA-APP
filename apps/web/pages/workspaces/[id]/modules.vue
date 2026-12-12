@@ -330,8 +330,7 @@ async function activate(id: ActivationModule) {
 .module-card p, .settings-link { font-size: .94rem; }
 .module-card .small { font-size: .8rem; }
 .module-card .ok { width: fit-content; border-radius: .375rem; padding: .2rem .55rem; background: var(--ok-bg); font-weight: 650; }
-.module-card .btn { margin: .5rem .2rem .25rem 0; padding: .55rem .75rem; color: #fff; background: #9e3a06; border-color: var(--link); border-radius: .45rem; }
-.module-card .btn-secondary { background: var(--surface); color: var(--link); }
+.module-card .btn { margin: .5rem .2rem .25rem 0; padding: .55rem .75rem; }
 .other-modules { margin-top: 1rem; padding: .4rem 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
 .other-modules summary { min-height: 44px; padding: .65rem 0; font-weight: 650; cursor: pointer; }
 @media (max-width: 52rem) {

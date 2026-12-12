@@ -397,7 +397,7 @@ async function submitCreate(resend = false) {
     submitLocked.value = false
     lockedPayload.value = ''
     items.value = []
-    nextOffset.value = 0
+    pageOffset.value = 0
     hasMore.value = false
     await nextTick()
     if (stalePost(gen)) return

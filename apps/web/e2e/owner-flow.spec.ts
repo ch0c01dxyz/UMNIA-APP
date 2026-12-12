@@ -1498,7 +1498,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('heading', { name: 'Pelanggan tersimpan' })).toBeVisible()
     expect(postAttempts).toBe(1)
     // Retry GET-only memulihkan daftar + kursor tanpa POST kedua.
-    await page.locator('section[aria-labelledby="list-heading"] button', { name: 'Muat ulang daftar' }).click()
+    await page.locator('section[aria-labelledby="list-heading"]').getByRole('button', { name: 'Muat ulang daftar' }).click()
     await expect(listItems(page)).toHaveCount(1)
     await expect(listItems(page).first()).toContainText('Retry Satu')
     await expect(page.getByRole('alert')).toHaveCount(0)
@@ -1539,7 +1539,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Belum ada barang.')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Barang tersimpan' })).toBeVisible()
     expect(postAttempts).toBe(1)
-    await page.locator('section[aria-labelledby="list-heading"] button', { name: 'Muat ulang daftar' }).click()
+    await page.locator('section[aria-labelledby="list-heading"]').getByRole('button', { name: 'Muat ulang daftar' }).click()
     await expect(listItems(page)).toHaveCount(1)
     await expect(listItems(page).first().getByRole('cell')).toContainText(['RTY-1', 'Barang Retry', 'pcs'])
     await expect(page.getByRole('alert')).toHaveCount(0)
@@ -4563,7 +4563,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
     await expect(page.getByRole('heading', { name: 'Draf tersimpan' })).toBeVisible()
     await expect(page.getByText('Periode yang dicatat: mulai 2047-01-01T00:00:00Z; berakhir 2047-02-01T00:00:00Z (UTC). Status: Draf.')).toBeVisible()
-    await expect(page.locator('section[aria-labelledby="list-heading"]').getByText('Periode yang dicatat: mulai 2047-01-01T00:00:00Z; berakhir 2047-02-01T00:00:00Z (UTC)')).toBeVisible()
+    await expect(listItems(page).first().getByRole('cell')).toContainText(['2047-01-01T00:00:00Z', '2047-02-01T00:00:00Z', 'Draf'])
     await expect(page.getByText('sampai sebelum')).toHaveCount(0)
     // Ringkasan pemulihan (unknown) memakai salinan netral yang sama.
     let postAttempts = 0

@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"testing"
+	"time"
 )
 
 func TestWorkspaceArchiveRestore(t *testing.T) {
@@ -15,28 +17,7 @@ func TestWorkspaceArchiveRestore(t *testing.T) {
 	}
 	env := setupPayments(t)
 	t.Setenv("UMNIA_WORKSPACE_BACKUP_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
-	call := func(ws, scope, action, token, plan string, body []byte, want int) []byte {
-		t.Helper()
-		req, err := http.NewRequest("POST", env.srv.URL+"/workspaces/"+ws+"/backup/"+scope+"/"+action, bytes.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Restore-Plan", plan)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		data, err := io.ReadAll(res.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.StatusCode != want {
-			t.Fatalf("%s: got %d want %d: %.200s", action, res.StatusCode, want, data)
-		}
-		return data
-	}
+	call := archiveTestClient(t, env)
 	makeCustomer := func(name string) string {
 		t.Helper()
 		code, row := createCustomer(t, env.srv, env.wsA, env.ownerToken, map[string]string{"display_name": name})
@@ -127,5 +108,118 @@ func TestWorkspaceArchiveRestore(t *testing.T) {
 	call(env.wsA, "finance.basic", "restore", env.ownerToken, recovery.Plan, finance, 200)
 	if _, paid, outstanding := totalsFromGET(t, env, draft); paid != total || outstanding != "0" {
 		t.Fatalf("restored payment: paid=%s outstanding=%s", paid, outstanding)
+	}
+}
+
+func archiveTestClient(t *testing.T, env *activationEnv) func(string, string, string, string, string, []byte, int) []byte {
+	t.Helper()
+	return func(ws, scope, action, token, plan string, body []byte, want int) []byte {
+		t.Helper()
+		req, err := http.NewRequest("POST", env.srv.URL+"/workspaces/"+ws+"/backup/"+scope+"/"+action, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Restore-Plan", plan)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != want {
+			t.Fatalf("%s: got %d want %d: %.200s", action, res.StatusCode, want, data)
+		}
+		return data
+	}
+}
+
+func TestWorkspaceArchiveTracking(t *testing.T) {
+	if os.Getenv("UMNIA_WORKSPACE_BACKUP_DATABASE_URL") == "" {
+		t.Skip("archive QA database login required")
+	}
+	env := setupAsset(t)
+	t.Setenv("UMNIA_WORKSPACE_BACKUP_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	call := archiveTestClient(t, env)
+	_, item := createCatalogItem(t, env.srv, env.wsA, env.ownerToken, map[string]string{"sku": "ARCH-STOCK", "name": "Asset", "unit": "pcs"})
+	id := item["id"].(string)
+	t.Cleanup(func() {
+		if _, err := env.boot.Exec("DELETE FROM inventory_items WHERE workspace_id=$1", env.wsA); err != nil {
+			t.Error(err)
+		}
+	})
+	exec := func(query string) {
+		t.Helper()
+		if _, err := env.boot.Exec(query, env.wsA, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const insertStock = "INSERT INTO inventory_items(workspace_id,catalog_item_id,unit) VALUES ($1,$2,'pcs')"
+	const insertAsset = "INSERT INTO physical_assets(workspace_id,catalog_item_id,serial) VALUES ($1,$2,'archive-asset')"
+	exec(insertStock)
+	stock := call(env.wsA, "inventory.basic", "export", env.ownerToken, "", nil, 200)
+	exec("DELETE FROM inventory_items WHERE workspace_id=$1 AND catalog_item_id=$2")
+	assertConflict := func(scope string, snap []byte) {
+		t.Helper()
+		var report archiveReport
+		if err := json.Unmarshal(call(env.wsA, scope, "preview", env.ownerToken, "", snap, 200), &report); err != nil {
+			t.Fatal(err)
+		}
+		if report.Conflicts != 1 || report.CanRestore {
+			t.Fatal(report)
+		}
+		call(env.wsA, scope, "restore", env.ownerToken, report.Plan, snap, 409)
+	}
+	exec(insertAsset)
+	assertConflict("inventory.basic", stock)
+	assets := call(env.wsA, "rental.basic", "export", env.ownerToken, "", nil, 200)
+	exec("DELETE FROM physical_assets WHERE workspace_id=$1 AND catalog_item_id=$2")
+	var before archiveReport
+	if err := json.Unmarshal(call(env.wsA, "rental.basic", "preview", env.ownerToken, "", assets, 200), &before); err != nil || !before.CanRestore || before.Missing != 1 {
+		t.Fatalf("initial plan %+v %v", before, err)
+	}
+	writer, err := env.boot.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.Exec(insertStock, env.wsA, id); err != nil {
+		t.Fatal(err)
+	}
+	// Commit the classification only after the restore is actually waiting for it.
+	var holderPID int
+	if err := writer.QueryRow("SELECT pg_backend_pid()").Scan(&holderPID); err != nil {
+		t.Fatal(err)
+	}
+	committed := make(chan error, 1)
+	go func() {
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			var waiting bool
+			err := env.boot.QueryRow("SELECT EXISTS(SELECT FROM pg_stat_activity WHERE usename='umnia_workspace_archive' AND $1=ANY(pg_blocking_pids(pid)))", holderPID).Scan(&waiting)
+			if err != nil {
+				committed <- err
+				return
+			}
+			if waiting {
+				committed <- writer.Commit()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		writer.Rollback()
+		committed <- errors.New("restore did not wait for the stock writer")
+	}()
+	call(env.wsA, "rental.basic", "restore", env.ownerToken, before.Plan, assets, 409)
+	if err := <-committed; err != nil {
+		t.Fatal(err)
+	}
+	assertConflict("rental.basic", assets)
+	var stockCount, assetCount int
+	if err := env.boot.QueryRow("SELECT (SELECT count(*) FROM inventory_items WHERE workspace_id=$1),(SELECT count(*) FROM physical_assets WHERE workspace_id=$1)", env.wsA).Scan(&stockCount, &assetCount); err != nil || stockCount != 1 || assetCount != 0 {
+		t.Fatalf("final tracking %d %d %v", stockCount, assetCount, err)
 	}
 }

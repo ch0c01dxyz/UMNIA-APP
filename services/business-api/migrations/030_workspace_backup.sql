@@ -34,9 +34,9 @@ END $$;
 -- checks still enforce consistency when the dedicated role appends missing data.
 
 CREATE OR REPLACE TRIGGER inventory_items_tracking BEFORE INSERT ON inventory_items
-    FOR EACH ROW WHEN (current_user <> 'umnia_workspace_archive') EXECUTE FUNCTION app.guard_stock_tracking();
+    FOR EACH ROW EXECUTE FUNCTION app.guard_stock_tracking();
 CREATE OR REPLACE TRIGGER physical_assets_tracking BEFORE INSERT ON physical_assets
-    FOR EACH ROW WHEN (current_user <> 'umnia_workspace_archive') EXECUTE FUNCTION app.guard_stock_tracking();
+    FOR EACH ROW EXECUTE FUNCTION app.guard_stock_tracking();
 CREATE OR REPLACE TRIGGER inherit_courier_date_basis BEFORE INSERT ON rental_late_fee_settings
     FOR EACH ROW WHEN (current_user <> 'umnia_workspace_archive') EXECUTE FUNCTION app.inherit_courier_date_basis();
 CREATE OR REPLACE TRIGGER guard_component_roster BEFORE INSERT ON asset_component_rosters

@@ -150,7 +150,9 @@ func archiveScope(scope string) []string {
 func archiveTransaction(ctx context.Context, db *sql.DB, ws, subject string, restore bool) (*sql.Tx, error) {
 	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 	if restore {
-		opts = &sql.TxOptions{Isolation: sql.LevelSerializable}
+		// Stock, payment and exchange writers use this same workspace lock. Reads
+		// following a lock wait must see what the previous holder committed.
+		opts = &sql.TxOptions{Isolation: sql.LevelReadCommitted}
 	}
 	tx, err := db.BeginTx(ctx, opts)
 	if err != nil {

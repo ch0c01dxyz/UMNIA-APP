@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -272,6 +273,24 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 				}
 			}
 		}
+		// Rental backups omit the finance timeline. Existing customer payments or
+		// adjustments can depend on the exchange offset or the customer's deposit.
+		if p.status == "missing" && name == "rental_exchanges" && !slices.Contains(tables, "rental_payment_proposals") {
+			customer := refs.contractCustomer[p.row.text("replacement_draft")]
+			var activity bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT FROM rental_payment_proposals p JOIN rental_contracts c
+					ON c.workspace_id=p.workspace_id AND c.id=p.rental_contract_id
+				WHERE p.workspace_id=$1 AND c.customer_id=$2
+			) OR EXISTS (SELECT FROM customer_deposit_adjustments WHERE workspace_id=$1 AND customer_id=$2)`, ws, customer).Scan(&activity)
+			if err != nil {
+				return report, err
+			}
+			if activity {
+				p.status = "conflict"
+				p.reason = "Pembayaran atau deposit pelanggan terkait perlu ditinjau sebelum memulihkan penukaran"
+			}
+		}
 		if p.status == "conflict" {
 			conflict = true
 		}
@@ -303,6 +322,9 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 				}
 				p.status = "conflict"
 				p.reason = "Referensi, kunci unik, atau ketentuan data tidak sesuai"
+				if pg.ConstraintName == "inventory_tracking_exclusive" {
+					p.reason = "Barang ini sudah menggunakan cara pencatatan stok yang berbeda di workspace"
+				}
 			} else {
 				normalized, err := json.Marshal(inserted)
 				if err != nil {

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 	"time"
 )
@@ -65,4 +67,43 @@ func TestPhysicalRentalExchange(t *testing.T) {
 	check(r.draftID, r.assetID, "returned", "150000", "100000")
 	check(high, a1, "returned", "50000", "100000")
 	check(low, a2, "out", "0", "100000")
+	t.Run("rental archive preserves later payment", func(t *testing.T) {
+		if os.Getenv("UMNIA_WORKSPACE_BACKUP_DATABASE_URL") == "" {
+			t.Skip("archive QA database login required")
+		}
+		t.Setenv("UMNIA_WORKSPACE_BACKUP_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+		call := archiveTestClient(t, env)
+		snap := call(env.wsA, "rental.basic", "export", env.ownerToken, "", nil, 200)
+		if _, err := env.boot.Exec("DELETE FROM rental_exchanges WHERE workspace_id=$1 AND replacement_draft=$2", env.wsA, high); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			for _, table := range []string{"rental_payments", "rental_payment_proposals"} {
+				if _, err := env.boot.Exec("DELETE FROM "+table+" WHERE workspace_id=$1", env.wsA); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		code, p := proposePayment(t, env.srv, env.wsA, high, env.ownerToken, "archive-payment", map[string]any{"amount_minor": "10000", "currency": "IDR", "method": "cash"})
+		if code != 201 {
+			t.Fatal(code, p)
+		}
+		code, p = approvePayment(t, env.srv, env.wsA, high, p["id"].(string), env.ownerToken, "archive-approve")
+		if code != 201 {
+			t.Fatal(code, p)
+		}
+		var report archiveReport
+		if err := json.Unmarshal(call(env.wsA, "rental.basic", "preview", env.ownerToken, "", snap, 200), &report); err != nil {
+			t.Fatal(err)
+		}
+		if report.Conflicts != 1 || report.CanRestore {
+			t.Fatal(report)
+		}
+		call(env.wsA, "rental.basic", "restore", env.ownerToken, report.Plan, snap, 409)
+		code, actual := getPayments(t, env.srv, env.wsA, high, env.ownerToken)
+		if code != 200 || actual["outstanding_minor"] != "190000" {
+			t.Fatal(code, actual)
+		}
+	})
+
 }

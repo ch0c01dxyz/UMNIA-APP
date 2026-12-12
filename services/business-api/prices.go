@@ -130,6 +130,7 @@ type priceRow struct {
 }
 
 type priceDTO struct {
+	ItemLabel       string  `json:"item_label,omitempty"`
 	BillingPeriod   string  `json:"billing_period"`
 	ID              string  `json:"id"`
 	WorkspaceID     string  `json:"workspace_id"`
@@ -158,10 +159,11 @@ func priceToDTO(p priceRow) priceDTO {
 
 const priceColumns = `id, workspace_id, catalog_item_id, price_list_id, client_request_id, valid_from, valid_to, recorded_at, amount_minor, currency, billing_period`
 
-func scanPriceRow(row interface{ Scan(...any) error }) (priceRow, error) {
+func scanPriceRow(row interface{ Scan(...any) error }, extra ...any) (priceRow, error) {
 	var p priceRow
-	err := row.Scan(&p.ID, &p.WorkspaceID, &p.CatalogItemID, &p.PriceListID, &p.ClientRequestID,
-		&p.ValidFrom, &p.ValidTo, &p.RecordedAt, &p.AmountMinor, &p.Currency, &p.BillingPeriod)
+	dest := []any{&p.ID, &p.WorkspaceID, &p.CatalogItemID, &p.PriceListID, &p.ClientRequestID,
+		&p.ValidFrom, &p.ValidTo, &p.RecordedAt, &p.AmountMinor, &p.Currency, &p.BillingPeriod}
+	err := row.Scan(append(dest, extra...)...)
 	return p, err
 }
 
@@ -363,7 +365,7 @@ func (s *server) handleCreatePrice(w http.ResponseWriter, r *http.Request) {
 		err = tx.QueryRow(
 			`SELECT EXISTS(SELECT 1 FROM price_versions
 		 WHERE workspace_id = $1 AND catalog_item_id = $2 AND price_list_id = 'standard'
-		   AND valid_to IS NOT NULL AND tstzrange(valid_from, valid_to, '[)') && tstzrange($3, $4, '[)'))`,
+		   AND retired_at IS NULL AND valid_to IS NOT NULL AND tstzrange(valid_from, valid_to, '[)') && tstzrange($3, $4, '[)'))`,
 			wsID, itemID, validFrom, validTo).Scan(&overlaps)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "transaksi gagal")
@@ -419,7 +421,7 @@ func (s *server) handleListPrices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	itemID := r.PathValue("item_id")
-	if !isValidUUID(itemID) {
+	if itemID != "" && !isValidUUID(itemID) {
 		writeError(w, http.StatusBadRequest, "id barang tidak valid")
 		return
 	}
@@ -450,23 +452,29 @@ func (s *server) handleListPrices(w http.ResponseWriter, r *http.Request) {
 	// Keberadaan item dicek eksplisit supaya hilang/lintas-tenant →
 	// 404 identik, bukan list kosong; status arsip TIDAK diperiksa
 	// di sini (histori harga item yang diarsipkan tetap terbaca).
-	var found string
-	err = tx.QueryRow(
-		`SELECT id FROM catalog_items WHERE workspace_id = $1 AND id = $2`,
-		wsID, itemID).Scan(&found)
-	if err == sql.ErrNoRows {
-		writeError(w, http.StatusNotFound, "barang tidak ditemukan")
-		return
+	query := `SELECT ` + priceColumns + `, (SELECT sku || ' — ' || name FROM catalog_items c WHERE c.id=p.catalog_item_id AND c.workspace_id=p.workspace_id)
+		FROM price_versions p WHERE workspace_id=$1 AND retired_at IS NULL`
+	args := []any{wsID, limit, offset}
+	if itemID != "" {
+		var found string
+		err = tx.QueryRow("SELECT id FROM catalog_items WHERE workspace_id=$1 AND id=$2", wsID, itemID).Scan(&found)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "barang tidak ditemukan")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "daftar harga gagal dibaca")
+			return
+		}
+		query += " AND catalog_item_id=$4"
+		args = append(args, itemID)
 	}
+	canManage, err := s.hasPermission(tx, wsID, subject, "manage_business_data")
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "daftar harga gagal dibaca")
+		writeError(w, 500, "izin gagal diperiksa")
 		return
 	}
-	rows, err := tx.Query(
-		`SELECT `+priceColumns+`
-		 FROM price_versions WHERE workspace_id = $1 AND catalog_item_id = $2
-		 ORDER BY valid_from, id LIMIT $3 OFFSET $4`,
-		wsID, itemID, limit, offset)
+	rows, err := tx.Query(query+" ORDER BY valid_from,id LIMIT $2 OFFSET $3", args...)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "daftar harga gagal dibaca")
 		return
@@ -474,18 +482,21 @@ func (s *server) handleListPrices(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []priceDTO{}
 	for rows.Next() {
-		p, err := scanPriceRow(rows)
+		var label string
+		p, err := scanPriceRow(rows, &label)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "daftar harga gagal dibaca")
 			return
 		}
-		items = append(items, priceToDTO(p))
+		dto := priceToDTO(p)
+		dto.ItemLabel = label
+		items = append(items, dto)
 	}
 	if err := rows.Err(); err != nil {
 		writeError(w, http.StatusInternalServerError, "daftar harga gagal dibaca")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "can_manage": canManage})
 }
 
 type quoteDTO struct {

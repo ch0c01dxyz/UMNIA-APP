@@ -20,7 +20,7 @@ import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 useHead({ title: 'Tarif — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface PriceRow { id: string, workspace_id: string, catalog_item_id: string, price_list_id: string, client_request_id: string, valid_from: string, valid_to: string | null, billing_period: BillingPeriod, amount_minor: string, currency: string, created_at: string, updated_at: string }
+interface PriceRow { item_label?: string, id: string, workspace_id: string, catalog_item_id: string, price_list_id: string, client_request_id: string, valid_from: string, valid_to: string | null, billing_period: BillingPeriod, amount_minor: string, currency: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 
 const periodLabels: Record<BillingPeriod, string> = { day: 'Harian', week: 'Mingguan', month: 'Bulanan' }
@@ -178,6 +178,13 @@ const catalogStarted = ref(false)
 const catalogById = computed(() => new Map(catalogRows.value.map(r => [r.id, r])))
 
 const selectedItemId = ref('')
+const listPath = computed(() => selectedItemId.value
+  ? `/api/workspaces/${wsId.value}/catalog/items/${selectedItemId.value}/prices`
+  : `/api/workspaces/${wsId.value}/prices`)
+const canManage = ref(false)
+const editingRow = ref<PriceRow | null>(null)
+const removing = ref(false)
+const changedNotice = ref('')
 const itemNotFound = ref(false)
 const itemArchived = ref(false)
 const scheduled = ref(false)
@@ -266,6 +273,10 @@ function stalePost(gen: number) {
 // halaman pengganti. Sesi dipertahankan — 403 bukan 401. Berbeda dengan
 // POST 403 (formDenied) yang mempertahankan isian/daftar/sesi pembaca.
 function denyRead(message: string) {
+  readDenied.value = true
+  editingRow.value = null
+  canManage.value = false
+  changedNotice.value = ''
   listGen++
   postGen++
   loadMoreGen++
@@ -313,7 +324,6 @@ function denyRead(message: string) {
   // yang lama tidak bisa lagi mematikan loading — tanpa baris ini
   // "Memuat…" bertahan selamanya di atas penolakan.
   loading.value = false
-  readDenied.value = true
   pageError.value = message
 }
 
@@ -327,6 +337,11 @@ onMounted(async () => {
 })
 
 watch(wsId, async () => {
+  workspace.value = null
+  editingRow.value = null
+  canManage.value = false
+  changedNotice.value = ''
+  items.value = []
   listGen++
   postGen++
   loadMoreGen++
@@ -394,7 +409,10 @@ async function load() {
     catalogStarted.value = true
     await loadCatalogPage()
   }
-  if (!stale(gen)) loading.value = false
+  if (!stale(gen)) {
+    loading.value = false
+    await loadPricesPage(gen)
+  }
 }
 
 // Satu halaman katalog (100 baris). Tanpa rantai otomatis: pemanggil
@@ -450,7 +468,9 @@ async function loadCatalogPage() {
 // Ganti barang: riwayat/kursor/hasil barang lama dibersihkan tanpa
 // memuat ulang katalog; halaman pertama barang baru dimuat.
 watch(selectedItemId, async (next, prev) => {
-  if (next === prev) return
+  if (next === prev || !workspace.value || readDenied.value) return
+  editingRow.value = null
+  changedNotice.value = ''
   listGen++
   loadMoreGen++
   loadingMore.value = false
@@ -467,21 +487,20 @@ watch(selectedItemId, async (next, prev) => {
   itemError.value = null
   formError.value = null
   formDenied.value = null
-  if (!next) return
   await loadPricesPage(listGen)
-})
+}, { flush: 'sync' })
 
 async function loadPricesPage(gen: number) {
   const s = session
-  if (!s || !selectedItemId.value) return
-  const itemId = selectedItemId.value
+  if (!s) return
   // Ganti barang adalah pemuatan daftar: tampilkan "Memuat daftar…" selama
   // GET tertunda, bukan daftar kosong atau area kosong.
   refreshing.value = true
   try {
-    const list = await apiFetch<{ items: PriceRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items/${itemId}/prices?limit=${PAGE_LIMIT}`)
+    const list = await apiFetch<{ items: PriceRow[], can_manage?: boolean }>(s, `${listPath.value}?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
     validateHistory(list.data.items)
+    canManage.value = list.data.can_manage === true
     items.value = list.data.items
     pageOffset.value = 0
     nextOffset.value = list.data.items.length
@@ -518,15 +537,14 @@ async function loadPricesPage(gen: number) {
 
 async function loadMore(back = false) {
   const s = session
-  if (!s || loadingMore.value || (back ? pageOffset.value === 0 : !hasMore.value) || !selectedItemId.value) return
+  if (!s || loadingMore.value || (back ? pageOffset.value === 0 : !hasMore.value)) return
   const gen = listGen
   const myLoad = ++loadMoreGen
   const wantOffset = back ? Math.max(0, pageOffset.value - PAGE_LIMIT) : nextOffset.value
-  const itemId = selectedItemId.value
   loadingMore.value = true
   loadMoreError.value = null
   try {
-    const res = await apiFetch<{ items: PriceRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items/${itemId}/prices?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
+    const res = await apiFetch<{ items: PriceRow[], can_manage?: boolean }>(s, `${listPath.value}?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
     if (stale(gen)) return
     validateHistory(res.data.items)
     if (!back && res.data.items.length === 0) {
@@ -568,7 +586,7 @@ async function loadMore(back = false) {
 // tanpa klaim riwayat kosong; katalog tidak ikut dimuat ulang.
 async function refreshPrices(failureMessage: string) {
   const s = session
-  if (!s || !selectedItemId.value) return
+  if (!s) return
   const gen = ++listGen
   // Reset riwayat yang koheren: muat-lebih lama dibatalkan kepemilikannya
   // dan flag-nya dibersihkan supaya paginasi baru tetap bisa dipakai.
@@ -577,11 +595,11 @@ async function refreshPrices(failureMessage: string) {
   loadMoreError.value = null
   reloadError.value = null
   refreshing.value = true
-  const itemId = selectedItemId.value
   try {
-    const list = await apiFetch<{ items: PriceRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items/${itemId}/prices?limit=${PAGE_LIMIT}`)
+    const list = await apiFetch<{ items: PriceRow[], can_manage?: boolean }>(s, `${listPath.value}?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
     validateHistory(list.data.items)
+    canManage.value = list.data.can_manage === true
     items.value = list.data.items
     pageOffset.value = 0
     nextOffset.value = list.data.items.length
@@ -922,9 +940,20 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
-const tableHeaders = ['Harga', 'Periode', 'Berlaku sejak (UTC)', 'Berakhir (UTC)']
+function changeRate(row: PriceRow, remove: boolean) {
+  changedNotice.value = ''
+  removing.value = remove
+  editingRow.value = row
+}
+async function finishChange() {
+  editingRow.value = null
+  saved.value = null
+  changedNotice.value = removing.value ? 'Tarif dihapus.' : 'Perubahan tarif tersimpan.'
+  await refreshPrices('Gagal memperbarui daftar tarif. Silakan muat ulang.')
+}
+const tableHeaders = ['Barang', 'Harga', 'Periode', 'Berlaku sejak (UTC)', 'Berakhir (UTC)']
 function exportCells(row: PriceRow): string[] {
-  return [formatRateAmount(row.amount_minor, row.currency), periodLabels[row.billing_period], row.valid_from, row.valid_to ?? 'Sampai diganti']
+  return [row.item_label || catalogLabel(row.catalog_item_id), formatRateAmount(row.amount_minor, row.currency), periodLabels[row.billing_period], row.valid_from, row.valid_to ?? 'Sampai diganti']
 }
 </script>
 
@@ -1149,8 +1178,9 @@ function exportCells(row: PriceRow): string[] {
 
         <section class="card" aria-labelledby="list-heading">
           <h2 id="list-heading">Riwayat tarif</h2>
-          <p v-if="!selectedItemId" class="muted">Pilih barang dulu untuk melihat tarif.</p>
-          <template v-else-if="itemNotFound">
+          <p v-if="!selectedItemId" class="muted">Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.</p>
+          <p v-if="changedNotice" role="status">{{ changedNotice }}</p>
+          <template v-if="itemNotFound">
             <p class="alert" role="alert">Barang tidak ditemukan di workspace ini.</p>
           </template>
           <template v-else>
@@ -1160,13 +1190,18 @@ function exportCells(row: PriceRow): string[] {
             </p>
             <p v-if="refreshing" role="status">Memuat daftar…</p>
             <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
-            <WorkspaceDataTable v-else caption="Riwayat tarif" :headers="tableHeaders">
-            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/catalog/items/${selectedItemId}/prices`" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
+            <WorkspaceDataTable v-else caption="Riwayat tarif" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
+            <template #tools><TableExcelButton :path="listPath" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
             <tr v-for="row in items" :key="row.id">
+                <td>{{ row.item_label || catalogLabel(row.catalog_item_id) }}</td>
                 <td>{{ formatRateAmount(row.amount_minor, row.currency) }}</td>
                 <td>{{ periodLabels[row.billing_period] }}</td>
                 <td>{{ row.valid_from }}</td>
                 <td>{{ row.valid_to ?? 'Sampai diganti' }}</td>
+                <td v-if="canManage">
+                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, false)">Edit</button>
+                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button>
+                </td>
             </tr>
           </WorkspaceDataTable>
             <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
@@ -1175,6 +1210,7 @@ function exportCells(row: PriceRow): string[] {
         </section>
       </template>
     </template>
+    <PriceChangeDialog v-if="editingRow" :key="editingRow.id" :row="editingRow" :item-label="editingRow.item_label || catalogLabel(editingRow.catalog_item_id)" :remove="removing" @close="editingRow = null" @saved="finishChange" />
   </main>
 </template>
 

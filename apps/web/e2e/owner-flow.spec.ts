@@ -2688,15 +2688,16 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Belum ada tarif.')).toHaveCount(0)
     await page.getByLabel('Barang').selectOption(item.id)
     await expect(page.getByText('Belum ada tarif.')).toBeVisible()
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2032-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2032-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('150000')
+    await page.getByLabel('Harga per periode').fill('150000')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Tarif tersimpan' })).toBeVisible()
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('saved-heading')
     await expect(listItems(page)).toHaveCount(1)
-    await expect(listItems(page).first()).toContainText('150000 unit tarif · IDR')
+    await expect(listItems(page).first()).toContainText('Rp 150.000,00')
     await expect(listItems(page).first()).toContainText('2032-01-01T00:00:00Z')
     await expect(listItems(page).first()).toContainText('2032-02-01T00:00:00Z')
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
@@ -2712,6 +2713,27 @@ test.describe.serial('alur pemilik', () => {
     expect(rows[0].client_request_id).not.toBe('')
   })
 
+  test('tarif bulanan berlaku sejak tersimpan tanpa tanggal jadwal', async ({ page }) => {
+    const { email, ws, token } = await r1Setup(page, 'monthly-rate')
+    await seedItems(page.request, ws, token, 1, 'MONTH')
+    const item = await catalogItemBySku(page, ws, 'MONTH-1', email)
+    await gotoAuthed(page, `/workspaces/${ws}/prices`, email)
+    await page.getByLabel('Barang').selectOption(item.id)
+    await expect(page.getByLabel('Mulai (UTC)')).toHaveCount(0)
+    await expect(page.getByLabel('Berakhir (UTC)')).toHaveCount(0)
+    await page.getByLabel('Periode sewa').selectOption('month')
+    await page.getByLabel('Harga per periode').fill('10000')
+    await expect(page.getByLabel('Mata uang')).toHaveValue('IDR')
+    const request = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/prices'))
+    await page.getByRole('button', { name: 'Simpan tarif' }).click()
+    expect((await request).postDataJSON()).toEqual({ amount_minor: '10000', currency: 'IDR', billing_period: 'month' })
+    await expect(page.getByRole('heading', { name: 'Tarif tersimpan' })).toBeVisible()
+    const rate = listItems(page).first()
+    await expect(rate).toContainText('Rp 10.000,00')
+    await expect(rate).toContainText('Bulanan')
+    await expect(rate).toContainText('sampai diganti')
+  })
+
   test('tarif: validasi 400 per-field + batas amount/currency', async ({ page, request }) => {
     const item = await catalogItemBySku(page, wsPrices, 'TRF-1')
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
@@ -2723,15 +2745,15 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.locator('#price-amount-error')).toContainText('wajib diisi')
     for (const bad of ['01', '-5', '1.5', '1e3', ' 150']) {
-      await page.getByLabel('Nilai tarif (unit tersimpan)').fill(bad)
+      await page.getByLabel('Harga per periode').fill(bad)
       await page.getByRole('button', { name: 'Simpan tarif' }).click()
       await expect(page.locator('#price-amount-error')).toContainText('bilangan bulat')
     }
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('9223372036854775808')
+    await page.getByLabel('Harga per periode').fill('9223372036854775808')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.locator('#price-amount-error')).toContainText('paling besar')
     // Mata uang: huruf kecil, terlalu pendek/panjang.
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('150000')
+    await page.getByLabel('Harga per periode').fill('150000')
     for (const bad of ['idr', 'ID', 'IDRR']) {
       await page.getByLabel('Mata uang').fill(bad)
       await page.getByRole('button', { name: 'Simpan tarif' }).click()
@@ -2739,6 +2761,7 @@ test.describe.serial('alur pemilik', () => {
     }
     await page.getByLabel('Mata uang').fill('IDR')
     // Waktu: akhir sebelum awal, akhir sama dengan awal.
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2032-03-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2032-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
@@ -2785,9 +2808,10 @@ test.describe.serial('alur pemilik', () => {
     expect(zone).not.toBe('UTC')
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
     await page.getByLabel('Barang').selectOption(item.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2033-03-15T10:30')
     await page.getByLabel('Berakhir (UTC)').fill('2033-04-15T10:30')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('250000')
+    await page.getByLabel('Harga per periode').fill('250000')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Tarif tersimpan' })).toBeVisible()
@@ -2799,12 +2823,12 @@ test.describe.serial('alur pemilik', () => {
     // tanpa clamp (isian dipertahankan, bukan digeser).
     await page.getByLabel('Mulai (UTC)').fill('9999-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('9999-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('1')
+    await page.getByLabel('Harga per periode').fill('1')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Tarif tersimpan' })).toBeVisible()
     await page.getByLabel('Mulai (UTC)').fill('0026-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('0026-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('1')
+    await page.getByLabel('Harga per periode').fill('1')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.locator('#price-from-error')).toContainText('tidak boleh di masa lalu')
     expect(await page.getByLabel('Mulai (UTC)').inputValue()).toBe('0026-01-01T00:00')
@@ -2821,7 +2845,7 @@ test.describe.serial('alur pemilik', () => {
       el.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await page.getByLabel('Berakhir (UTC)').fill('2033-06-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('1')
+    await page.getByLabel('Harga per periode').fill('1')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.locator('#price-from-error')).toBeVisible()
     expect(posts).toBe(0)
@@ -2835,8 +2859,8 @@ test.describe.serial('alur pemilik', () => {
     expect(sub.status()).toBe(201)
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
     await page.getByLabel('Barang').selectOption(item.id)
-    await expect(listItems(page).filter({ hasText: '777 unit tarif' }).first()).toContainText('2033-06-01T10:30:45.123456Z')
-    await expect(listItems(page).filter({ hasText: '777 unit tarif' }).first()).toContainText('2033-07-01T10:30:45.123456Z')
+    await expect(listItems(page).filter({ hasText: 'Rp 777,00' }).first()).toContainText('2033-06-01T10:30:45.123456Z')
+    await expect(listItems(page).filter({ hasText: 'Rp 777,00' }).first()).toContainText('2033-07-01T10:30:45.123456Z')
   })
 
   test('tarif: adjacency 201 + overlap 409 + no-backdate 400 tanpa clamp', async ({ page }) => {
@@ -2845,9 +2869,10 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
     await page.getByLabel('Barang').selectOption(item.id)
     const create = async (from: string, to: string, amount: string) => {
+      await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
       await page.getByLabel('Mulai (UTC)').fill(from)
       await page.getByLabel('Berakhir (UTC)').fill(to)
-      await page.getByLabel('Nilai tarif (unit tersimpan)').fill(amount)
+      await page.getByLabel('Harga per periode').fill(amount)
       await page.getByLabel('Mata uang').fill('IDR')
       await page.getByRole('button', { name: 'Simpan tarif' }).click()
     }
@@ -2859,7 +2884,7 @@ test.describe.serial('alur pemilik', () => {
     // Tumpang tindih: 409 interval, isian dipertahankan, tanpa baris baru.
     await create('2035-01-15T00:00', '2035-03-01T00:00', '300')
     await expect(page.getByRole('alert')).toContainText('interval harga bertabrakan')
-    expect(await page.getByLabel('Nilai tarif (unit tersimpan)').inputValue()).toBe('300')
+    expect(await page.getByLabel('Harga per periode').inputValue()).toBe('300')
     expect((await listPriceRows(page, wsPrices, item.id)).length).toBe(before + 2)
     // Masa lalu: 400 tanpa clamp — nilai tidak digeser ke masa kini.
     await create('2020-01-01T00:00', '2020-02-01T00:00', '400')
@@ -2892,16 +2917,17 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(item.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2036-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2036-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('500')
+    await page.getByLabel('Harga per periode').fill('500')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('mungkin sudah tersimpan')
     // Isian + ringkasan beku dipertahankan; field/picker terkunci.
-    await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toHaveValue('500')
-    await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toBeDisabled()
+    await expect(page.getByLabel('Harga per periode')).toHaveValue('500')
+    await expect(page.getByLabel('Harga per periode')).toBeDisabled()
     await expect(page.getByLabel('Barang')).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' })).toBeVisible()
@@ -2923,7 +2949,7 @@ test.describe.serial('alur pemilik', () => {
     expect(postAttempts).toBe(1)
     // GET-only refresh membuktikan baris ada tanpa POST baru.
     await page.locator('section[aria-labelledby="add-heading"]').getByRole('button', { name: 'Muat ulang daftar' }).click()
-    await expect(listItems(page).filter({ hasText: '500 unit tarif' })).toHaveCount(1)
+    await expect(listItems(page).filter({ hasText: 'Rp 500,00' })).toHaveCount(1)
     expect(postAttempts).toBe(1)
     // Kirim lagi dengan kunci SAMA: replay 200 mengonfirmasi baris yang
     // sama, tanpa tulis kedua.
@@ -2979,9 +3005,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(item.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2037-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2037-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('600')
+    await page.getByLabel('Harga per periode').fill('600')
     await page.getByLabel('Mata uang').fill('IDR')
     for (let i = 1; i <= 3; i++) {
       await page.getByRole('button', { name: 'Simpan tarif' }).click()
@@ -2991,7 +3018,7 @@ test.describe.serial('alur pemilik', () => {
       // Aksi baru menebus snapshot yang dicurigai; kiriman berikutnya
       // memakai kunci baru.
       await page.getByRole('button', { name: 'Mulai jadwal baru' }).click()
-      await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toBeEnabled()
+      await expect(page.getByLabel('Harga per periode')).toBeEnabled()
     }
     // Percobaan keempat sampai ke API nyata: 201 sungguhan.
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
@@ -3018,9 +3045,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(item.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2038-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2038-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('700')
+    await page.getByLabel('Harga per periode').fill('700')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('alert')).toContainText('kunci idempotency sudah dipakai untuk permintaan yang berbeda')
@@ -3031,7 +3059,7 @@ test.describe.serial('alur pemilik', () => {
     expect((await listPriceRows(page, wsPrices, item.id)).length).toBe(before)
     await page.unrouteAll({ behavior: 'wait' })
     await page.getByRole('button', { name: 'Mulai jadwal baru' }).click()
-    await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toBeEnabled()
+    await expect(page.getByLabel('Harga per periode')).toBeEnabled()
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Tarif tersimpan' })).toBeVisible()
     expect((await listPriceRows(page, wsPrices, item.id)).length).toBe(before + 1)
@@ -3059,9 +3087,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(item.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2039-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2039-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('800')
+    await page.getByLabel('Harga per periode').fill('800')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -3069,12 +3098,12 @@ test.describe.serial('alur pemilik', () => {
     // sudah tersimpan dan tidak dibatalkan.
     await expect(page.getByText('mungkin sudah tersimpan dan tidak dibatalkan')).toBeVisible()
     await page.getByRole('button', { name: 'Mulai jadwal baru' }).click()
-    await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toBeEnabled()
+    await expect(page.getByLabel('Harga per periode')).toBeEnabled()
     expect(postAttempts).toBe(1)
     // Jadwal lain (interval berbeda) dengan kunci baru: 201.
     await page.getByLabel('Mulai (UTC)').fill('2039-03-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2039-04-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('801')
+    await page.getByLabel('Harga per periode').fill('801')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Tarif tersimpan' })).toBeVisible()
     const rows = await listPriceRows(page, wsPrices, item.id)
@@ -3090,9 +3119,10 @@ test.describe.serial('alur pemilik', () => {
     const ars = await catalogItemBySku(page, wsPrices, 'ARS-T-1')
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
     await page.getByLabel('Barang').selectOption(ars.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2045-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2045-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('900')
+    await page.getByLabel('Harga per periode').fill('900')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Tarif tersimpan' })).toBeVisible()
@@ -3129,9 +3159,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(arsR.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2045-03-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2045-04-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('901')
+    await page.getByLabel('Harga per periode').fill('901')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -3164,13 +3195,14 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, staff3Email)
     await page.getByLabel('Barang').selectOption(item.id)
     await expect(listItems(page).first()).toBeVisible()
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2046-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2046-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('1100')
+    await page.getByLabel('Harga per periode').fill('1100')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('alert')).toContainText('tidak punya izin mengelola data usaha')
-    await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toHaveValue('1100')
+    await expect(page.getByLabel('Harga per periode')).toHaveValue('1100')
     await expect(listItems(page).first()).toBeVisible()
     // Nonanggota: GET 403 menyembunyikan halaman, sesi dipertahankan.
     await uiLogin(page, otherEmail)
@@ -3264,9 +3296,10 @@ test.describe.serial('alur pemilik', () => {
     expect(new Set(ids).size).toBe(51)
     // Simpan baru mereset ke halaman 1; baris tersimpan tampil di
     // wilayah tersimpan, daftar menunjukkan 50 pertama tanpa duplikat.
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2044-04-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2044-05-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('5151')
+    await page.getByLabel('Harga per periode').fill('5151')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Tarif tersimpan' })).toBeVisible()
@@ -3293,7 +3326,7 @@ test.describe.serial('alur pemilik', () => {
     )
     await page.getByLabel('Mulai (UTC)').fill('2044-05-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2044-06-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('5152')
+    await page.getByLabel('Harga per periode').fill('5152')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -3446,9 +3479,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(item.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('1300')
+    await page.getByLabel('Harga per periode').fill('1300')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -3466,7 +3500,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.locator('section[aria-labelledby="add-heading"]').getByText('tidak punya izin mengelola data usaha')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toBeDisabled()
-    await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toHaveValue('1300')
+    await expect(page.getByLabel('Harga per periode')).toHaveValue('1300')
     expect(postAttempts).toBe(2)
     // Endpoint dipulihkan: kirim-ulang kunci SAMA mengonfirmasi baris
     // yang sama, tanpa tulis kedua.
@@ -3516,9 +3550,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(item.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-03-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-04-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('1400')
+    await page.getByLabel('Harga per periode').fill('1400')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -3529,7 +3564,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Kirim lagi (permintaan sama)' })).toHaveCount(0)
     await expect(page.locator('section[aria-labelledby="add-heading"]').getByText('Permintaan yang belum pasti:')).toBeVisible()
-    await expect(page.locator('section[aria-labelledby="add-heading"]').getByText('1400 unit tarif · IDR')).toBeVisible()
+    await expect(page.locator('section[aria-labelledby="add-heading"]').getByText('Rp 1.400,00')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toBeDisabled()
     // Submit biasa dari status mismatch tidak boleh POST lagi.
     await page.evaluate(() => {
@@ -3541,7 +3576,7 @@ test.describe.serial('alur pemilik', () => {
     // Hanya Mulai jadwal baru yang menebus, dengan kunci baru + interval
     // baru (interval lama sudah terkomit dari tulis pertama).
     await page.getByRole('button', { name: 'Mulai jadwal baru' }).click()
-    await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toBeEnabled()
+    await expect(page.getByLabel('Harga per periode')).toBeEnabled()
     await page.getByLabel('Mulai (UTC)').fill('2047-05-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-06-01T00:00')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
@@ -3582,9 +3617,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(item.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-07-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-08-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('1500')
+    await page.getByLabel('Harga per periode').fill('1500')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()
@@ -3643,9 +3679,10 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${ws}/prices`, email)
     await page.getByLabel('Barang').selectOption(itemA.id)
     await expect(page.getByText('Belum ada tarif.')).toBeVisible()
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-09-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-10-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('1200')
+    await page.getByLabel('Harga per periode').fill('1200')
     await page.getByLabel('Mata uang').fill('IDR')
     // GET riwayat barang berikutnya dijawab 404.
     await page.route(
@@ -3672,7 +3709,7 @@ test.describe.serial('alur pemilik', () => {
     // Pilih ulang barang pertama: formulir kembali dengan draf yang sama.
     await page.getByLabel('Barang').selectOption(itemA.id)
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(1)
-    await expect(page.getByLabel('Nilai tarif (unit tersimpan)')).toHaveValue('1200')
+    await expect(page.getByLabel('Harga per periode')).toHaveValue('1200')
     await expect(page.getByLabel('Mata uang')).toHaveValue('IDR')
   })
 
@@ -3697,7 +3734,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
     await expect(page.getByText('bukan anggota workspace ini')).toBeVisible()
     await expect(page.getByText('Memuat…')).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'Jadwalkan tarif' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Atur tarif' })).toHaveCount(0)
     await expect(page.getByLabel('Barang')).toHaveCount(0)
     // Sesi dipertahankan (bukan 401): tombol Keluar tetap ada.
     await expect(page.getByRole('button', { name: 'Keluar' })).toBeVisible()
@@ -3843,9 +3880,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await page.getByLabel('Barang').selectOption(shotItem.id)
+    await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
     await page.getByLabel('Mulai (UTC)').fill('2047-01-01T00:00')
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
-    await page.getByLabel('Nilai tarif (unit tersimpan)').fill('123456')
+    await page.getByLabel('Harga per periode').fill('123456')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
     await expect(page.getByRole('heading', { name: 'Hasil penyimpanan tidak diketahui' })).toBeVisible()

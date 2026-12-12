@@ -3,8 +3,8 @@
 // + GET katalog). LIST+CREATE saja; tanpa edit/hapus/quote/stok. Server
 // otoritatif: baca riwayat butuh view_workspace, jadwal baru butuh
 // manage_business_data; kasir melihat formulir dan menerima 403 saat
-// simpan (bukan disembunyikan). Satu interval [valid_from, valid_to),
-// price_list 'standard', tanpa backdate, tanpa tumpang tindih.
+// simpan (bukan disembunyikan). Tarif standar berlaku mulai penyimpanan;
+// jadwal dengan interval [valid_from, valid_to) didahulukan selama berlaku.
 //
 // SATU percobaan logis, SATU kunci: kunci dibuat dengan
 // crypto.randomUUID() sesudah input valid dan sebelum POST pertama, lalu
@@ -14,14 +14,16 @@
 // dan hanya menawarkan kirim-ulang kunci-sama atau "Mulai jadwal baru"
 // yang menebus snapshot; tidak ada ulang otomatis atau kunci baru buta.
 // Pemulihan hanya hidup di memori halaman ini.
+import { formatRateAmount, type BillingPeriod } from '~/lib/billingPeriod'
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
 useHead({ title: 'Tarif — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface PriceRow { id: string, workspace_id: string, catalog_item_id: string, price_list_id: string, client_request_id: string, valid_from: string, valid_to: string, amount_minor: string, currency: string, created_at: string, updated_at: string }
+interface PriceRow { id: string, workspace_id: string, catalog_item_id: string, price_list_id: string, client_request_id: string, valid_from: string, valid_to: string | null, billing_period: BillingPeriod, amount_minor: string, currency: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 
+const periodLabels: Record<BillingPeriod, string> = { day: 'Harian', week: 'Mingguan', month: 'Bulanan' }
 const PAGE_LIMIT = 50
 const CATALOG_PAGE = 100
 const MAX_AMOUNT = 9223372036854775807n
@@ -98,12 +100,17 @@ interface Attempt {
   workspaceId: string
   itemId: string
   itemLabel: string
-  fromMicros: bigint
-  toMicros: bigint
-  fromIso: string
-  toIso: string
+  schedule: { from: { iso: string, micros: bigint }, to: { iso: string, micros: bigint } } | null
+  period: BillingPeriod
   amount: string
   currency: string
+}
+
+function requestBody(a: Attempt) {
+  return {
+    ...(a.schedule && { valid_from: a.schedule.from.iso, valid_to: a.schedule.to.iso }),
+    amount_minor: a.amount, currency: a.currency, billing_period: a.period
+  }
 }
 
 // Baris tersimpan minimum: id ada, workspace + barang cocok (kanonis
@@ -118,10 +125,11 @@ function isValidPriceRow(row: unknown, ws: string, a: Attempt): row is PriceRow 
   if (typeof r.catalog_item_id !== 'string' || r.catalog_item_id.toLowerCase() !== a.itemId.toLowerCase()) return false
   if (r.price_list_id !== 'standard') return false
   if (r.client_request_id !== a.key) return false
-  if (r.amount_minor !== a.amount || r.currency !== a.currency) return false
+  if (r.amount_minor !== a.amount || r.currency !== a.currency || r.billing_period !== a.period) return false
   const from = typeof r.valid_from === 'string' ? parseServerInstant(r.valid_from) : null
+  if (!a.schedule) return from !== null && r.valid_to === null
   const to = typeof r.valid_to === 'string' ? parseServerInstant(r.valid_to) : null
-  return from === a.fromMicros && to === a.toMicros
+  return from === a.schedule.from.micros && to === a.schedule.to.micros
 }
 
 const route = useRoute()
@@ -165,10 +173,12 @@ const catalogById = computed(() => new Map(catalogRows.value.map(r => [r.id, r])
 const selectedItemId = ref('')
 const itemNotFound = ref(false)
 const itemArchived = ref(false)
+const scheduled = ref(false)
+const period = ref<BillingPeriod>('day')
 const validFrom = ref('')
 const validTo = ref('')
 const amount = ref('')
-const currency = ref('')
+const currency = ref('IDR')
 const itemError = ref<string | null>(null)
 const fromError = ref<string | null>(null)
 const toError = ref<string | null>(null)
@@ -273,7 +283,9 @@ function denyRead(message: string) {
   validFrom.value = ''
   validTo.value = ''
   amount.value = ''
-  currency.value = ''
+  currency.value = 'IDR'
+  period.value = 'day'
+  scheduled.value = false
   itemError.value = null
   fromError.value = null
   toError.value = null
@@ -674,7 +686,7 @@ async function submitCreate(resend = false) {
     try {
       const { status, data } = await apiFetch<PriceRow>(s, `/api/workspaces/${a.workspaceId}/catalog/items/${a.itemId}/prices`, {
         method: 'POST',
-        body: { valid_from: a.fromIso, valid_to: a.toIso, amount_minor: a.amount, currency: a.currency },
+        body: requestBody(a),
         idempotencyKey: a.key
       })
       if (stalePost(gen)) return
@@ -741,16 +753,16 @@ async function submitCreate(resend = false) {
     itemError.value = ITEM_INACTIVE
     if (!firstBad) firstBad = itemSelect.value
   }
-  const fromParsed = parseDateTimeLocal(fromRaw)
-  if (!fromParsed) {
+  const fromParsed = scheduled.value ? parseDateTimeLocal(fromRaw) : null
+  if (scheduled.value && !fromParsed) {
     fromError.value = fromRaw === '' ? 'Tanggal mulai wajib diisi' : 'Tanggal mulai (UTC) tidak valid — gunakan tanggal dan jam menit yang benar'
     if (!firstBad) firstBad = fromInput.value
   }
-  const toParsed = parseDateTimeLocal(toRaw)
-  if (!toParsed) {
+  const toParsed = scheduled.value ? parseDateTimeLocal(toRaw) : null
+  if (scheduled.value && !toParsed) {
     toError.value = toRaw === '' ? 'Tanggal berakhir wajib diisi' : 'Tanggal berakhir (UTC) tidak valid — gunakan tanggal dan jam menit yang benar'
     if (!firstBad) firstBad = toInput.value
-  } else if (fromParsed && toParsed.micros <= fromParsed.micros) {
+  } else if (fromParsed && toParsed && toParsed.micros <= fromParsed.micros) {
     toError.value = 'Tanggal berakhir harus sesudah tanggal mulai'
     if (!firstBad) firstBad = toInput.value
   }
@@ -788,10 +800,8 @@ async function submitCreate(resend = false) {
     workspaceId: wsId.value,
     itemId,
     itemLabel: catalogLabel(itemId),
-    fromMicros: fromParsed!.micros,
-    toMicros: toParsed!.micros,
-    fromIso: fromParsed!.iso,
-    toIso: toParsed!.iso,
+    schedule: fromParsed && toParsed ? { from: fromParsed, to: toParsed } : null,
+    period: period.value,
     amount: amountRaw,
     currency: currencyRaw
   }
@@ -801,7 +811,7 @@ async function submitCreate(resend = false) {
   try {
     const { status, data } = await apiFetch<PriceRow>(s, `/api/workspaces/${wsId.value}/catalog/items/${itemId}/prices`, {
       method: 'POST',
-      body: { valid_from: snapshot.fromIso, valid_to: snapshot.toIso, amount_minor: snapshot.amount, currency: snapshot.currency },
+      body: requestBody(snapshot),
       idempotencyKey: snapshot.key
     })
     if (stalePost(gen)) return
@@ -939,9 +949,9 @@ async function resendCreate() {
         </nav>
 
         <section class="card" aria-labelledby="add-heading">
-          <h2 id="add-heading">Jadwalkan tarif</h2>
+          <h2 id="add-heading">Atur tarif</h2>
           <p class="small muted">
-            Penjadwalan memerlukan izin pengelolaan; izin diperiksa saat menyimpan.
+            Pilih barang, periode sewa, dan harga untuk satu periode.
           </p>
           <div v-if="formDenied" ref="formAlert" class="alert" role="alert" tabindex="-1">
             <p>{{ formDenied }}</p>
@@ -957,8 +967,9 @@ async function resendCreate() {
               melanjutkan dengan kunci baru.
             </p>
             <p v-if="attempt">
-              Permintaan yang belum pasti: {{ attempt.itemLabel }} — {{ attempt.fromIso }}
-              sampai sebelum {{ attempt.toIso }} — {{ attempt.amount }} unit tarif · {{ attempt.currency }}.
+              Permintaan yang belum pasti: {{ attempt.itemLabel }} · {{ periodLabels[attempt.period] }} · {{ formatRateAmount(attempt.amount, attempt.currency) }}.
+              <span v-if="attempt.schedule">Berlaku {{ attempt.schedule.from.iso }} sampai sebelum {{ attempt.schedule.to.iso }} (UTC).</span>
+              <span v-else>Berlaku sejak disimpan.</span>
             </p>
             <p>
               <button type="button" class="btn btn-secondary" :disabled="busy" @click="retireAttempt">Mulai jadwal baru</button>
@@ -973,8 +984,9 @@ async function resendCreate() {
               akan menghilangkannya.
             </p>
             <p v-if="attempt">
-              Permintaan yang belum pasti: {{ attempt.itemLabel }} — {{ attempt.fromIso }}
-              sampai sebelum {{ attempt.toIso }} — {{ attempt.amount }} unit tarif · {{ attempt.currency }}.
+              Permintaan yang belum pasti: {{ attempt.itemLabel }} · {{ periodLabels[attempt.period] }} · {{ formatRateAmount(attempt.amount, attempt.currency) }}.
+              <span v-if="attempt.schedule">Berlaku {{ attempt.schedule.from.iso }} sampai sebelum {{ attempt.schedule.to.iso }} (UTC).</span>
+              <span v-else>Berlaku sejak disimpan.</span>
             </p>
             <p v-if="replayError" class="field-error">Kirim ulang ditolak: {{ replayError }}</p>
             <p>
@@ -1035,35 +1047,19 @@ async function resendCreate() {
             </template>
             <template v-else>
             <div class="field">
-              <label for="price-from">Mulai (UTC)</label>
-              <input
-                id="price-from"
-                ref="fromInput"
-                v-model="validFrom"
-                type="datetime-local"
-                :disabled="fieldsLocked"
-                :aria-invalid="fromError !== null"
-                :aria-describedby="fromError ? 'price-from-error' : undefined"
-              >
-              <p v-if="fromError" id="price-from-error" class="field-error">{{ fromError }}</p>
-              <p v-else class="hint">Tanggal dan jam saat harga ini mulai berlaku (UTC). Penawaran memakai harga yang berlaku saat sewa dimulai.</p>
+              <label for="price-period">Periode sewa</label>
+              <select id="price-period" v-model="period" :disabled="fieldsLocked" aria-describedby="price-period-hint">
+                <option v-for="(label, value) in periodLabels" :key="value" :value="value">{{ label }}</option>
+              </select>
+              <p id="price-period-hint" class="hint">
+                <template v-if="period === 'month'">Satu bulan berakhir pada tanggal dan jam mulai yang sama di bulan berikutnya (WIB). Jika tanggal itu tidak ada, gunakan hari terakhir bulan tersebut.</template>
+                <template v-else-if="period === 'week'">Satu minggu adalah 7 × 24 jam sejak sewa dimulai.</template>
+                <template v-else>Satu hari adalah 24 jam sejak sewa dimulai.</template>
+                Sebagian periode dihitung satu periode penuh.
+              </p>
             </div>
             <div class="field">
-              <label for="price-to">Berakhir (UTC)</label>
-              <input
-                id="price-to"
-                ref="toInput"
-                v-model="validTo"
-                type="datetime-local"
-                :disabled="fieldsLocked"
-                :aria-invalid="toError !== null"
-                :aria-describedby="toError ? 'price-to-error' : undefined"
-              >
-              <p v-if="toError" id="price-to-error" class="field-error">{{ toError }}</p>
-              <p v-else class="hint">Tanggal dan jam saat harga ini berhenti berlaku (UTC). Masa berlaku harga terpisah dari durasi sewa pelanggan.</p>
-            </div>
-            <div class="field">
-              <label for="price-amount">Nilai tarif (unit tersimpan)</label>
+              <label for="price-amount">Harga per periode</label>
               <input
                 id="price-amount"
                 ref="amountInput"
@@ -1076,7 +1072,7 @@ async function resendCreate() {
                 :aria-describedby="amountError ? 'price-amount-error' : undefined"
               >
               <p v-if="amountError" id="price-amount-error" class="field-error">{{ amountError }}</p>
-              <p v-else class="hint">Bilangan bulat 0 sampai 9223372036854775807, dikirim sebagai teks. Konversi satuan ke rupiah tidak didefinisikan; nilai ditampilkan apa adanya.</p>
+              <p v-else class="hint">Masukkan angka bulat, misalnya 10000 untuk Rp10.000,00.</p>
             </div>
             <div class="field">
               <label for="price-currency">Mata uang</label>
@@ -1091,8 +1087,42 @@ async function resendCreate() {
                 :aria-describedby="currencyError ? 'price-currency-error' : undefined"
               >
               <p v-if="currencyError" id="price-currency-error" class="field-error">{{ currencyError }}</p>
-              <p v-else class="hint">Tepat 3 huruf kapital (A-Z), contoh: IDR. Tanpa nilai bawaan.</p>
+              <p v-else class="hint">Gunakan kode mata uang tiga huruf, misalnya IDR.</p>
             </div>
+            <div class="schedule-field">
+              <label><input v-model="scheduled" type="checkbox" :disabled="fieldsLocked"> Jadwalkan perubahan harga</label>
+              <p v-if="!scheduled" class="hint">Harga berlaku sejak disimpan sampai diganti. Selama jadwal khusus berlaku, penawaran menggunakan harga terjadwal.</p>
+            </div>
+            <template v-if="scheduled">
+              <div class="field">
+                <label for="price-from">Mulai (UTC)</label>
+                <input
+                  id="price-from"
+                  ref="fromInput"
+                  v-model="validFrom"
+                  type="datetime-local"
+                  :disabled="fieldsLocked"
+                  :aria-invalid="fromError !== null"
+                  :aria-describedby="fromError ? 'price-from-error' : undefined"
+                >
+                <p v-if="fromError" id="price-from-error" class="field-error">{{ fromError }}</p>
+                <p v-else class="hint">Tanggal dan jam saat harga ini mulai berlaku (UTC). Penawaran memakai harga yang berlaku saat sewa dimulai.</p>
+              </div>
+              <div class="field">
+                <label for="price-to">Berakhir (UTC)</label>
+                <input
+                  id="price-to"
+                  ref="toInput"
+                  v-model="validTo"
+                  type="datetime-local"
+                  :disabled="fieldsLocked"
+                  :aria-invalid="toError !== null"
+                  :aria-describedby="toError ? 'price-to-error' : undefined"
+                >
+                <p v-if="toError" id="price-to-error" class="field-error">{{ toError }}</p>
+                <p v-else class="hint">Tanggal dan jam saat harga ini berhenti berlaku (UTC). Masa berlaku harga terpisah dari durasi sewa pelanggan.</p>
+              </div>
+            </template>
             <button type="submit" class="btn" :disabled="busy || submitBlocked">
               {{ busy ? 'Menyimpan…' : 'Simpan tarif' }}
             </button>
@@ -1102,8 +1132,8 @@ async function resendCreate() {
           <div v-if="saved" class="card alert-ok" aria-labelledby="saved-heading">
             <h3 id="saved-heading" ref="savedHeading" tabindex="-1">Tarif tersimpan</h3>
             <p>
-              <strong>{{ saved.amount_minor }} unit tarif · {{ saved.currency }}</strong> untuk {{ savedLabel }} sudah tersimpan.
-              Berlaku {{ saved.valid_from }} sampai sebelum {{ saved.valid_to }} (UTC).
+              <strong>{{ formatRateAmount(saved.amount_minor, saved.currency) }}</strong> · {{ periodLabels[saved.billing_period] }} · {{ savedLabel }}.<br>
+              Berlaku {{ saved.valid_from }} <template v-if="saved.valid_to">sampai sebelum {{ saved.valid_to }}</template><template v-else>sampai diganti</template> (UTC).
             </p>
           </div>
         </section>
@@ -1122,7 +1152,10 @@ async function resendCreate() {
             <p v-if="refreshing" role="status">Memuat daftar…</p>
             <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
             <ul v-else class="plain">
-              <li v-for="p in items" :key="p.id"><strong>{{ p.amount_minor }} unit tarif · {{ p.currency }}</strong><br>Berlaku {{ p.valid_from }} sampai sebelum {{ p.valid_to }} (UTC)</li>
+              <li v-for="p in items" :key="p.id">
+                <strong>{{ formatRateAmount(p.amount_minor, p.currency) }}</strong> · {{ periodLabels[p.billing_period] }}<br>
+                Berlaku {{ p.valid_from }} <template v-if="p.valid_to">sampai sebelum {{ p.valid_to }}</template><template v-else>sampai diganti</template> (UTC)
+              </li>
             </ul>
             <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
             <p v-if="hasMore">
@@ -1136,3 +1169,8 @@ async function resendCreate() {
     </template>
   </main>
 </template>
+
+<style scoped>
+.schedule-field { margin-block: 1rem; }
+.schedule-field label { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; }
+</style>

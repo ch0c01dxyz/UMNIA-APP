@@ -204,7 +204,7 @@ function selectField(page: Page, name: string) {
 }
 
 function listItems(page: Page) {
-  return page.locator('section[aria-labelledby="list-heading"] li')
+  return page.locator('section[aria-labelledby="list-heading"] tbody > tr')
 }
 
 async function listCustomerNames(page: Page, ws: string): Promise<string[]> {
@@ -900,7 +900,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByLabel('Satuan').fill('pcs')
     await page.getByRole('button', { name: 'Simpan barang' }).click()
     await expect(page.getByRole('heading', { name: 'Barang tersimpan' })).toBeVisible()
-    await expect(listItems(page).first()).toContainText('AbC-1 — Kabel HDMI (pcs)')
+    await expect(listItems(page).first().getByRole('cell')).toContainText(['AbC-1', 'Kabel HDMI', 'pcs'])
     await page.getByLabel('Kode barang (SKU)').fill('AbC-1')
     await page.getByLabel('Nama barang').fill('Kabel lain')
     await page.getByLabel('Satuan').fill('pcs')
@@ -953,15 +953,15 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, ownerEmail)
     await gotoAuthed(page, `/workspaces/${wsA}/customers`, ownerEmail)
     await expect(listItems(page)).toHaveCount(50)
-    await expect(page.getByRole('button', { name: 'Muat lebih' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Berikutnya' })).toBeVisible()
     await page.getByLabel('Nama pelanggan').fill('Pelanggan Baru 52')
     await page.getByRole('button', { name: 'Simpan pelanggan' }).click()
     await expect(page.getByRole('heading', { name: 'Pelanggan tersimpan' })).toBeVisible()
     // Sesudah simpan daftar di-reset ke halaman 1 (50 baris), bukan
     // ditempeli baris baru pada prefix lama.
     await expect(listItems(page)).toHaveCount(50)
-    await page.getByRole('button', { name: 'Muat lebih' }).click()
-    await expect(listItems(page)).toHaveCount(56)
+    await page.getByRole('button', { name: 'Berikutnya' }).click()
+    await expect(listItems(page)).toHaveCount(6)
     const ids = await listRows(page, 'customers')
     expect(ids.length).toBe(56)
     expect(new Set(ids).size).toBe(56)
@@ -975,15 +975,15 @@ test.describe.serial('alur pemilik', () => {
       (url) => url.pathname.includes('/customers') && url.searchParams.has('offset'),
       async (route) => { await route.abort() }
     )
-    await page.getByRole('button', { name: 'Muat lebih' }).click()
+    await page.getByRole('button', { name: 'Berikutnya' }).click()
     // Route dibatalkan -> apiFetch melempar ApiError 502 dengan pesan
     // "Layanan tidak tersedia..."; baris dan kursor harus tetap utuh.
     await expect(page.getByRole('alert')).toContainText('Layanan tidak tersedia')
     await expect(listItems(page)).toHaveCount(50)
-    await expect(page.getByRole('button', { name: 'Muat lebih' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Berikutnya' })).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
-    await page.getByRole('button', { name: 'Muat lebih' }).click()
-    await expect(listItems(page)).toHaveCount(56)
+    await page.getByRole('button', { name: 'Berikutnya' }).click()
+    await expect(listItems(page)).toHaveCount(6)
     // Respons basi: muat-lebih ditunda 800ms, lalu create me-reset daftar.
     await page.route(
       (url) => url.pathname.includes('/customers') && url.searchParams.has('offset'),
@@ -993,7 +993,7 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await gotoAuthed(page, `/workspaces/${wsA}/customers`, ownerEmail)
-    await page.getByRole('button', { name: 'Muat lebih' }).click()
+    await page.getByRole('button', { name: 'Berikutnya' }).click()
     await page.getByLabel('Nama pelanggan').fill('Pelanggan Basi')
     await page.getByRole('button', { name: 'Simpan pelanggan' }).click()
     await expect(page.getByRole('heading', { name: 'Pelanggan tersimpan' })).toBeVisible()
@@ -1397,14 +1397,14 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByRole('button', { name: 'Muat lebih' }).click()
+    await page.getByRole('button', { name: 'Berikutnya' }).click()
     await expect(page.getByRole('button', { name: 'Memuat…' })).toBeVisible()
     await page.getByLabel('Nama pelanggan').fill('Paginasi R1')
     await page.getByRole('button', { name: 'Simpan pelanggan' }).click()
     await expect(page.getByRole('heading', { name: 'Pelanggan tersimpan' })).toBeVisible()
     // Refresh halaman 1 selesai: paginasi baru harus bisa dipakai.
     await expect(listItems(page)).toHaveCount(50)
-    const moreBtn = page.getByRole('button', { name: 'Muat lebih' })
+    const moreBtn = page.getByRole('button', { name: 'Berikutnya' })
     await expect(moreBtn).toBeVisible()
     await expect(moreBtn).toBeEnabled()
     // Lepas GET offset lama: baris basi tidak boleh menempel.
@@ -1413,7 +1413,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(listItems(page)).toHaveCount(50)
     await expect(moreBtn).toBeEnabled()
     await moreBtn.click()
-    await expect(listItems(page)).toHaveCount(total + 1)
+    await expect(listItems(page)).toHaveCount(total + 1 - 50)
     const ids = await listRows(page, 'customers')
     expect(ids.length).toBe(total + 1)
     expect(new Set(ids).size).toBe(total + 1)
@@ -1453,7 +1453,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(listItems(page)).toHaveCount(50)
     await expect(moreBtn).toBeEnabled()
     await moreBtn.click()
-    await expect(listItems(page)).toHaveCount(total + 1)
+    await expect(listItems(page)).toHaveCount(total + 1 - 50)
     const ids = await listRows(page, 'catalog')
     expect(ids.length).toBe(total + 1)
     expect(new Set(ids).size).toBe(total + 1)
@@ -1541,7 +1541,7 @@ test.describe.serial('alur pemilik', () => {
     expect(postAttempts).toBe(1)
     await page.locator('section[aria-labelledby="list-heading"] button', { name: 'Muat ulang daftar' }).click()
     await expect(listItems(page)).toHaveCount(1)
-    await expect(listItems(page).first()).toContainText('RTY-1 — Barang Retry (pcs)')
+    await expect(listItems(page).first().getByRole('cell')).toContainText(['RTY-1', 'Barang Retry', 'pcs'])
     await expect(page.getByRole('alert')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Barang tersimpan' })).toBeVisible()
     expect(postAttempts).toBe(1)
@@ -1864,7 +1864,7 @@ test.describe.serial('alur pemilik', () => {
     // ditempeli baris baru pada prefix lama.
     await expect(listItems(page)).toHaveCount(50)
     await page.getByRole('button', { name: 'Muat lebih' }).click()
-    await expect(listItems(page)).toHaveCount(before + 52)
+    await expect(listItems(page)).toHaveCount(before + 2)
     const ids = (await listAssetRows(page, wsAssets)).map(r => r.id)
     expect(ids.length).toBe(before + 52)
     expect(new Set(ids).size).toBe(before + 52)
@@ -2201,7 +2201,7 @@ test.describe.serial('alur pemilik', () => {
     // Retry memakai kursor yang sama — tanpa kehilangan baris.
     await page.getByRole('button', { name: 'Muat lebih' }).click()
     const total = (await listAssetRows(page, wsAssets)).length
-    await expect(listItems(page)).toHaveCount(total)
+    await expect(listItems(page)).toHaveCount(total - 50)
     await page.unrouteAll({ behavior: 'wait' })
   })
 
@@ -3298,8 +3298,8 @@ test.describe.serial('alur pemilik', () => {
     await expect(listItems(page)).toHaveCount(50)
     await expect(listItems(page).first()).toContainText('2040-01-01T00:00:00Z')
     await page.getByRole('button', { name: 'Muat lebih', exact: true }).click()
-    await expect(listItems(page)).toHaveCount(51)
-    const ids = await page.evaluate(() => Array.from(document.querySelectorAll('section[aria-labelledby="list-heading"] li')).map(li => li.textContent))
+    await expect(listItems(page)).toHaveCount(1)
+    const ids = await page.evaluate(() => Array.from(document.querySelectorAll('section[aria-labelledby="list-heading"] tbody > tr')).map(li => li.textContent))
     expect(new Set(ids).size).toBe(51)
     // Simpan baru mereset ke halaman 1; baris tersimpan tampil di
     // wilayah tersimpan, daftar menunjukkan 50 pertama tanpa duplikat.
@@ -3313,7 +3313,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(listItems(page)).toHaveCount(50)
     await expect(listItems(page).first()).toContainText('2040-01-01T00:00:00Z')
     await page.getByRole('button', { name: 'Muat lebih', exact: true }).click()
-    await expect(listItems(page)).toHaveCount(52)
+    await expect(listItems(page)).toHaveCount(2)
     // Replay sesudah tulis tak diketahui juga mereset ke halaman 1.
     let postAttempts = 0
     await page.route(
@@ -3342,7 +3342,7 @@ test.describe.serial('alur pemilik', () => {
     expect(postAttempts).toBe(2)
     await expect(listItems(page)).toHaveCount(50)
     await page.getByRole('button', { name: 'Muat lebih', exact: true }).click()
-    await expect(listItems(page)).toHaveCount(53)
+    await expect(listItems(page)).toHaveCount(3)
     await page.unrouteAll({ behavior: 'wait' })
   })
 
@@ -4355,7 +4355,7 @@ test.describe.serial('alur pemilik', () => {
     // Daftar: 50 baris + Muat lebih -> 51 baris.
     await expect(listItems(page)).toHaveCount(50)
     await page.getByRole('button', { name: 'Muat lebih' }).click()
-    await expect(listItems(page)).toHaveCount(51)
+    await expect(listItems(page)).toHaveCount(1)
   })
 
   test('draf sewa: tanggal lampau diizinkan; UTC menit; riwayat submenit tampil apa adanya', async ({ page }) => {
@@ -6102,7 +6102,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Keluar' }).focus()
     await page.keyboard.press('Tab')
     const focused = await page.evaluate(() => document.activeElement?.textContent)
-    expect(focused).toBe('Anggota')
+    expect(focused).toMatch(/Terang|Gelap/)
     const outline = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null
       return el ? getComputedStyle(el).outlineWidth : ''
@@ -7593,7 +7593,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Keluar' }).focus()
     await page.keyboard.press('Tab')
     const focused = await page.evaluate(() => document.activeElement?.textContent)
-    expect(focused).toBe('Anggota')
+    expect(focused).toMatch(/Terang|Gelap/)
     const outline = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null
       return el ? getComputedStyle(el).outlineWidth : ''
@@ -7859,7 +7859,7 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
 
   const stock = page.getByRole('region', { name: 'Saldo stok' })
   const history = page.getByRole('region', { name: 'Riwayat mutasi' })
-  const counts = stock.getByRole('listitem').filter({ hasText: 'PILOT-1' })
+  const counts = stock.locator('tbody > tr').filter({ hasText: 'PILOT-1' })
   const routePath = `**/api/workspaces/${ws}/inventory/movements`
   const keys: string[] = []
   await page.route(routePath, async route => {
@@ -7898,7 +7898,7 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
   await page.getByRole('button', { name: 'Simpan mutasi' }).click()
   await expect(counts).toContainText('7 pcs')
 
-  const issued = history.getByRole('listitem').filter({ hasText: 'OUT-3' })
+  const issued = history.locator('tbody > tr').filter({ hasText: 'OUT-3' })
   await issued.getByRole('button', { name: 'Balik mutasi' }).click()
   await expect(page.getByLabel('Referensi sumber')).toBeFocused()
   await page.getByLabel('Referensi sumber').fill('REV-3')
@@ -7912,8 +7912,8 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
 
   await review('receipt', 2, '9223372036854775807', 'IN-MAX')
   await page.getByRole('button', { name: 'Simpan mutasi' }).click()
-  await expect(stock.getByRole('listitem').filter({ hasText: 'PILOT-2' })).toContainText('9223372036854775807 pcs')
-  await expect(history.getByRole('listitem')).toHaveCount(4)
+  await expect(stock.locator('tbody > tr').filter({ hasText: 'PILOT-2' })).toContainText('9223372036854775807 pcs')
+  await expect(history.locator('tbody > tr')).toHaveCount(4)
 
   const screenshots = process.env.E2E_INVENTORY_SCREENSHOTS
   if (screenshots) {

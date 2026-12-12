@@ -46,6 +46,12 @@ const canManageData = ref(false)
 const canInviteMembers = ref(false)
 const topic = ref<TrainingLessonId | 'overview'>('overview')
 const availableLessons = computed(() => trainingLessons.filter(item => {
+  if (item.id.startsWith('rental-')) {
+    if (!activeModules.value.includes('rental.basic')) return false
+    if (item.id === 'rental-approval') return owner.value && activeModules.value.includes('finance.basic')
+    if (item.id === 'rental-payment') return canManageData.value && activeModules.value.includes('finance.basic')
+    return canManageData.value
+  }
   if (item.id === 'member') return canInviteMembers.value
   if (item.id === 'catalog-removal') return true
   if (item.id === 'stock' || item.id === 'stock-out') return canManageData.value && activeModules.value.includes('inventory.basic')

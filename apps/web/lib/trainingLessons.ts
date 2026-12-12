@@ -16,6 +16,64 @@ function result(title: string, hint: string, fields: Fields): TrainingStep {
 
 export const trainingLessons = [
   {
+    id: 'rental-draft', title: 'Menyiapkan sewa dan menyepakati harga', goal: 'Buat satu draf, periksa periode, lalu catat harga yang disepakati pelanggan.',
+    steps: [
+      open('Draf sewa', 'Siapkan pelanggan, barang, dan tarif. Dalam contoh ini Sanggar Mentari menyewa satu kamera selama dua hari.'),
+      { title: 'Buat draf sewa', hint: 'Pilih pelanggan dan barang. Periksa tanggal dan jam mulai serta akhir sebelum menyimpan.', fields: [['Pelanggan', 'Sanggar Mentari'], ['Barang', 'Kamera saku'], ['Mulai', '10 Mei, 09.00'], ['Berakhir', '12 Mei, 09.00']], action: 'Simpan draf sewa' },
+      { title: 'Daftar draf', hint: 'Temukan draf pelanggan tadi dan buka penawaran untuk periode yang sama.', action: 'Lihat harga' },
+      { title: 'Penawaran harga', hint: 'Periksa tarif dan jumlah periode. Jika harga sesuai, buka konfirmasi pencatatan.', fields: [['Tarif per hari', 'Rp10.000,00'], ['Dua hari', 'Rp20.000,00']], action: 'Catat harga ini' },
+      { title: 'Konfirmasi pencatatan harga', hint: 'Cocokkan pelanggan, barang, periode, dan total dengan kesepakatan sebelum mengonfirmasi.', action: 'Catat harga ini' },
+      result('Harga tercatat', 'Gunakan draf ini untuk serah terima dan pembayaran. Harga tercatat menjadi dasar tagihan.', [['Harga sewa', 'Rp20.000,00']])
+    ]
+  },
+  {
+    id: 'rental-handover', title: 'Menahan dan menyerahkan unit', goal: 'Pastikan unit fisik yang benar diserahkan kepada penyewa.',
+    steps: [
+      open('Serah terima', 'Pada daftar draf, buka Serah terima untuk sewa yang sudah memiliki harga tercatat.'),
+      { title: 'Pilih unit', hint: 'Cocokkan nomor unit dengan label fisik. Pilih unit tersedia dari jenis barang yang disewa.', fields: [['Unit', 'Kamera saku · KAM-001']], action: 'Buat hold' },
+      { title: 'Konfirmasi pembuatan hold', hint: 'Periksa unit dan periode. Hold mencadangkan unit untuk draf ini.', action: 'Buat hold' },
+      { title: 'Hold aktif', hint: 'Saat penyewa datang, periksa kondisi dan kelengkapan unit bersama pelanggan.', action: 'Serahkan unit' },
+      { title: 'Konfirmasi serah terima', hint: 'Setelah unit fisik benar-benar diserahkan, konfirmasikan penyerahan tersebut.', action: 'Serahkan unit' },
+      result('Unit diserahkan', 'Unit berada pada penyewa. Saat unit kembali, buka Serah terima dari draf yang sama.', [['Unit contoh', 'KAM-001'], ['Penyewa', 'Sanggar Mentari']])
+    ]
+  },
+  {
+    id: 'rental-return', title: 'Menerima pengembalian dan memeriksa kondisi', goal: 'Cocokkan unit kembali dan catat kondisi sebenarnya.',
+    steps: [
+      open('Serah terima', 'Buka draf sewa yang unitnya sudah diserahkan. Periksa nomor unit dan semua kelengkapannya.'),
+      { title: 'Hasil pengembalian', hint: 'Pilih Utuh, Rusak, atau Hilang sesuai pemeriksaan. Pada contoh ini dudukan kamera retak.', fields: [['Unit', 'KAM-001'], ['Hasil', 'Rusak']], action: 'Kembalikan unit' },
+      { title: 'Konfirmasi pengembalian', hint: 'Baca kembali hasilnya. Unit rusak atau hilang tidak tersedia untuk disewakan lagi sebelum ditangani.', action: 'Kembalikan unit' },
+      result('Pengembalian tercatat', 'Lanjutkan ke penilaian denda jika ditemukan kerusakan. Status kondisi dan nominal kerugian dicatat terpisah.', [['Hasil pemeriksaan', 'Rusak']])
+    ]
+  },
+  {
+    id: 'rental-penalty', title: 'Memeriksa keterlambatan dan menilai kerusakan', goal: 'Bedakan denda karena waktu kembali dari biaya kerusakan yang dinilai petugas.',
+    steps: [
+      open('Serah terima', 'Periksa waktu pengembalian dan kebijakan denda usaha. Contoh: satu barang terlambat satu hari dengan denda tetap Rp5.000,00 per barang per hari.'),
+      { title: 'Pengembalian rusak', hint: 'Sesudah kondisi rusak tercatat, periksa semua kerusakan sebelum membuat satu penilaian.', fields: [['Biaya kerusakan (Rp)', '15.000'], ['Kerusakan yang ditemukan', 'Dudukan kamera retak']], action: 'Periksa denda' },
+      { title: 'Periksa denda', hint: 'Cocokkan nominal dengan temuan. Keterlambatan sudah dihitung menurut kebijakan usaha, jadi jangan memasukkannya lagi ke biaya kerusakan.', action: 'Catat denda' },
+      result('Rincian tagihan contoh', 'Jika belum ada pembayaran, sisa tagihan adalah harga sewa ditambah kedua denda. Periksa rinciannya saat mencatat pembayaran.', [['Harga sewa', 'Rp20.000,00'], ['Keterlambatan', 'Rp5.000,00'], ['Kerusakan', 'Rp15.000,00'], ['Sisa tagihan', 'Rp40.000,00']])
+    ]
+  },
+  {
+    id: 'rental-payment', title: 'Mencatat dan mengusulkan pembayaran sewa', goal: 'Periksa sisa tagihan, metode bayar, dan kelebihan uang sebelum membuat usulan.',
+    steps: [
+      open('Pembayaran', 'Buka Pembayaran pada draf yang sudah memiliki harga tercatat. Contoh ini memakai tagihan sewa Rp20.000,00 tanpa denda.'),
+      { title: 'Usulan pembayaran', hint: 'Catat jumlah yang benar-benar diterima. Untuk kelebihan tunai, pilih kembalian atau deposit pelanggan. Kelebihan transfer masuk ke deposit.', fields: [['Jumlah diterima', 'Rp40.000,00'], ['Metode', 'Tunai'], ['Kelebihan', 'Kembalian tunai']], action: 'Usulkan pembayaran' },
+      { title: 'Konfirmasi usulan pembayaran', hint: 'Periksa pembagian uang: Rp20.000,00 membayar sewa dan Rp20.000,00 dikembalikan. Konfirmasikan usulan satu kali.', action: 'Usulkan pembayaran' },
+      result('Usulan menunggu persetujuan', 'Jika Anda Manajer, Pemilik memeriksa dan menyetujui usulan ini. Jika Anda Pemilik, lanjutkan sendiri ke tur konfirmasi pembayaran.', [['Usulan untuk tagihan', 'Rp20.000,00'], ['Status', 'Menunggu persetujuan Pemilik']])
+    ]
+  },
+  {
+    id: 'rental-approval', title: 'Menyetujui dan mengonfirmasi pembayaran sebagai Pemilik', goal: 'Periksa usulan, setujui pembayaran, lalu pastikan sisa tagihan diperbarui.',
+    steps: [
+      open('Pembayaran', 'Masuk sebagai Pemilik dan buka draf terkait. Anda dapat menyetujui usulan sendiri maupun usulan dari Manajer.'),
+      { title: 'Usulan pembayaran', hint: 'Cocokkan metode, uang diterima, nilai pembayaran sewa dan pilihan kelebihan uang dengan bukti penerimaan.', fields: [['Metode', 'Tunai'], ['Diterima', 'Rp40.000,00'], ['Untuk tagihan', 'Rp20.000,00'], ['Kembalian', 'Rp20.000,00']], action: 'Setujui' },
+      { title: 'Konfirmasi persetujuan pembayaran', hint: 'Jika semua rincian benar, pilih Setujui untuk mencatat pembayaran. Pilih Batalkan jika masih perlu diperiksa.', action: 'Setujui' },
+      result('Pembayaran tercatat', 'Periksa riwayat dan sisa tagihan. Dalam contoh ini pembayaran melunasi seluruh harga sewa.', [['Pembayaran aktif', 'Rp20.000,00'], ['Sisa tagihan', 'Rp0,00'], ['Deposit dari pembayaran ini', 'Rp0,00']])
+    ]
+  },
+  {
     id: 'customer', title: 'Menambah pelanggan', goal: 'Simpan nama pelanggan dan temukan kembali di daftar.',
     steps: [
       open('Pelanggan', 'Pelanggan menyimpan nama orang atau usaha yang menyewa. Buka menu Pelanggan.'),

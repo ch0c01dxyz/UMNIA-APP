@@ -225,7 +225,13 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "Modul simulasi belum dapat dibaca.")
 			return
 		}
-		writeJSON(w, 200, map[string]any{"workspace_id": id, "workspace_name": workspaceName, "simulation_modules": modules, "configured": configured, "owner": owner == subject, "cases": sandboxCases})
+		var manageData, inviteMembers bool
+		err = tx.QueryRowContext(r.Context(), "SELECT app.has_permission($1,$2,'manage_business_data'), app.has_permission($1,$2,'invite_members')", id, subject).Scan(&manageData, &inviteMembers)
+		if err != nil {
+			writeError(w, 500, "Akses pelatihan belum dapat diperiksa.")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"can_manage_data": manageData, "can_invite_members": inviteMembers, "workspace_id": id, "workspace_name": workspaceName, "simulation_modules": modules, "configured": configured, "owner": owner == subject, "cases": sandboxCases})
 		return
 	}
 	if owner != subject {

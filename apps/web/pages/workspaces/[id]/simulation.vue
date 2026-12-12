@@ -4,6 +4,7 @@ import { formatRateAmount } from '~/lib/billingPeriod'
 import { calculateTrial, sampleInputs, type RentalScenario, type TrialInputs } from '~/lib/rentalSimulation'
 
 import { moduleLessons, projectBusiness, simulationModules, type SimulationModule } from '~/lib/businessSimulation'
+import { trainingLessons, type TrainingLessonId } from '~/lib/trainingLessons'
 import { decodePaymentSummary } from '~/lib/paymentSummary'
 
 definePageMeta({ key: route => route.path })
@@ -41,16 +42,28 @@ type DemoItem = { label: string, quantity: number, unitPrice: number }
 const source = ref<'workspace' | 'example'>('example')
 const useAI = ref(false)
 const demo = shallowRef<{ module: SimulationModule, source: DemoSource, items: DemoItem[], baseline: string } | null>(null)
+const canManageData = ref(false)
+const canInviteMembers = ref(false)
+const topic = ref<TrainingLessonId | 'overview'>('overview')
+const availableLessons = computed(() => trainingLessons.filter(item => {
+  if (item.id === 'member') return canInviteMembers.value
+  if (item.id === 'stock') return canManageData.value && activeModules.value.includes('inventory.basic')
+  return canManageData.value
+}))
+const training = computed(() => availableLessons.value.find(item => item.id === topic.value))
+const trainingRunning = ref(false)
+const practiceDataset = { module: 'core' as const, source: 'example' as const, items: [] }
 const preparing = ref(false)
 const demoMessage = ref('')
 let preparation = 0
 function clearDemo() {
+  trainingRunning.value = false
   preparation++
   demo.value = null
   preparing.value = false
   demoMessage.value = ''
 }
-watch([chosen, mode, source, useAI], clearDemo, { flush: 'sync' })
+watch([chosen, mode, source, useAI, topic], clearDemo, { flush: 'sync' })
 async function startDemo() {
   clearDemo()
   const seq = preparation
@@ -137,6 +150,9 @@ async function checkAccess() {
   activeModules.value = []
   reference.value = ''
   clearDemo()
+  canManageData.value = false
+  canInviteMembers.value = false
+  topic.value = 'overview'
   owner.value = false
   workspaceName.value = ''
   aiConfigured.value = false
@@ -159,7 +175,7 @@ async function checkAccess() {
   }
   try {
     const { data } = await apiFetch<{
-      workspace_id: string, workspace_name: string, owner: boolean, configured: boolean, simulation_modules: string[]
+      workspace_id: string, workspace_name: string, owner: boolean, configured: boolean, simulation_modules: string[], can_manage_data?: boolean, can_invite_members?: boolean
     }>(session, `/api/workspaces/${workspaceId}/ai-sandbox`)
     if (generation !== request) return
     if (data?.workspace_id !== workspaceId || typeof data.workspace_name !== 'string' ||
@@ -170,6 +186,9 @@ async function checkAccess() {
     if (owner.value) source.value = 'workspace'
     activeModules.value = simulationModules.filter(id => data.simulation_modules.includes(id))
     if (activeModules.value.length) chosen.value = activeModules.value[0]!
+    canManageData.value = data.can_manage_data === true
+    canInviteMembers.value = data.can_invite_members === true
+    if (!activeModules.value.length && availableLessons.value.length) topic.value = availableLessons.value[0]!.id
     access.value = 'ready'
   } catch (error) {
     if (generation !== request) return
@@ -209,7 +228,7 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
       <p>Akses usaha belum dapat diperiksa.</p>
       <button class="btn" @click="checkAccess">Coba lagi</button>
     </div>
-    <section v-else-if="!activeModules.length" class="card">
+    <section v-else-if="!activeModules.length && !availableLessons.length" class="card">
       <h2>Belum ada modul aktif untuk dicoba</h2>
       <NuxtLink :to="dashboard">Lihat pengaturan modul</NuxtLink>
     </section>
@@ -218,17 +237,32 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
         <div class="field"><label for="simulation-mode">Apa yang ingin Anda pelajari?</label>
           <select id="simulation-mode" v-model="mode">
             <option value="playback">Tur otomatis di layar simulasi</option>
-            <option value="forecast">Perkirakan hasil usaha</option>
+            <option v-if="activeModules.length" value="forecast">Perkirakan hasil usaha</option>
             <option v-if="activeModules.includes('rental.basic')" value="practice">Latihan tukar dan pengembalian barang</option>
           </select>
         </div>
-        <div v-if="mode !== 'practice'" class="field"><label for="simulation-module">Modul usaha</label>
+        <div v-if="mode === 'playback' && availableLessons.length" class="field">
+          <label for="training-topic">Materi tur</label>
+          <select id="training-topic" v-model="topic">
+            <option v-if="activeModules.length" value="overview">Membaca ringkasan data modul</option>
+            <option v-for="item in availableLessons" :key="item.id" :value="item.id">{{ item.title }}</option>
+          </select>
+        </div>
+        <div v-if="mode === 'forecast' || (mode === 'playback' && topic === 'overview')" class="field"><label for="simulation-module">Modul usaha</label>
           <select id="simulation-module" v-model="chosen">
             <option v-for="id in activeModules" :key="id" :value="id">{{ moduleLessons[id].name }}</option>
           </select>
         </div>
       </div>
-      <section v-if="mode === 'playback'" class="card">
+      <section v-if="mode === 'playback' && training" class="card">
+        <h2>{{ training.title }}</h2>
+        <p>{{ training.goal }}</p>
+        <p class="muted">{{ training.steps.length }} langkah dengan data latihan.</p>
+        <button v-if="!trainingRunning" class="btn" type="button" @click="demoMessage = ''; trainingRunning = true">Mulai tur otomatis</button>
+        <SimulationPlayer v-else :dataset="practiceDataset" :lesson-id="training.id" @complete="endDemo" @stop="endDemo" />
+        <p v-if="demoMessage" role="status">{{ demoMessage }}</p>
+      </section>
+      <section v-else-if="mode === 'playback'" class="card">
         <h2>Tur {{ lesson.name.toLowerCase() }}</h2>
         <p>Ikuti gerakan kursor untuk melihat menu, membuka data, dan membaca hasilnya.</p>
         <div class="field"><label for="demo-source">Sumber data latihan</label>

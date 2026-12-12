@@ -11,7 +11,7 @@ const UPSTREAM_TIMEOUT_MS = 10000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
 
-type Route = { method: 'GET' | 'POST', segments: Array<string | 'uuid' | 'module'>, query?: boolean, noStore?: boolean }
+type Route = { method: 'GET' | 'POST', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote', noStore?: boolean }
 const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'summary'] }
 const ALLOWLIST: Route[] = [
   { method: 'GET', segments: ['healthz'] },
@@ -44,8 +44,8 @@ const ALLOWLIST: Route[] = [
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'late-fee-settings'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts'] },
-  // Harga draf (F2-UI-05): quote/fakta baca + pencatatan; tanpa query.
-  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'quote'] },
+  // Harga draf (F2-UI-05): quote/fakta baca + pencatatan.
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'quote'], query: 'quote' },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'accept-price'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'agreed-price'] },
   // Serah terima (F2-UI-06): baca custody + hold/handover/return; daftar
@@ -191,10 +191,9 @@ export default defineEventHandler(async (event) => {
       want === 'uuid' ? UUID_RE.test(segments[i])
       : want === 'module' ? MODULE_RE.test(segments[i])
       : want === segments[i]))
-  // Query di luar rute GET daftar ditolak 400 SEBELUM upstream —
-  // termasuk pada path yang tidak dikenal; path tak dikenal TANPA query
-  // tetap 404. Query pada rute daftar yang dikenal divalidasi ketat.
-  if (queryPart !== null && (!matched || !matched.query || !validListQuery(queryPart))) {
+  if (queryPart !== null && !(matched?.query === 'quote'
+    ? queryPart === 'price_basis=current'
+    : matched?.query && validListQuery(queryPart))) {
     return fail(event, 400, 'permintaan tidak valid')
   }
   if (!matched) return fail(event, 404, 'tidak ditemukan')

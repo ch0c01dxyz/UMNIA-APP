@@ -197,8 +197,8 @@ func TestAgreedPriceFreshSchema(t *testing.T) {
 	).Scan(&cols); err != nil {
 		t.Fatalf("baca kolom rental_agreed_prices: %v", err)
 	}
-	if cols != "id,workspace_id,rental_contract_id,price_version_id,pricing_rule_version_id,catalog_item_id,customer_id,client_request_id,amount_minor,currency,units,total_minor,starts_at,ends_at,accepted_at,accepted_by" {
-		t.Fatalf("kolom rental_agreed_prices: want id,workspace_id,rental_contract_id,price_version_id,pricing_rule_version_id,catalog_item_id,customer_id,client_request_id,amount_minor,currency,units,total_minor,starts_at,ends_at,accepted_at,accepted_by, got %s", cols)
+	if cols != "id,workspace_id,rental_contract_id,price_version_id,pricing_rule_version_id,catalog_item_id,customer_id,client_request_id,amount_minor,currency,units,total_minor,starts_at,ends_at,accepted_at,accepted_by,use_current_rate" {
+		t.Fatalf("kolom rental_agreed_prices: want id,workspace_id,rental_contract_id,price_version_id,pricing_rule_version_id,catalog_item_id,customer_id,client_request_id,amount_minor,currency,units,total_minor,starts_at,ends_at,accepted_at,accepted_by,use_current_rate, got %s", cols)
 	}
 	// Hak efektif runtime: SELECT/INSERT boleh; UPDATE/DELETE/
 	// TRUNCATE tidak.

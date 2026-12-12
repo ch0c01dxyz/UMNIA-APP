@@ -34,8 +34,9 @@ interface Workspace { id: string, name: string, owner_subject_id: string }
 interface DraftRow { id: string, workspace_id: string, customer_id: string, catalog_item_id: string, client_request_id: string, status: string, starts_at: string, ends_at: string, created_at: string, updated_at: string }
 interface CustomerRow { id: string, workspace_id: string, display_name: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
-interface QuoteRow { draft_id: string, catalog_item_id: string, price_version_id: string, valid_from: string, valid_to: string | null, billing_period?: BillingPeriod, recorded_at: string, amount_minor: string, currency: string, unit: string, units: number, total_minor: string, starts_at: string, ends_at: string }
-interface FactRow { id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, billing_period?: BillingPeriod, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
+type PriceBasis = 'rental_start' | 'current'
+interface QuoteRow { price_basis?: PriceBasis, priced_at?: string, draft_id: string, catalog_item_id: string, price_version_id: string, valid_from: string, valid_to: string | null, billing_period?: BillingPeriod, recorded_at: string, amount_minor: string, currency: string, unit: string, units: number, total_minor: string, starts_at: string, ends_at: string }
+interface FactRow { price_basis?: PriceBasis, id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, billing_period?: BillingPeriod, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
 
 const PAGE_LIMIT = 50
 const PICKER_PAGE = 100
@@ -90,7 +91,7 @@ function isCanonicalMoney(s: unknown): s is string {
   }
 }
 
-function isValidQuoteRow(row: unknown, draftId: string): row is QuoteRow {
+function isValidQuoteRow(row: unknown, draftId: string, basis: PriceBasis): row is QuoteRow {
   if (!row || typeof row !== 'object') return false
   const q = row as QuoteRow
   if (typeof q.draft_id !== 'string' || q.draft_id.toLowerCase() !== draftId.toLowerCase()) return false
@@ -108,7 +109,9 @@ function isValidQuoteRow(row: unknown, draftId: string): row is QuoteRow {
   if (from === null || to === null || vf === null || (q.valid_to !== null && vt === null)) return false
   if (!(to > from)) return false
   // Interval tarif half-open: berlaku mulai valid_from sampai sebelum valid_to.
-  if (!(vf <= from && (vt === null || from < vt))) return false
+  if ((q.price_basis === undefined ? 'rental_start' : q.price_basis) !== basis) return false
+  const pricedAt = basis === 'current' ? (typeof q.priced_at === 'string' ? parseServerInstant(q.priced_at) : null) : from
+  if (pricedAt === null || pricedAt < vf || (vt !== null && pricedAt >= vt)) return false
   if (typeof q.recorded_at !== 'string' || parseServerInstant(q.recorded_at) === null) return false
   try {
     if (BigInt(q.total_minor) !== BigInt(q.amount_minor) * BigInt(q.units)) return false
@@ -123,6 +126,7 @@ function isValidFactRow(row: unknown, ws: string, draftId: string): row is FactR
   const f = row as FactRow
   if (typeof f.id !== 'string' || f.id === '') return false
   if (f.workspace_id !== ws) return false
+  if (f.price_basis !== undefined && f.price_basis !== 'rental_start' && f.price_basis !== 'current') return false
   if (typeof f.rental_contract_id !== 'string' || f.rental_contract_id.toLowerCase() !== draftId.toLowerCase()) return false
   if (typeof f.price_version_id !== 'string' || !UUID_RE.test(f.price_version_id)) return false
   const period = f.billing_period === undefined ? 'day' : f.billing_period
@@ -162,6 +166,7 @@ interface Attempt {
   validFromIso: string
   validToIso: string | null
   billingPeriod: BillingPeriod
+  priceBasis: PriceBasis
   priceVersionId: string
   amountMinor: string
   currency: string
@@ -174,6 +179,7 @@ interface Attempt {
 function isValidFactForAttempt(row: unknown, ws: string, a: Attempt): row is FactRow {
   if (!isValidFactRow(row, ws, a.draftId)) return false
   const f = row as FactRow
+  if ((f.price_basis ?? 'rental_start') !== a.priceBasis) return false
   if (f.pricing_rule_version_id !== a.rule || f.client_request_id !== a.key) return false
   if (f.price_version_id.toLowerCase() !== a.priceVersionId.toLowerCase()) return false
   if (f.catalog_item_id.toLowerCase() !== a.itemId.toLowerCase()) return false
@@ -200,6 +206,7 @@ function isValidDraftForQuote(row: unknown, ws: string, draftId: string, q: Quot
 
 function quoteMatchesAttempt(q: QuoteRow, a: Attempt): boolean {
   return q.price_version_id.toLowerCase() === a.priceVersionId.toLowerCase()
+    && (q.price_basis ?? 'rental_start') === a.priceBasis
     && q.amount_minor === a.amountMinor && q.currency === a.currency && q.unit === a.unit
     && q.units === a.units && q.total_minor === a.totalMinor
     && parseServerInstant(q.starts_at) === a.fromMicros
@@ -221,6 +228,7 @@ const readDenied = ref(false)
 const workspace = ref<Workspace | null>(null)
 
 const quote = ref<QuoteRow | null>(null)
+const quoteBasis = ref<PriceBasis>('rental_start')
 const quoteLoading = ref(false)
 const quoteError = ref<string | null>(null)
 const quoteErrorActionable = computed(() => quoteError.value === 'harga efektif tidak ditemukan' || quoteError.value === 'total di luar batas yang dapat diwakili')
@@ -378,6 +386,7 @@ function denyRead(message: string) {
   refreshing.value = false
   quote.value = null
   quoteLoading.value = false
+  quoteBasis.value = 'rental_start'
   quoteError.value = null
   fact.value = null
   factLoading.value = false
@@ -437,6 +446,7 @@ function resetState() {
   workspace.value = null
   quote.value = null
   quoteLoading.value = false
+  quoteBasis.value = 'rental_start'
   quoteError.value = null
   fact.value = null
   factLoading.value = false
@@ -549,9 +559,10 @@ async function fetchQuote() {
   quoteInFlight = true
   quoteLoading.value = true
   try {
-    const res = await apiFetch<QuoteRow>(s, `/api/workspaces/${wsId.value}/rental/contracts/${draftId.value}/quote`)
+    const query = quoteBasis.value === 'current' ? '?price_basis=current' : ''
+    const res = await apiFetch<QuoteRow>(s, `/api/workspaces/${wsId.value}/rental/contracts/${draftId.value}/quote${query}`)
     if (gen !== quoteGen) return
-    if (isValidQuoteRow(res.data, draftId.value)) {
+    if (isValidQuoteRow(res.data, draftId.value, quoteBasis.value)) {
       quote.value = res.data
       quoteError.value = null
     } else {
@@ -797,10 +808,11 @@ function resetDraftLookup() {
 // harga" dan sesudah retirement. Fakta yang cocok dengan attempt
 // mengonfirmasi lewat bacaan independen; fakta kunci-lain mengakhiri
 // attempt; quote baru ditampilkan terpisah dengan pemberitahuan.
-async function refreshReads(failureMessage: string) {
+async function refreshReads(failureMessage: string, basis = quoteBasis.value) {
   const s = session
   if (!s || refreshing.value) return
   const gen = ++refreshGen
+  quoteBasis.value = basis
   refreshing.value = true
   settleError.value = null
   try {
@@ -962,6 +974,7 @@ function openConfirmation() {
     validFromIso: q.valid_from,
     validToIso: q.valid_to,
     billingPeriod: q.billing_period ?? 'day',
+    priceBasis: q.price_basis ?? 'rental_start',
     priceVersionId: q.price_version_id,
     amountMinor: q.amount_minor,
     currency: q.currency,
@@ -1033,7 +1046,7 @@ async function submitAccept(resend = false) {
   try {
     const { status, data } = await apiFetch<FactRow>(s, `/api/workspaces/${a.workspaceId}/rental/contracts/${a.draftId}/accept-price`, {
       method: 'POST',
-      body: { expected_price_version_id: a.priceVersionId, expected_total_minor: a.totalMinor },
+      body: { expected_price_version_id: a.priceVersionId, expected_total_minor: a.totalMinor, ...(a.priceBasis === 'current' && { price_basis: 'current' }) },
       idempotencyKey: a.key
     })
     if (stalePost(gen) || saved.value) return
@@ -1186,9 +1199,14 @@ async function resendAccept() {
           <p v-if="quoteLoading" role="status">Memuat penawaran…</p>
           <div v-else-if="quoteError" class="alert" role="alert">
             <template v-if="quoteError === 'harga efektif tidak ditemukan'">
-              <p>Belum ada tarif yang berlaku saat sewa dimulai.</p>
+              <p v-if="quoteBasis === 'current'">Belum ada tarif yang berlaku saat ini untuk barang ini.</p>
+              <p v-else>Belum ada tarif yang berlaku saat sewa dimulai.</p>
               <p v-if="contextFromIso">Waktu mulai sewa (UTC): {{ contextFromIso }}</p>
-              <p>Periksa jadwal tarif barang ini. Tarif yang baru berlaku setelah sewa dimulai tidak digunakan untuk draf ini.</p>
+              <button v-if="quoteBasis === 'rental_start' && factMissing && !attempt && !saved" type="button" class="btn" :disabled="refreshing || loading" @click="refreshReads('Penawaran gagal dimuat ulang.', 'current')">Gunakan tarif saat ini</button>
+            </template>
+            <template v-else-if="quoteBasis === 'current' && quoteError === 'tarif pada waktu mulai sewa tersedia'">
+              <p>Tarif untuk waktu mulai sewa sudah tersedia.</p>
+              <button v-if="!attempt" type="button" class="btn" :disabled="refreshing || loading" @click="refreshReads('Penawaran gagal dimuat ulang.', 'rental_start')">Lihat tarif saat sewa dimulai</button>
             </template>
             <p v-else>{{ quoteError }}</p>
             <p v-if="quoteErrorActionable">
@@ -1196,6 +1214,7 @@ async function resendAccept() {
             </p>
           </div>
           <template v-else-if="quote">
+            <p v-if="quote.price_basis === 'current'">Penawaran memakai tarif yang berlaku pada {{ quote.priced_at }} (UTC).</p>
             <p>
               Tarif: {{ formatRateAmount(quote.amount_minor, quote.currency) }} per {{ billingPeriods[quote.billing_period ?? 'day'].label }}<br>
               {{ quote.units }} unit {{ billingPeriods[quote.billing_period ?? 'day'].label }}<br>
@@ -1219,6 +1238,7 @@ async function resendAccept() {
           <h2 id="fact-heading">Harga yang dicatat</h2>
           <p v-if="factLoading" role="status">Memuat harga yang dicatat…</p>
           <div v-else-if="fact">
+            <p v-if="fact.price_basis === 'current'">Harga ini memakai tarif yang berlaku saat pencatatan.</p>
             <p>
               Harga yang dicatat: {{ formatRateAmount(fact.total_minor, fact.currency) }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ formatRateAmount(fact.amount_minor, fact.currency) }}), dicatat {{ fact.accepted_at }} (UTC).
             </p>
@@ -1250,6 +1270,7 @@ async function resendAccept() {
           </div>
           <div v-if="attempt && !unknownOutcome && conflict === null" class="alert" role="alert">
             <h3 ref="formAlert" tabindex="-1">Konfirmasi pencatatan harga</h3>
+            <p v-if="attempt.priceBasis === 'current'">Harga akan dicatat menggunakan tarif saat ini untuk periode sewa di bawah.</p>
             <p>
               {{ attempt.customerLabel }} — {{ attempt.itemLabel }}. Periode yang dicatat:
               mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC).

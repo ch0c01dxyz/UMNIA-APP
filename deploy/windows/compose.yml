@@ -175,6 +175,8 @@ services:
       - /migrations/018_workspace_directory.sql
       - -f
       - /migrations/019_billing_periods.sql
+      - -f
+      - /migrations/020_current_quote_basis.sql
     depends_on:
       postgres-business:
         condition: service_healthy

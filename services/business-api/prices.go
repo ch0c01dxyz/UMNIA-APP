@@ -489,6 +489,8 @@ func (s *server) handleListPrices(w http.ResponseWriter, r *http.Request) {
 }
 
 type quoteDTO struct {
+	PriceBasis     string  `json:"price_basis,omitempty"`
+	PricedAt       string  `json:"priced_at,omitempty"`
 	BillingPeriod  string  `json:"billing_period"`
 	DraftID        string  `json:"draft_id"`
 	CatalogItemID  string  `json:"catalog_item_id"`
@@ -567,7 +569,26 @@ func (s *server) handleGetRentalQuote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "quote gagal dihitung")
 		return
 	}
-	price, err := effectivePrice(tx, wsID, draftItemID, starts)
+	basis := r.URL.Query().Get("price_basis")
+	var cutoff time.Time
+	var pricedAt string
+	if values, supplied := r.URL.Query()["price_basis"]; supplied {
+		if len(values) != 1 || basis != "current" {
+			writeError(w, http.StatusBadRequest, "price_basis tidak valid")
+			return
+		}
+		cutoff, err = captureCutoff(tx)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "quote gagal dihitung")
+			return
+		}
+		pricedAt = formatRentalTimeUTC(cutoff)
+	}
+	price, err := selectQuotePrice(tx, wsID, draftItemID, starts, cutoff, basis == "current")
+	if err == errStartPriceAvailable {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "harga efektif tidak ditemukan")
 		return
@@ -590,7 +611,7 @@ func (s *server) handleGetRentalQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, quoteDTO{
-		DraftID: draftID, CatalogItemID: draftItemID, PriceVersionID: price.ID,
+		PriceBasis: basis, PricedAt: pricedAt, DraftID: draftID, CatalogItemID: draftItemID, PriceVersionID: price.ID,
 		ValidFrom: formatRentalTimeUTC(price.ValidFrom), ValidTo: optionalPriceEnd(price.ValidTo), BillingPeriod: price.BillingPeriod,
 		RecordedAt:  formatRentalTimeUTC(price.RecordedAt),
 		AmountMinor: strconv.FormatInt(price.AmountMinor, 10), Currency: price.Currency,

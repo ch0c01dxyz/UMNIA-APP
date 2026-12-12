@@ -85,3 +85,69 @@ func TestPriceDefaultsAndScheduledOverride(t *testing.T) {
 		t.Fatalf("stored agreement: %d %v", code, fact)
 	}
 }
+func TestCurrentPriceRequiresExplicitFallback(t *testing.T) {
+	env := setupAgreedPrice(t)
+	cust, item := seedDraftRefs(t, env, "SKU-CURRENT")
+	activateRental(t, env)
+	start := dbCutoff(t, env.boot).Add(-48 * time.Hour)
+	draft := insertDraftFixture(t, env.boot, env.wsA, cust, item, "old", start.Format(time.RFC3339), start.Add(24*time.Hour).Format(time.RFC3339))
+	quote := func(id, query string, want int) map[string]any {
+		t.Helper()
+		code, body := doJSON(t, env.srv, "GET", "/workspaces/"+env.wsA+"/rental/contracts/"+id+"/quote"+query, env.ownerToken, nil)
+		if code != want {
+			t.Fatalf("quote %q: %d %v, want %d", query, code, body, want)
+		}
+		return body
+	}
+	create := func(key, amount string) string {
+		t.Helper()
+		code, p := createPrice(t, env.srv, env.wsA, item, env.ownerToken, key, map[string]any{"amount_minor": amount, "currency": "IDR"})
+		if code != 201 {
+			t.Fatalf("create: %d %v", code, p)
+		}
+		return p["id"].(string)
+	}
+	accept := func(post map[string]any, status int) map[string]any {
+		t.Helper()
+		code, result := acceptPrice(t, env.srv, env.wsA, draft, env.ownerToken, "accept-current", post)
+		if code != status {
+			t.Fatalf("accept %d %v, want %d", code, result, status)
+		}
+		return result
+	}
+	const current = "?price_basis=current"
+	quote(draft, current, 404)
+	original := create("p1", "10000")
+	quote(draft, "", 404)
+	quote(draft, "?price_basis=unknown", 400)
+	q := quote(draft, current, 200)
+	if q["price_basis"] != "current" || q["priced_at"] == nil || q["total_minor"] != "10000" || q["price_version_id"] != original {
+		t.Fatal(q)
+	}
+	// When the rental start is covered, even an explicit request cannot replace the historical rate.
+	future := start.Add(72 * time.Hour)
+	covered := insertDraftFixture(t, env.boot, env.wsA, cust, item, "covered", future.Format(time.RFC3339), future.Add(time.Hour).Format(time.RFC3339))
+	quote(covered, current, 409)
+	post := acceptBody(original, "10000")
+	accept(post, 404)
+	post["price_basis"] = nil
+	accept(post, 400)
+	post["price_basis"] = "current"
+	replacement := create("p2", "11000")
+	accept(post, 409)
+	post["expected_price_version_id"], post["expected_total_minor"] = replacement, "11000"
+	saved := accept(post, 201)
+	if saved["priced_at"] != saved["accepted_at"] || saved["price_basis"] != "current" {
+		t.Fatal(saved)
+	}
+	create("p3", "12000")
+	if replay := accept(post, 200); replay["id"] != saved["id"] || replay["priced_at"] != saved["priced_at"] {
+		t.Fatal(replay)
+	}
+	delete(post, "price_basis")
+	accept(post, 409)
+	code, fact := getAgreedPrice(t, env.srv, env.wsA, draft, env.ownerToken)
+	if code != 200 || fact["price_basis"] != "current" || fact["total_minor"] != "11000" {
+		t.Fatal(fact)
+	}
+}

@@ -164,7 +164,8 @@ jobs:
             -f services/business-api/migrations/016_rental_late_fee_settings.sql \
             -f services/business-api/migrations/017_rental_component_returns.sql \
             -f services/business-api/migrations/018_workspace_directory.sql \
-            -f services/business-api/migrations/019_billing_periods.sql
+            -f services/business-api/migrations/019_billing_periods.sql \
+            -f services/business-api/migrations/020_current_quote_basis.sql
           # Fixture DB bisnis (F1-OPERATOR-ENTITLEMENT-CI-FIX): skema
           # penuh 001-019, seperti deployment (configure-postgres.sh
           # selalu menerapkan 001-019 ke umnia_business). Preflight
@@ -192,7 +193,8 @@ jobs:
             -f services/business-api/migrations/016_rental_late_fee_settings.sql \
             -f services/business-api/migrations/017_rental_component_returns.sql \
             -f services/business-api/migrations/018_workspace_directory.sql \
-            -f services/business-api/migrations/019_billing_periods.sql
+            -f services/business-api/migrations/019_billing_periods.sql \
+            -f services/business-api/migrations/020_current_quote_basis.sql
           # Fixture negatif readiness: database yang berhenti di 002
           # (tanpa registry 003) harus dilaporkan belum siap.
           PGPASSWORD=ci-bootstrap-only psql -h localhost -U postgres -d umnia_partial \
@@ -292,6 +294,7 @@ jobs:
             -f services/business-api/migrations/017_rental_component_returns.sql \
             -f services/business-api/migrations/018_workspace_directory.sql \
             -f services/business-api/migrations/019_billing_periods.sql \
+            -f services/business-api/migrations/020_current_quote_basis.sql \
             -c "INSERT INTO schema_migrations (version) VALUES ('999_future') ON CONFLICT (version) DO NOTHING;"
       # Bukti klaster tunggal: jalur TCP (yang dipakai tes/snapshot) dan
       # jalur peer lokal (yang dipakai configure-postgres.sh via
@@ -429,7 +432,8 @@ jobs:
             -f services/business-api/migrations/016_rental_late_fee_settings.sql \
             -f services/business-api/migrations/017_rental_component_returns.sql \
             -f services/business-api/migrations/018_workspace_directory.sql \
-            -f services/business-api/migrations/019_billing_periods.sql
+            -f services/business-api/migrations/019_billing_periods.sql \
+            -f services/business-api/migrations/020_current_quote_basis.sql
       - name: Build + start business-api
         run: |
           go build -o /tmp/umnia-business-api .

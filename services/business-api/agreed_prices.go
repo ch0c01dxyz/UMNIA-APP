@@ -24,6 +24,7 @@ import (
 // saat penerimaan (batas ini eksplisit, bukan kelalaian).
 
 type agreedPriceRow struct {
+	UseCurrentRate                                                                                                      bool
 	ID, WorkspaceID, RentalContractID, PriceVersionID, PricingRuleVersionID, CatalogItemID, CustomerID, ClientRequestID string
 	AmountMinor, Units, TotalMinor                                                                                      int64
 	Currency                                                                                                            string
@@ -32,6 +33,8 @@ type agreedPriceRow struct {
 }
 
 type agreedPriceDTO struct {
+	PriceBasis           string `json:"price_basis,omitempty"`
+	PricedAt             string `json:"priced_at,omitempty"`
 	BillingPeriod        string `json:"billing_period"`
 	ID                   string `json:"id"`
 	WorkspaceID          string `json:"workspace_id"`
@@ -51,7 +54,7 @@ type agreedPriceDTO struct {
 	AcceptedBy           string `json:"accepted_by"`
 }
 
-const agreedPriceColumns = `id, workspace_id, rental_contract_id, price_version_id, pricing_rule_version_id, catalog_item_id, customer_id, client_request_id, amount_minor, currency, units, total_minor, starts_at, ends_at, accepted_at, accepted_by`
+const agreedPriceColumns = `id, workspace_id, rental_contract_id, price_version_id, pricing_rule_version_id, catalog_item_id, customer_id, client_request_id, amount_minor, currency, units, total_minor, starts_at, ends_at, accepted_at, accepted_by, use_current_rate`
 
 func agreedPriceToDTO(p agreedPriceRow) agreedPriceDTO {
 	var period string
@@ -61,7 +64,11 @@ func agreedPriceToDTO(p agreedPriceRow) agreedPriceDTO {
 			break
 		}
 	}
-	return agreedPriceDTO{BillingPeriod: period,
+	var basis, pricedAt string
+	if p.UseCurrentRate {
+		basis, pricedAt = "current", formatRentalTimeUTC(p.AcceptedAt)
+	}
+	return agreedPriceDTO{PriceBasis: basis, PricedAt: pricedAt, BillingPeriod: period,
 		ID: p.ID, WorkspaceID: p.WorkspaceID, RentalContractID: p.RentalContractID,
 		PriceVersionID: p.PriceVersionID, PricingRuleVersionID: p.PricingRuleVersionID,
 		CatalogItemID: p.CatalogItemID, CustomerID: p.CustomerID, ClientRequestID: p.ClientRequestID,
@@ -76,7 +83,7 @@ func scanAgreedPriceRow(row *sql.Row) (agreedPriceRow, error) {
 	var p agreedPriceRow
 	err := row.Scan(&p.ID, &p.WorkspaceID, &p.RentalContractID, &p.PriceVersionID, &p.PricingRuleVersionID,
 		&p.CatalogItemID, &p.CustomerID, &p.ClientRequestID, &p.AmountMinor, &p.Currency, &p.Units,
-		&p.TotalMinor, &p.StartsAt, &p.EndsAt, &p.AcceptedAt, &p.AcceptedBy)
+		&p.TotalMinor, &p.StartsAt, &p.EndsAt, &p.AcceptedAt, &p.AcceptedBy, &p.UseCurrentRate)
 	return p, err
 }
 
@@ -114,12 +121,21 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 	}
 	key := keys[0]
 	var body struct {
-		ExpectedPriceVersionID string `json:"expected_price_version_id"`
-		ExpectedTotalMinor     string `json:"expected_total_minor"`
+		PriceBasis             json.RawMessage `json:"price_basis"`
+		ExpectedPriceVersionID string          `json:"expected_price_version_id"`
+		ExpectedTotalMinor     string          `json:"expected_total_minor"`
 	}
 	if err := decodeStrictJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "body tidak valid")
 		return
+	}
+	useCurrent := body.PriceBasis != nil
+	if useCurrent {
+		var basis string
+		if json.Unmarshal(body.PriceBasis, &basis) != nil || basis != "current" {
+			writeError(w, http.StatusBadRequest, "price_basis tidak valid")
+			return
+		}
 	}
 	expectedVersionID := strings.TrimSpace(body.ExpectedPriceVersionID)
 	if !isValidUUID(expectedVersionID) {
@@ -220,7 +236,7 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 		`SELECT `+agreedPriceColumns+` FROM rental_agreed_prices WHERE workspace_id = $1 AND client_request_id = $2`,
 		wsID, key))
 	if err == nil {
-		if row.RentalContractID == draftID && row.PriceVersionID == expectedVersionID && row.TotalMinor == expectedTotal {
+		if row.RentalContractID == draftID && row.PriceVersionID == expectedVersionID && row.TotalMinor == expectedTotal && row.UseCurrentRate == useCurrent {
 			writeJSON(w, http.StatusOK, agreedPriceToDTO(row))
 			return
 		}
@@ -270,7 +286,11 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
 	}
-	price, err := effectivePrice(tx, wsID, draftItemID, starts)
+	price, err := selectQuotePrice(tx, wsID, draftItemID, starts, cutoff, useCurrent)
+	if err == errStartPriceAvailable {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "harga efektif tidak ditemukan")
 		return
@@ -303,10 +323,10 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 	_, err = tx.Exec(
 		`INSERT INTO rental_agreed_prices
 			(id, workspace_id, rental_contract_id, price_version_id, pricing_rule_version_id, catalog_item_id, customer_id,
-			 client_request_id, amount_minor, currency, units, total_minor, starts_at, ends_at, accepted_at, accepted_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			 client_request_id, amount_minor, currency, units, total_minor, starts_at, ends_at, accepted_at, accepted_by, use_current_rate)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 		id, wsID, draftID, price.ID, billingRules[price.BillingPeriod].version, draftItemID, draftCustomerID,
-		key, price.AmountMinor, price.Currency, units, total, starts, ends, cutoff, subject)
+		key, price.AmountMinor, price.Currency, units, total, starts, ends, cutoff, subject, useCurrent)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -322,10 +342,15 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "harga gagal disepakati")
 		return
 	}
-	details, _ := json.Marshal(map[string]string{
+	auditFields := map[string]string{
 		"rental_contract_id": draftID,
 		"price_version_id":   price.ID,
-	})
+	}
+	if useCurrent {
+		auditFields["price_basis"] = "current"
+		auditFields["priced_at"] = formatRentalTimeUTC(cutoff)
+	}
+	details, _ := json.Marshal(auditFields)
 	if err := writeBusinessAudit(tx, wsID, subject, "agreed_price_recorded", "rental_agreed_price", id, string(details)); err != nil {
 		writeError(w, http.StatusInternalServerError, "audit gagal ditulis")
 		return
@@ -339,7 +364,7 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 		PricingRuleVersionID: billingRules[price.BillingPeriod].version, CatalogItemID: draftItemID,
 		CustomerID: draftCustomerID, ClientRequestID: key, AmountMinor: price.AmountMinor,
 		Currency: price.Currency, Units: units, TotalMinor: total,
-		StartsAt: starts, EndsAt: ends, AcceptedAt: cutoff, AcceptedBy: subject,
+		UseCurrentRate: useCurrent, StartsAt: starts, EndsAt: ends, AcceptedAt: cutoff, AcceptedBy: subject,
 	}))
 }
 

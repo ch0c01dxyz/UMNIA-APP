@@ -3960,7 +3960,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByLabel('Berakhir (UTC)').fill('2047-02-01T00:00')
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
     await expect(page.getByRole('heading', { name: 'Draf tersimpan' })).toBeVisible()
-    await expect(page.locator('section[aria-labelledby="list-heading"]').getByText('D4A 1')).toBeVisible()
+    await expect(page.locator('section[aria-labelledby="list-heading"]').getByRole('cell', { name: 'D4A 1', exact: true })).toBeVisible()
     await expect(page.locator('section[aria-labelledby="list-heading"]').getByText('D4A-1 — Barang D4A 1')).toBeVisible()
     await expect(page.locator('section[aria-labelledby="list-heading"]').getByText('2047-01-01T00:00:00Z')).toBeVisible()
     await expect(page.locator('section[aria-labelledby="list-heading"]').getByText('2047-02-01T00:00:00Z')).toBeVisible()

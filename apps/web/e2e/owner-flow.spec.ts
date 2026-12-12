@@ -1498,7 +1498,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByRole('heading', { name: 'Pelanggan tersimpan' })).toBeVisible()
     expect(postAttempts).toBe(1)
     // Retry GET-only memulihkan daftar + kursor tanpa POST kedua.
-    await page.locator('section[aria-labelledby="list-heading"] button', { name: 'Muat ulang daftar' }).click()
+    await page.locator('section[aria-labelledby="list-heading"]').getByRole('button', { name: 'Muat ulang daftar' }).click()
     await expect(listItems(page)).toHaveCount(1)
     await expect(listItems(page).first()).toContainText('Retry Satu')
     await expect(page.getByRole('alert')).toHaveCount(0)
@@ -1539,7 +1539,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Belum ada barang.')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Barang tersimpan' })).toBeVisible()
     expect(postAttempts).toBe(1)
-    await page.locator('section[aria-labelledby="list-heading"] button', { name: 'Muat ulang daftar' }).click()
+    await page.locator('section[aria-labelledby="list-heading"]').getByRole('button', { name: 'Muat ulang daftar' }).click()
     await expect(listItems(page)).toHaveCount(1)
     await expect(listItems(page).first().getByRole('cell')).toContainText(['RTY-1', 'Barang Retry', 'pcs'])
     await expect(page.getByRole('alert')).toHaveCount(0)
@@ -3297,10 +3297,11 @@ test.describe.serial('alur pemilik', () => {
     await selectField(page, 'Barang').selectOption(item.id)
     await expect(listItems(page)).toHaveCount(50)
     await expect(listItems(page).first()).toContainText('2040-01-01T00:00:00Z')
+    const firstPage = await listItems(page).allTextContents()
     await page.getByRole('button', { name: 'Muat lebih', exact: true }).click()
     await expect(listItems(page)).toHaveCount(1)
     const ids = await page.evaluate(() => Array.from(document.querySelectorAll('section[aria-labelledby="list-heading"] tbody > tr')).map(li => li.textContent))
-    expect(new Set(ids).size).toBe(51)
+    expect(new Set([...firstPage, ...ids]).size).toBe(51)
     // Simpan baru mereset ke halaman 1; baris tersimpan tampil di
     // wilayah tersimpan, daftar menunjukkan 50 pertama tanpa duplikat.
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
@@ -4541,7 +4542,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Simpan draf sewa' }).click()
     await expect(page.getByRole('heading', { name: 'Draf tersimpan' })).toBeVisible()
     await expect(page.getByText('Periode yang dicatat: mulai 2047-01-01T00:00:00Z; berakhir 2047-02-01T00:00:00Z (UTC). Status: Draf.')).toBeVisible()
-    await expect(page.locator('section[aria-labelledby="list-heading"]').getByText('Periode yang dicatat: mulai 2047-01-01T00:00:00Z; berakhir 2047-02-01T00:00:00Z (UTC)')).toBeVisible()
+    await expect(listItems(page).first().getByRole('cell')).toContainText(['2047-01-01T00:00:00Z', '2047-02-01T00:00:00Z', 'Draf'])
     await expect(page.getByText('sampai sebelum')).toHaveCount(0)
     // Ringkasan pemulihan (unknown) memakai salinan netral yang sama.
     let postAttempts = 0

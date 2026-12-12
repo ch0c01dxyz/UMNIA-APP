@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { billingPeriods, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
 // Pembayaran rental workspace (GET payments / 4 POST untuk satu draf;
 // GET koleksi 50 baris hanya untuk konteks draf, GET label 100 baris
 // untuk nama pelanggan/barang). Halaman ini TIDAK membuat/mengubah draf,
@@ -65,7 +66,7 @@ interface Workspace { id: string, name: string, owner_subject_id: string }
 interface DraftRow { id: string, workspace_id: string, customer_id: string, catalog_item_id: string, client_request_id: string, status: string, starts_at: string, ends_at: string, created_at: string, updated_at: string }
 interface CustomerRow { id: string, workspace_id: string, display_name: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
-interface FactRow { id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
+interface FactRow { id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, billing_period?: BillingPeriod, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
 interface PaymentProposalRow { id: string, rental_contract_id: string, rental_agreed_price_id: string, amount_minor: string, currency: string, method: string, reference: string | null, proposed_by: string, proposed_at: string, client_request_id: string, status: string }
 interface PaymentRow { id: string, rental_contract_id: string, rental_agreed_price_id: string, proposal_id: string, amount_minor: string, currency: string, method: string, reference: string | null, proposed_by: string, proposed_at: string, approved_by: string, approved_at: string, client_request_id: string, reversed: boolean, reversal_id: string | null }
 interface ReversalProposalRow { id: string, payment_id: string, rental_contract_id: string, reason: string, proposed_by: string, proposed_at: string, client_request_id: string, status: string }
@@ -178,7 +179,8 @@ function isValidFactRow(row: unknown, ws: string, draftId: string): row is FactR
   if (f.workspace_id !== ws) return false
   if (typeof f.rental_contract_id !== 'string' || f.rental_contract_id.toLowerCase() !== draftId.toLowerCase()) return false
   if (typeof f.price_version_id !== 'string' || !UUID_RE.test(f.price_version_id)) return false
-  if (f.pricing_rule_version_id !== 'elapsed_24h_ceil_v1') return false
+  const period = f.billing_period === undefined ? 'day' : f.billing_period
+  if (!isBillingPeriod(period) || f.pricing_rule_version_id !== billingPeriods[period].rule) return false
   if (typeof f.catalog_item_id !== 'string' || !UUID_RE.test(f.catalog_item_id)) return false
   if (typeof f.customer_id !== 'string' || !UUID_RE.test(f.customer_id)) return false
   if (typeof f.client_request_id !== 'string' || !KEY_RE.test(f.client_request_id)) return false
@@ -1956,7 +1958,7 @@ async function resendRevAppr() {
           <p v-if="factLoading" role="status">Memuat harga yang dicatat…</p>
           <div v-else-if="fact">
             <p>
-              Harga yang dicatat: {{ fact.total_minor }} unit tarif · {{ fact.currency }} ({{ fact.units }} × 24 jam @ {{ fact.amount_minor }} unit tarif · {{ fact.currency }}), dicatat {{ fact.accepted_at }} (UTC).
+              Harga yang dicatat: {{ fact.total_minor }} unit tarif · {{ fact.currency }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ fact.amount_minor }} unit tarif · {{ fact.currency }}), dicatat {{ fact.accepted_at }} (UTC).
             </p>
             <p class="hint">
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan

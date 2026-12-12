@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { billingPeriods, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
 // Harga draf workspace (GET quote / POST accept-price / GET agreed-price
 // untuk satu draft; GET koleksi 50 baris hanya untuk konteks draf).
 // Halaman ini TIDAK membuat/mengubah draf, TIDAK memilih holds/aset,
@@ -33,8 +34,8 @@ interface Workspace { id: string, name: string, owner_subject_id: string }
 interface DraftRow { id: string, workspace_id: string, customer_id: string, catalog_item_id: string, client_request_id: string, status: string, starts_at: string, ends_at: string, created_at: string, updated_at: string }
 interface CustomerRow { id: string, workspace_id: string, display_name: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
-interface QuoteRow { draft_id: string, catalog_item_id: string, price_version_id: string, valid_from: string, valid_to: string, recorded_at: string, amount_minor: string, currency: string, unit: string, units: number, total_minor: string, starts_at: string, ends_at: string }
-interface FactRow { id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
+interface QuoteRow { draft_id: string, catalog_item_id: string, price_version_id: string, valid_from: string, valid_to: string | null, billing_period?: BillingPeriod, recorded_at: string, amount_minor: string, currency: string, unit: string, units: number, total_minor: string, starts_at: string, ends_at: string }
+interface FactRow { id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, billing_period?: BillingPeriod, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
 
 const PAGE_LIMIT = 50
 const PICKER_PAGE = 100
@@ -97,16 +98,17 @@ function isValidQuoteRow(row: unknown, draftId: string): row is QuoteRow {
   if (typeof q.price_version_id !== 'string' || !UUID_RE.test(q.price_version_id)) return false
   if (!isCanonicalMoney(q.amount_minor) || !isCanonicalMoney(q.total_minor)) return false
   if (typeof q.currency !== 'string' || !CURRENCY_RE.test(q.currency)) return false
-  if (q.unit !== '24h') return false
+  const period = q.billing_period === undefined ? 'day' : q.billing_period
+  if (!isBillingPeriod(period) || q.unit !== billingPeriods[period].unit) return false
   if (typeof q.units !== 'number' || !Number.isInteger(q.units) || q.units < 1 || q.units > 3652059) return false
   const from = typeof q.starts_at === 'string' ? parseServerInstant(q.starts_at) : null
   const to = typeof q.ends_at === 'string' ? parseServerInstant(q.ends_at) : null
   const vf = typeof q.valid_from === 'string' ? parseServerInstant(q.valid_from) : null
   const vt = typeof q.valid_to === 'string' ? parseServerInstant(q.valid_to) : null
-  if (from === null || to === null || vf === null || vt === null) return false
+  if (from === null || to === null || vf === null || (q.valid_to !== null && vt === null)) return false
   if (!(to > from)) return false
   // Interval tarif half-open: berlaku mulai valid_from sampai sebelum valid_to.
-  if (!(vf <= from && from < vt)) return false
+  if (!(vf <= from && (vt === null || from < vt))) return false
   if (typeof q.recorded_at !== 'string' || parseServerInstant(q.recorded_at) === null) return false
   try {
     if (BigInt(q.total_minor) !== BigInt(q.amount_minor) * BigInt(q.units)) return false
@@ -123,7 +125,8 @@ function isValidFactRow(row: unknown, ws: string, draftId: string): row is FactR
   if (f.workspace_id !== ws) return false
   if (typeof f.rental_contract_id !== 'string' || f.rental_contract_id.toLowerCase() !== draftId.toLowerCase()) return false
   if (typeof f.price_version_id !== 'string' || !UUID_RE.test(f.price_version_id)) return false
-  if (f.pricing_rule_version_id !== 'elapsed_24h_ceil_v1') return false
+  const period = f.billing_period === undefined ? 'day' : f.billing_period
+  if (!isBillingPeriod(period) || f.pricing_rule_version_id !== billingPeriods[period].rule) return false
   if (typeof f.catalog_item_id !== 'string' || !UUID_RE.test(f.catalog_item_id)) return false
   if (typeof f.customer_id !== 'string' || !UUID_RE.test(f.customer_id)) return false
   if (typeof f.client_request_id !== 'string' || !KEY_RE.test(f.client_request_id)) return false
@@ -157,7 +160,8 @@ interface Attempt {
   fromIso: string
   toIso: string
   validFromIso: string
-  validToIso: string
+  validToIso: string | null
+  billingPeriod: BillingPeriod
   priceVersionId: string
   amountMinor: string
   currency: string
@@ -170,7 +174,7 @@ interface Attempt {
 function isValidFactForAttempt(row: unknown, ws: string, a: Attempt): row is FactRow {
   if (!isValidFactRow(row, ws, a.draftId)) return false
   const f = row as FactRow
-  if (f.client_request_id !== a.key) return false
+  if (f.pricing_rule_version_id !== a.rule || f.client_request_id !== a.key) return false
   if (f.price_version_id.toLowerCase() !== a.priceVersionId.toLowerCase()) return false
   if (f.catalog_item_id.toLowerCase() !== a.itemId.toLowerCase()) return false
   if (f.customer_id.toLowerCase() !== a.customerId.toLowerCase()) return false
@@ -957,13 +961,14 @@ function openConfirmation() {
     toIso: q.ends_at,
     validFromIso: q.valid_from,
     validToIso: q.valid_to,
+    billingPeriod: q.billing_period ?? 'day',
     priceVersionId: q.price_version_id,
     amountMinor: q.amount_minor,
     currency: q.currency,
     unit: q.unit,
     units: q.units,
     totalMinor: q.total_minor,
-    rule: 'elapsed_24h_ceil_v1'
+    rule: billingPeriods[q.billing_period ?? 'day'].rule
   }
   postDenied.value = null
   replayError.value = null
@@ -1192,13 +1197,15 @@ async function resendAccept() {
           </div>
           <template v-else-if="quote">
             <p>
-              Tarif: {{ quote.amount_minor }} unit tarif · {{ quote.currency }} per 24 jam<br>
-              {{ quote.units }} unit 24 jam<br>
+              Tarif: {{ quote.amount_minor }} unit tarif · {{ quote.currency }} per {{ billingPeriods[quote.billing_period ?? 'day'].label }}<br>
+              {{ quote.units }} unit {{ billingPeriods[quote.billing_period ?? 'day'].label }}<br>
               Total: {{ quote.total_minor }} unit tarif · {{ quote.currency }}
             </p>
             <p>Periode yang dicatat: mulai {{ quote.starts_at }}; berakhir {{ quote.ends_at }} (UTC)</p>
-            <p>Berlaku tarif: {{ quote.valid_from }} sampai sebelum {{ quote.valid_to }} (UTC)</p>
-            <p class="hint">
+            <p>Berlaku tarif: {{ quote.valid_from }}<template v-if="quote.valid_to"> sampai sebelum {{ quote.valid_to }}</template> (UTC)</p>
+            <p v-if="quote.billing_period === 'month'" class="hint">Satu bulan berakhir pada tanggal dan jam mulai yang sama di bulan berikutnya (WIB). Jika tanggal itu tidak ada, gunakan hari terakhir bulan tersebut. Sisa periode dihitung satu bulan penuh.</p>
+            <p v-else-if="quote.billing_period === 'week'" class="hint">Satu minggu adalah 7 × 24 jam. Sisa periode dihitung satu minggu penuh.</p>
+            <p v-else class="hint">
               Satu unit = 24 jam penuh; sisa waktu dihitung satu unit penuh; minimal 1 unit. Periode dihitung dari
               selisih waktu UTC draft, bukan hari kalender lokal. Nilai tampil apa adanya sebagai unit tersimpan,
               tanpa konversi mata uang.
@@ -1214,7 +1221,7 @@ async function resendAccept() {
           <p v-if="factLoading" role="status">Memuat harga yang dicatat…</p>
           <div v-else-if="fact">
             <p>
-              Harga yang dicatat: {{ fact.total_minor }} unit tarif · {{ fact.currency }} ({{ fact.units }} × 24 jam @ {{ fact.amount_minor }} unit tarif · {{ fact.currency }}), dicatat {{ fact.accepted_at }} (UTC).
+              Harga yang dicatat: {{ fact.total_minor }} unit tarif · {{ fact.currency }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ fact.amount_minor }} unit tarif · {{ fact.currency }}), dicatat {{ fact.accepted_at }} (UTC).
             </p>
             <p class="hint">
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan
@@ -1240,7 +1247,7 @@ async function resendAccept() {
           </p>
           <div v-if="quoteChangedNotice" class="alert" role="alert">
             <p>{{ quoteChangedNotice }} Ringkasan di bawah tetap memakai penawaran yang dikonfirmasi.</p>
-            <p v-if="quoteChangedNew">Penawaran terbaru: {{ quoteChangedNew.total_minor }} unit tarif · {{ quoteChangedNew.currency }} ({{ quoteChangedNew.units }} × 24 jam @ {{ quoteChangedNew.amount_minor }} unit tarif · {{ quoteChangedNew.currency }}).</p>
+            <p v-if="quoteChangedNew">Penawaran terbaru: {{ quoteChangedNew.total_minor }} unit tarif · {{ quoteChangedNew.currency }} ({{ quoteChangedNew.units }} × {{ billingPeriods[quoteChangedNew.billing_period ?? 'day'].label }} @ {{ quoteChangedNew.amount_minor }} unit tarif · {{ quoteChangedNew.currency }}).</p>
           </div>
           <div v-if="attempt && !unknownOutcome && conflict === null" class="alert" role="alert">
             <h3 ref="formAlert" tabindex="-1">Konfirmasi pencatatan harga</h3>
@@ -1249,11 +1256,11 @@ async function resendAccept() {
               mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC).
             </p>
             <p>
-              Tarif: {{ attempt.amountMinor }} unit tarif · {{ attempt.currency }} per 24 jam;
-              {{ attempt.units }} unit 24 jam.
+              Tarif: {{ attempt.amountMinor }} unit tarif · {{ attempt.currency }} per {{ billingPeriods[attempt.billingPeriod].label }};
+              {{ attempt.units }} unit {{ billingPeriods[attempt.billingPeriod].label }}.
             </p>
             <p>Total: {{ attempt.totalMinor }} unit tarif · {{ attempt.currency }}</p>
-            <p>Berlaku tarif: {{ attempt.validFromIso }} sampai sebelum {{ attempt.validToIso }} (UTC)</p>
+            <p>Berlaku tarif: {{ attempt.validFromIso }}<template v-if="attempt.validToIso"> sampai sebelum {{ attempt.validToIso }}</template> (UTC)</p>
             <p>
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan
               perjanjian, bukan pembayaran, bukan invoice, dan tidak mengubah status draf.
@@ -1334,7 +1341,7 @@ async function resendAccept() {
           <h3 id="saved-heading" ref="savedHeading" tabindex="-1">Harga tercatat</h3>
           <p>
             Harga untuk <strong>{{ savedCustomerLabel }} — {{ savedItemLabel }}</strong> sudah tercatat:
-            {{ saved.total_minor }} unit tarif · {{ saved.currency }} ({{ saved.units }} × 24 jam @ {{ saved.amount_minor }} unit tarif · {{ saved.currency }}),
+            {{ saved.total_minor }} unit tarif · {{ saved.currency }} ({{ saved.units }} × {{ billingPeriods[saved.billing_period ?? 'day'].label }} @ {{ saved.amount_minor }} unit tarif · {{ saved.currency }}),
             dicatat {{ saved.accepted_at }} (UTC).
           </p>
         </div>

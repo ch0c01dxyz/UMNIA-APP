@@ -4714,6 +4714,28 @@ test.describe.serial('alur pemilik', () => {
     expect(countAudits(ws, 'agreed_price_recorded')).toBe(1)
   })
 
+  test('tarif bulanan: akhir bulan WIB, harga tercatat, serah terima dan pembayaran', async ({ page }) => {
+    const { email, ws, token, customer, item } = await priceSetup(page, 'monthly')
+    const response = await page.request.post(`/api/workspaces/${ws}/catalog/items/${item.id}/prices`, {
+      headers: { Authorization: `Bearer ${token}`, 'Idempotency-Key': randomUUID() },
+      data: { billing_period: 'month', amount_minor: '350000', currency: 'IDR' }
+    })
+    expect(response.status()).toBe(201)
+    // Jan 31 at 00:30 WIB through Mar 31 at 00:30 WIB, including leap February.
+    const draft = await seedDraftOne(page.request, ws, token, customer.id, item.id, '2048-01-30T17:30:00Z', '2048-03-30T17:30:00Z')
+    await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, email)
+    await expect(page.getByText('2 unit bulan kalender')).toBeVisible()
+    await expect(page.getByText('Total: 700000 unit tarif · IDR')).toBeVisible()
+    await page.getByRole('button', { name: 'Catat harga ini' }).click()
+    await expect(page.getByRole('heading', { name: 'Konfirmasi pencatatan harga' })).toBeVisible()
+    await page.getByRole('button', { name: 'Catat harga ini' }).click()
+    await expect(page.getByRole('heading', { name: 'Harga tercatat' })).toBeVisible()
+    for (const view of ['rental-custody', 'rental-payments']) {
+      await gotoAuthed(page, `/workspaces/${ws}/${view}/${draft.id}`, email)
+      await expect(page.getByText(/Harga yang dicatat: 700000.*2 × bulan kalender/)).toBeVisible()
+    }
+  })
+
   test('harga draf: respons hilang lalu kirim-ulang kunci sama 200; tanpa baris/audit kedua', async ({ page }) => {
     const { email, ws, token, customer, item } = await priceSetup(page, 'hp2')
     await seedPriceOne(page.request, ws, token, item.id, '2047-01-01T00:00:00Z', '2047-02-01T00:00:00Z', '150000')

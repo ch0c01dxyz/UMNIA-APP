@@ -119,7 +119,7 @@ async function send() {
 .chat small { color: var(--muted); }
 .chat form { margin-block-start: 1.25rem; display: grid; gap: .55rem; }
 .chat label { font-weight: 650; }
-.chat textarea { width: 100%; box-sizing: border-box; padding: .75rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--muted); border-radius: .5rem; resize: vertical; }
+.chat textarea { width: 100%; }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
 .actions small { flex: 1 1 23rem; }
 @media (max-width: 35rem) { .actions .btn { width: 100%; } }

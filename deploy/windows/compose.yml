@@ -217,7 +217,6 @@ services:
     environment:
       APP_ENV: development
       HTTP_LISTEN_ADDR: ":8080"
-      UMNIA_AI_PILOT_WORKSPACE: ${UMNIA_AI_PILOT_WORKSPACE:-}
       UMNIA_AI_ROUTER_HOST: host.docker.internal
       UMNIA_AI_ROUTER_PORT: ${UMNIA_AI_ROUTER_PORT:-20127}
       UMNIA_AI_ROUTER_KEY: ${UMNIA_AI_ROUTER_KEY:-}

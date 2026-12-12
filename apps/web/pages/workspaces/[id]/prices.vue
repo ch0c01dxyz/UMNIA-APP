@@ -95,6 +95,12 @@ function amountProblem(s: string): 'empty' | 'format' | 'range' | null {
   return null
 }
 
+function validateHistory(rows: PriceRow[]) {
+  if (!Array.isArray(rows) || rows.some(row => typeof row?.amount_minor !== 'string' || amountProblem(row.amount_minor))) {
+    throw new Error('Nominal pada riwayat tarif tidak valid.')
+  }
+}
+
 interface Attempt {
   key: string
   workspaceId: string
@@ -472,6 +478,7 @@ async function loadPricesPage(gen: number) {
   try {
     const list = await apiFetch<{ items: PriceRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items/${itemId}/prices?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
+    validateHistory(list.data.items)
     items.value = list.data.items
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
@@ -517,6 +524,7 @@ async function loadMore() {
   try {
     const res = await apiFetch<{ items: PriceRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items/${itemId}/prices?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
     if (stale(gen)) return
+    validateHistory(res.data.items)
     const seen = new Set(items.value.map(i => i.id))
     for (const row of res.data.items) {
       if (!seen.has(row.id)) {
@@ -571,6 +579,7 @@ async function refreshPrices(failureMessage: string) {
   try {
     const list = await apiFetch<{ items: PriceRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items/${itemId}/prices?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
+    validateHistory(list.data.items)
     items.value = list.data.items
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT

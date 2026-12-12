@@ -6740,6 +6740,17 @@ test.describe.serial('alur pemilik', () => {
         customer_deposit_balance_minor: action === 'deposit' ? '100000' : '0',
         payments: [{ amount_minor: '300000', tendered_minor: '400000', excess_action: action }]
       })
+      if (scenario === 'transfer-deposit') {
+        const impact = 'Setelah disetujui, sisa tagihan bertambah Rp 300.000,00. Saldo deposit pelanggan berkurang Rp 100.000,00.'
+        await page.getByRole('button', { name: 'Usulkan pembalikan' }).click()
+        await expect(page.getByText(impact)).toBeVisible()
+        await page.getByLabel('Alasan pembalikan').fill('Salah catat pembayaran')
+        await page.getByRole('button', { name: 'Usulkan pembalikan' }).click()
+        await page.getByRole('button', { name: 'Setujui pembalikan' }).click()
+        await expect(page.getByText(impact)).toBeVisible()
+        await page.getByRole('button', { name: 'Setujui pembalikan' }).click()
+        await expect(page.getByText('Saldo deposit pelanggan: Rp 0,00')).toBeVisible()
+      }
     })
   }
 

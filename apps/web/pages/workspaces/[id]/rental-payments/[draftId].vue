@@ -210,6 +210,16 @@ function allocationText(a: Allocation, applied: string, currency: string): strin
   return `Diterima ${formatRateAmount(a.tendered_minor, currency)} · ${label} ${formatRateAmount(excess, currency)}`
 }
 
+function reversalImpact(pay: PaymentRow): string {
+  const restored = formatRateAmount(pay.amount_minor, pay.currency)
+  let impact = `Setelah disetujui, sisa tagihan bertambah ${restored}.`
+  if (pay.excess_action === 'deposit' && pay.tendered_minor) {
+    const deposit = (BigInt(pay.tendered_minor) - BigInt(pay.amount_minor)).toString()
+    impact += ` Saldo deposit pelanggan berkurang ${formatRateAmount(deposit, pay.currency)}.`
+  }
+  return impact
+}
+
 function isValidPaymentProposalRow(row: unknown, draftId: string): row is PaymentProposalRow {
   if (!row || typeof row !== 'object') return false
   const p = row as PaymentProposalRow
@@ -402,6 +412,7 @@ interface ApprAttempt extends Allocation {
 }
 
 interface RevPropAttempt {
+  impact: string
   key: string
   workspaceId: string
   draftId: string
@@ -418,6 +429,7 @@ interface RevPropAttempt {
 }
 
 interface RevApprAttempt {
+  impact: string
   key: string
   workspaceId: string
   draftId: string
@@ -1553,6 +1565,7 @@ function openRevPropConfirmation(pay: PaymentRow) {
     draftId: draftId.value,
     actorId: session?.subjectId.value ?? '',
     factId: fact.value.id,
+    impact: reversalImpact(pay),
     paymentId: pay.id,
     paymentAmount: pay.amount_minor,
     currency: fact.value.currency,
@@ -1574,7 +1587,8 @@ function openRevPropConfirmation(pay: PaymentRow) {
 function openRevApprConfirmation(rp: ReversalProposalRow) {
   if (revApprAttempt.value || !writeReadsReady.value || !fact.value) return
   if (!isOwner.value) return
-  if (isPaymentReversed(rp.payment_id)) return
+  const pay = history.value?.payments.find(row => sameId(row.id, rp.payment_id))
+  if (!pay || pay.reversed) return
   const ctx = attemptContext()
   if (!ctx) return
   revApprAttempt.value = {
@@ -1583,6 +1597,7 @@ function openRevApprConfirmation(rp: ReversalProposalRow) {
     draftId: draftId.value,
     actorId: session?.subjectId.value ?? '',
     factId: fact.value.id,
+    impact: reversalImpact(pay),
     paymentId: rp.payment_id,
     proposalId: rp.id,
     proposedBy: rp.proposed_by,
@@ -2270,7 +2285,7 @@ async function resendRevAppr() {
                 {{ revPropAttempt.customerLabel }} — {{ revPropAttempt.itemLabel }}. Periode yang dicatat:
                 mulai {{ revPropAttempt.fromIso }}; berakhir {{ revPropAttempt.toIso }} (UTC).
               </p>
-              <p>Pembayaran: {{ formatRateAmount(revPropAttempt.paymentAmount, revPropAttempt.currency) }}</p>
+              <p>{{ revPropAttempt.impact }}</p>
               <p>
                 Pembalikan penuh membatalkan catatan pembayaran ini. Ini bukan pengembalian uang, dan
                 pembalikan hanya tercatat sesudah disetujui Pemilik.
@@ -2339,6 +2354,7 @@ async function resendRevAppr() {
                 mulai {{ revApprAttempt.fromIso }}; berakhir {{ revApprAttempt.toIso }} (UTC).
               </p>
               <p>Alasan pembalikan: {{ revApprAttempt.reason }}</p>
+              <p>{{ revApprAttempt.impact }}</p>
               <p>
                 Persetujuan membatalkan catatan pembayaran ini. Ini bukan pengembalian uang. Pastikan
                 alasan pembalikan sudah benar sebelum menyetujui.

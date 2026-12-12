@@ -42,7 +42,7 @@ func sandboxConfig(workspace string) (managedSandbox, bool) {
 		config.model = defaultSandboxModel
 	}
 	// These are the two documented local akanesia-router listeners. The browser
-	// cannot set a destination, model, credential or prompt.
+	// cannot set a destination, model or credential.
 	host, port := os.Getenv("UMNIA_AI_ROUTER_HOST"), os.Getenv("UMNIA_AI_ROUTER_PORT")
 	if host == "" {
 		host = "127.0.0.1"
@@ -51,7 +51,7 @@ func sandboxConfig(workspace string) (managedSandbox, bool) {
 		port = "20127"
 	}
 	if (host != "127.0.0.1" && host != "host.docker.internal") || (port != "20127" && port != "20128") ||
-		config.key == "" || !isValidUUID(workspace) || !strings.EqualFold(workspace, os.Getenv("UMNIA_AI_PILOT_WORKSPACE")) {
+		config.key == "" || !isValidUUID(workspace) {
 		return managedSandbox{}, false
 	}
 	config.endpoint = "http://" + host + ":" + port + "/v1/chat/completions"
@@ -85,8 +85,11 @@ type gatewayStatus int
 func (e gatewayStatus) Error() string { return "gateway rejected request" }
 
 func (cfg managedSandbox) complete(ctx context.Context, prompt string, budget int) ([]byte, error) {
-	payload := map[string]any{"model": cfg.model, "stream": false, "max_tokens": budget,
-		"messages": []map[string]string{{"role": "user", "content": prompt}}}
+	return cfg.completeMessages(ctx, []map[string]string{{"role": "user", "content": prompt}}, budget)
+}
+
+func (cfg managedSandbox) completeMessages(ctx context.Context, messages []map[string]string, budget int) ([]byte, error) {
+	payload := map[string]any{"model": cfg.model, "stream": false, "max_tokens": budget, "messages": messages}
 	if cfg.model == defaultSandboxModel {
 		payload["thinking"] = map[string]string{"type": "disabled"}
 	}
@@ -146,7 +149,7 @@ func writeGatewayError(w http.ResponseWriter, err error) {
 	case errors.Is(err, context.DeadlineExceeded):
 		writeError(w, 504, "Model belum selesai menjawab. Coba kembali.")
 	case errors.Is(err, errModelFormat):
-		writeError(w, 502, "Format jawaban model belum sesuai dengan simulasi. Coba buat ulang.")
+		writeError(w, 502, "Jawaban model belum dapat ditampilkan. Coba kembali.")
 	case errors.As(err, &code) && (code == 401 || code == 403):
 		writeError(w, 503, "Router menolak kredensial layanan AI. Hubungi pengelola.")
 	case errors.As(err, &code) && code == 429:

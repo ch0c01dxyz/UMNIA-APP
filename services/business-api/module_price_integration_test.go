@@ -234,8 +234,8 @@ func TestPriceFreshSchema(t *testing.T) {
 	).Scan(&cols); err != nil {
 		t.Fatalf("baca kolom price_versions: %v", err)
 	}
-	if cols != "id,workspace_id,catalog_item_id,price_list_id,client_request_id,valid_from,valid_to,recorded_at,amount_minor,currency" {
-		t.Fatalf("kolom price_versions: want id,workspace_id,catalog_item_id,price_list_id,client_request_id,valid_from,valid_to,recorded_at,amount_minor,currency, got %s", cols)
+	if cols != "id,workspace_id,catalog_item_id,price_list_id,client_request_id,valid_from,valid_to,recorded_at,amount_minor,currency,billing_period" {
+		t.Fatalf("kolom price_versions: want id,workspace_id,catalog_item_id,price_list_id,client_request_id,valid_from,valid_to,recorded_at,amount_minor,currency,billing_period, got %s", cols)
 	}
 	// Hak efektif runtime: SELECT/INSERT boleh; UPDATE/DELETE/
 	// TRUNCATE tidak.
@@ -279,8 +279,8 @@ func TestPriceFreshSchema(t *testing.T) {
 		 FROM pg_constraint WHERE conrelid = 'price_versions'::regclass`).Scan(&c, &u, &f, &x); err != nil {
 		t.Fatalf("constraints price_versions: %v", err)
 	}
-	if c != 6 || u != 2 || f != 2 || x != 1 {
-		t.Fatalf("constraints price_versions: want CHECK 6 + UNIQUE 2 + FK 2 + EXCLUDE 1, got CHECK %d + UNIQUE %d + FK %d + EXCLUDE %d", c, u, f, x)
+	if c != 8 || u != 2 || f != 2 || x != 1 {
+		t.Fatalf("constraints price_versions: want CHECK 8 + UNIQUE 2 + FK 2 + EXCLUDE 1, got CHECK %d + UNIQUE %d + FK %d + EXCLUDE %d", c, u, f, x)
 	}
 	// CHECK finite bernama: kedua batas harus finite (isfinite).
 	// Tanpa ini, 'infinity' lolos sebagai valid_to/valid_from meski

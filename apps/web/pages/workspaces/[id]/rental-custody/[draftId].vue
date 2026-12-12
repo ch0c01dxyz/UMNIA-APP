@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { billingPeriods, formatRateAmount, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
 // Serah terima unit workspace (GET custody / GET holds / POST holds /
 // POST handover / POST return untuk satu draft; GET koleksi 50 baris
 // hanya untuk konteks draf, GET holds 50 baris untuk hold yang hidup).
@@ -76,7 +77,7 @@ interface DraftRow { id: string, workspace_id: string, customer_id: string, cata
 interface CustomerRow { id: string, workspace_id: string, display_name: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 interface AssetRow { id: string, workspace_id: string, catalog_item_id: string, serial: string, created_at: string, updated_at: string }
-interface FactRow { id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
+interface FactRow { id: string, workspace_id: string, rental_contract_id: string, price_version_id: string, pricing_rule_version_id: string, billing_period?: BillingPeriod, catalog_item_id: string, customer_id: string, client_request_id: string, amount_minor: string, currency: string, units: number, total_minor: string, starts_at: string, ends_at: string, accepted_at: string, accepted_by: string }
 interface HoldRow { id: string, workspace_id: string, draft_id: string, asset_id: string, client_request_id: string, status: string, starts_at: string, ends_at: string, expires_at: string, created_at: string, updated_at: string }
 interface CustodyRow { id: string, workspace_id: string, rental_contract_id: string, rental_agreed_price_id: string, asset_id: string, hold_id: string, client_request_id: string, return_client_request_id: string | null, status: string, handed_out_at: string, returned_at: string | null, handed_out_by: string, returned_by: string | null, resolved_at: string | null, resolved_by: string | null }
 
@@ -142,7 +143,8 @@ function isValidFactRow(row: unknown, ws: string, draftId: string): row is FactR
   if (f.workspace_id !== ws) return false
   if (typeof f.rental_contract_id !== 'string' || f.rental_contract_id.toLowerCase() !== draftId.toLowerCase()) return false
   if (typeof f.price_version_id !== 'string' || !UUID_RE.test(f.price_version_id)) return false
-  if (f.pricing_rule_version_id !== 'elapsed_24h_ceil_v1') return false
+  const period = f.billing_period === undefined ? 'day' : f.billing_period
+  if (!isBillingPeriod(period) || f.pricing_rule_version_id !== billingPeriods[period].rule) return false
   if (typeof f.catalog_item_id !== 'string' || !UUID_RE.test(f.catalog_item_id)) return false
   if (typeof f.customer_id !== 'string' || !UUID_RE.test(f.customer_id)) return false
   if (typeof f.client_request_id !== 'string' || !KEY_RE.test(f.client_request_id)) return false
@@ -2018,7 +2020,7 @@ async function resendRet() {
           <p v-if="factLoading" role="status">Memuat harga yang dicatat…</p>
           <div v-else-if="fact">
             <p>
-              Harga yang dicatat: {{ fact.total_minor }} unit tarif · {{ fact.currency }} ({{ fact.units }} × 24 jam @ {{ fact.amount_minor }} unit tarif · {{ fact.currency }}), dicatat {{ fact.accepted_at }} (UTC).
+              Harga yang dicatat: {{ formatRateAmount(fact.total_minor, fact.currency) }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ formatRateAmount(fact.amount_minor, fact.currency) }}), dicatat {{ fact.accepted_at }} (UTC).
             </p>
             <p class="hint">
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan

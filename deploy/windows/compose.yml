@@ -173,6 +173,8 @@ services:
       - /migrations/017_rental_component_returns.sql
       - -f
       - /migrations/018_workspace_directory.sql
+      - -f
+      - /migrations/019_billing_periods.sql
     depends_on:
       postgres-business:
         condition: service_healthy

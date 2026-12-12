@@ -23,14 +23,6 @@ import (
 // divalidasi ulang untuk fakta ini — tetap wajib hak aksi/baca Rental
 // saat penerimaan (batas ini eksplisit, bukan kelalaian).
 
-// pricingRuleVersionElapsed24hCeil adalah SATU-SATUNYA identifier
-// aturan yang didukung tiket ini, untuk algoritma elapsed-24h/ceil
-// F2-01-D: durasi elapsed mikrodetik UTC, ceil 24 jam, minimum 1
-// unit, total int64 terperiksa. Bukan baris business_rule_versions,
-// bukan UUID, bukan rule engine generik; perubahan formula butuh
-// identifier baru + review.
-const pricingRuleVersionElapsed24hCeil = "elapsed_24h_ceil_v1"
-
 type agreedPriceRow struct {
 	ID, WorkspaceID, RentalContractID, PriceVersionID, PricingRuleVersionID, CatalogItemID, CustomerID, ClientRequestID string
 	AmountMinor, Units, TotalMinor                                                                                      int64
@@ -40,6 +32,7 @@ type agreedPriceRow struct {
 }
 
 type agreedPriceDTO struct {
+	BillingPeriod        string `json:"billing_period"`
 	ID                   string `json:"id"`
 	WorkspaceID          string `json:"workspace_id"`
 	RentalContractID     string `json:"rental_contract_id"`
@@ -61,7 +54,14 @@ type agreedPriceDTO struct {
 const agreedPriceColumns = `id, workspace_id, rental_contract_id, price_version_id, pricing_rule_version_id, catalog_item_id, customer_id, client_request_id, amount_minor, currency, units, total_minor, starts_at, ends_at, accepted_at, accepted_by`
 
 func agreedPriceToDTO(p agreedPriceRow) agreedPriceDTO {
-	return agreedPriceDTO{
+	var period string
+	for key, rule := range billingRules {
+		if rule.version == p.PricingRuleVersionID {
+			period = key
+			break
+		}
+	}
+	return agreedPriceDTO{BillingPeriod: period,
 		ID: p.ID, WorkspaceID: p.WorkspaceID, RentalContractID: p.RentalContractID,
 		PriceVersionID: p.PriceVersionID, PricingRuleVersionID: p.PricingRuleVersionID,
 		CatalogItemID: p.CatalogItemID, CustomerID: p.CustomerID, ClientRequestID: p.ClientRequestID,
@@ -270,49 +270,16 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
 	}
-	// Versi efektif adalah tepat satu baris yang memenuhi
-	// valid_from <= starts_at < valid_to untuk item + daftar
-	// 'standard' ini. Harga finite yang tidak berubah + starts_at
-	// draft yang tidak berubah berarti tarif adjacent baru TIDAK
-	// bisa menggantikan versi efektif draft yang sama.
-	rows, err := tx.Query(
-		`SELECT `+priceColumns+`
-		 FROM price_versions WHERE workspace_id = $1 AND catalog_item_id = $2 AND price_list_id = 'standard'
-		   AND valid_from <= $3 AND $3 < valid_to`,
-		wsID, draftItemID, starts)
+	price, err := effectivePrice(tx, wsID, draftItemID, starts)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "harga efektif tidak ditemukan")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
 	}
-	defer rows.Close()
-	var versions []priceRow
-	for rows.Next() {
-		var p priceRow
-		if err := rows.Scan(&p.ID, &p.WorkspaceID, &p.CatalogItemID, &p.PriceListID, &p.ClientRequestID,
-			&p.ValidFrom, &p.ValidTo, &p.RecordedAt, &p.AmountMinor, &p.Currency); err != nil {
-			writeError(w, http.StatusInternalServerError, "transaksi gagal")
-			return
-		}
-		versions = append(versions, p)
-	}
-	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "transaksi gagal")
-		return
-	}
-	if len(versions) == 0 {
-		writeError(w, http.StatusNotFound, "harga efektif tidak ditemukan")
-		return
-	}
-	if len(versions) > 1 {
-		// EXCLUDE seharusnya mencegah ini; dua baris berarti
-		// invarian database rusak.
-		writeError(w, http.StatusInternalServerError, "transaksi gagal")
-		return
-	}
-	price := versions[0]
-	// Aritmetika server yang sama dengan quote: selisih UnixMicro
-	// terperiksa, ceil 24 jam minimum 1, total int64 terperiksa.
-	units, ok := ceilUnits24h(starts, ends)
+	units, ok := billableUnits(starts, ends, price.BillingPeriod)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
@@ -338,7 +305,7 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 			(id, workspace_id, rental_contract_id, price_version_id, pricing_rule_version_id, catalog_item_id, customer_id,
 			 client_request_id, amount_minor, currency, units, total_minor, starts_at, ends_at, accepted_at, accepted_by)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-		id, wsID, draftID, price.ID, pricingRuleVersionElapsed24hCeil, draftItemID, draftCustomerID,
+		id, wsID, draftID, price.ID, billingRules[price.BillingPeriod].version, draftItemID, draftCustomerID,
 		key, price.AmountMinor, price.Currency, units, total, starts, ends, cutoff, subject)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -369,7 +336,7 @@ func (s *server) handleAcceptPrice(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, agreedPriceToDTO(agreedPriceRow{
 		ID: id, WorkspaceID: wsID, RentalContractID: draftID, PriceVersionID: price.ID,
-		PricingRuleVersionID: pricingRuleVersionElapsed24hCeil, CatalogItemID: draftItemID,
+		PricingRuleVersionID: billingRules[price.BillingPeriod].version, CatalogItemID: draftItemID,
 		CustomerID: draftCustomerID, ClientRequestID: key, AmountMinor: price.AmountMinor,
 		Currency: price.Currency, Units: units, TotalMinor: total,
 		StartsAt: starts, EndsAt: ends, AcceptedAt: cutoff, AcceptedBy: subject,

@@ -1402,6 +1402,10 @@ func (s *server) handleApproveReversal(w http.ResponseWriter, r *http.Request) {
 		ApprovedBy: subject, ApprovedAt: cutoff,
 	}
 	insertedID, err := insertReversal(tx, row)
+	if insufficientDeposit(err) {
+		writeError(w, 409, "Saldo deposit pelanggan tidak cukup untuk membalik pembayaran ini.")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
@@ -1512,15 +1516,8 @@ func (s *server) handleGetPayments(w http.ResponseWriter, r *http.Request) {
 	// Deposits are attributed by the immutable agreed-price customer and currency.
 	// NUMERIC accumulation can exceed the value of an individual bigint payment.
 	var depositBalance string
-	err = tx.QueryRow(`SELECT (COALESCE(SUM(p.tendered_minor::numeric - p.amount_minor), 0) +
-            (SELECT COALESCE(SUM(x.deposit_minor),0) FROM rental_exchange_amounts x JOIN rental_agreed_prices f
-                ON f.workspace_id=x.workspace_id AND f.customer_id=x.customer_id AND f.currency=x.currency
-                WHERE f.workspace_id=$1 AND f.id=$2))::text
-        FROM rental_agreed_prices current_fact
-        JOIN rental_agreed_prices f ON f.workspace_id = current_fact.workspace_id AND f.customer_id = current_fact.customer_id AND f.currency = current_fact.currency
-        JOIN rental_payments p ON p.workspace_id = f.workspace_id AND p.rental_agreed_price_id = f.id
-        WHERE current_fact.workspace_id = $1 AND current_fact.id = $2 AND p.excess_action = 'deposit'
-        AND NOT EXISTS (SELECT 1 FROM rental_payment_reversals r WHERE r.workspace_id = p.workspace_id AND r.payment_id = p.id)`, wsID, fact.ID).Scan(&depositBalance)
+	err = tx.QueryRow(`SELECT app.customer_deposit_balance(workspace_id,customer_id,currency)::text
+        FROM rental_agreed_prices WHERE workspace_id=$1 AND id=$2`, wsID, fact.ID).Scan(&depositBalance)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return

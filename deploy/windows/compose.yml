@@ -187,6 +187,7 @@ services:
       - /migrations/024_rental_exchanges.sql
       - -f
       - /migrations/025_rental_late_charges.sql
+      - /migrations/026_customer_deposit_adjustments.sql
     depends_on:
       postgres-business:
         condition: service_healthy

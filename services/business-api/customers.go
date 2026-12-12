@@ -78,12 +78,13 @@ func writeBusinessAudit(tx *sql.Tx, wsID, subject, action, entityType, entityID,
 }
 
 type customerRow struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspace_id"`
-	Type        string `json:"type"`
-	DisplayName string `json:"display_name"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	DepositMinor string `json:"deposit_minor"`
+	ID           string `json:"id"`
+	WorkspaceID  string `json:"workspace_id"`
+	Type         string `json:"type"`
+	DisplayName  string `json:"display_name"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 func formatTimeUTC(t time.Time) string {
@@ -152,7 +153,7 @@ func (s *server) handleCreateCustomer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, customerRow{
-		ID: id, WorkspaceID: wsID, Type: "customer", DisplayName: name,
+		DepositMinor: "0", ID: id, WorkspaceID: wsID, Type: "customer", DisplayName: name,
 		CreatedAt: formatTimeUTC(created), UpdatedAt: formatTimeUTC(updated),
 	})
 }
@@ -190,9 +191,16 @@ func (s *server) handleListCustomers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "bukan anggota workspace ini")
 		return
 	}
+	var canAdjust bool
+	if err = tx.QueryRow("SELECT app.can_adjust_deposit($1)", wsID).Scan(&canAdjust); err != nil {
+		writeError(w, 500, "izin deposit gagal diperiksa")
+		return
+	}
 	rows, err := tx.Query(
-		`SELECT id, workspace_id, type, display_name, created_at, updated_at
-		 FROM parties WHERE workspace_id = $1 ORDER BY created_at, id LIMIT $2 OFFSET $3`,
+		`SELECT c.id,c.workspace_id,c.type,c.display_name,c.created_at,c.updated_at,
+		  app.customer_deposit_balance(c.workspace_id,c.id,'IDR')::text
+		  FROM (SELECT * FROM parties WHERE workspace_id=$1 ORDER BY created_at,id LIMIT $2 OFFSET $3) c
+		  ORDER BY c.created_at,c.id`,
 		wsID, limit, offset)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "daftar pelanggan gagal dibaca")
@@ -203,7 +211,7 @@ func (s *server) handleListCustomers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var c customerRow
 		var created, updated time.Time
-		if err := rows.Scan(&c.ID, &c.WorkspaceID, &c.Type, &c.DisplayName, &created, &updated); err != nil {
+		if err := rows.Scan(&c.ID, &c.WorkspaceID, &c.Type, &c.DisplayName, &created, &updated, &c.DepositMinor); err != nil {
 			writeError(w, http.StatusInternalServerError, "daftar pelanggan gagal dibaca")
 			return
 		}
@@ -215,5 +223,5 @@ func (s *server) handleListCustomers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "daftar pelanggan gagal dibaca")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "can_adjust_deposit": canAdjust})
 }

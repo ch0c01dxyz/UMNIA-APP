@@ -1,9 +1,70 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 )
+
+var simulationSamples = map[string]string{
+	"rental.basic":    `SELECT 'Sewa ' || row_number() OVER (ORDER BY accepted_at DESC,id),units,amount_minor FROM rental_agreed_prices WHERE workspace_id=$1 AND currency='IDR' ORDER BY accepted_at DESC,id LIMIT 20`,
+	"finance.basic":   `SELECT 'Pembayaran ' || row_number() OVER (ORDER BY approved_at DESC,p.id),1,p.amount_minor FROM rental_payments p WHERE p.workspace_id=$1 AND p.currency='IDR' AND NOT EXISTS(SELECT 1 FROM rental_payment_reversals v WHERE v.workspace_id=p.workspace_id AND v.payment_id=p.id) ORDER BY approved_at DESC,p.id LIMIT 20`,
+	"inventory.basic": `SELECT 'Barang ' || row_number() OVER (ORDER BY i.catalog_item_id),COALESCE(SUM(m.delta),0),0 FROM inventory_items i LEFT JOIN inventory_movements m USING(workspace_id,catalog_item_id) WHERE i.workspace_id=$1 GROUP BY i.catalog_item_id ORDER BY i.catalog_item_id LIMIT 20`,
+}
+
+const simulationModulesSQL = `SELECT i.module_id FROM workspaces w
+	JOIN module_installations i ON i.workspace_id=w.id
+	JOIN module_registry r USING(module_id, version)
+	JOIN module_entitlements e USING(workspace_id,module_id,version)
+	WHERE w.id=$1 AND app.has_permission(w.id,$2,'view_workspace')
+	AND i.status='active' AND i.version='0.1.0'`
+
+func availableSimulationModules(ctx context.Context, tx *sql.Tx, workspace, subject string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, simulationModulesSQL, workspace, subject)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	modules := []string{}
+	for rows.Next() {
+		var module string
+		if err := rows.Scan(&module); err != nil {
+			return nil, err
+		}
+		if _, ok := simulationSamples[module]; ok {
+			modules = append(modules, module)
+		}
+	}
+	return modules, rows.Err()
+}
+
+// Permission and data are read in the same tenant snapshot.
+func canReadSimulation(ctx context.Context, tx *sql.Tx, workspace, subject, module string) (bool, error) {
+	var allowed bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS ("+simulationModulesSQL+" AND w.owner_subject_id=$2 AND i.module_id=$3)", workspace, subject, module).Scan(&allowed)
+	return allowed, err
+}
+
+// Only a coarse range leaves the workspace when an owner requests tailored examples.
+func simulationBaseline(ctx context.Context, tx *sql.Tx, workspace, module string) (string, error) {
+	rangeSQL := `CASE
+		WHEN avg(price) IS NULL THEN 'Belum ada catatan rupiah.'
+		WHEN avg(price)<10000 THEN 'Rata-rata nominal di bawah Rp10.000.'
+		WHEN avg(price)<100000 THEN 'Rata-rata nominal Rp10.000 hingga di bawah Rp100.000.'
+		WHEN avg(price)<1000000 THEN 'Rata-rata nominal Rp100.000 hingga di bawah Rp1.000.000.'
+		ELSE 'Rata-rata nominal minimal Rp1.000.000.' END`
+	if module == "inventory.basic" {
+		rangeSQL = `CASE
+			WHEN avg(quantity) IS NULL THEN 'Belum ada catatan stok.'
+			WHEN avg(quantity)<10 THEN 'Rata-rata stok kurang dari 10 unit.'
+			WHEN avg(quantity)<100 THEN 'Rata-rata stok 10 sampai 99 unit.'
+			ELSE 'Rata-rata stok minimal 100 unit.' END`
+	}
+	var band string
+	query := "SELECT " + rangeSQL + " FROM (" + simulationSamples[module] + ") sample(label,quantity,price)"
+	err := tx.QueryRowContext(ctx, query, workspace).Scan(&band)
+	return band, err
+}
 
 // Snapshot only the values used during playback. The browser discards its
 // in-memory copy when the owner stops playback or leaves the workspace.
@@ -18,15 +79,8 @@ func (s *server) handleSimulationSnapshot(w http.ResponseWriter, r *http.Request
 		writeError(w, 400, "Pilihan simulasi tidak valid.")
 		return
 	}
-	var query string
-	switch module {
-	case "rental.basic":
-		query = `SELECT 'Sewa ' || row_number() OVER (ORDER BY accepted_at DESC,id),units,amount_minor FROM rental_agreed_prices WHERE workspace_id=$1 AND currency='IDR' ORDER BY accepted_at DESC,id LIMIT 20`
-	case "finance.basic":
-		query = `SELECT 'Pembayaran ' || row_number() OVER (ORDER BY approved_at DESC,p.id),1,p.amount_minor FROM rental_payments p WHERE p.workspace_id=$1 AND p.currency='IDR' AND NOT EXISTS(SELECT 1 FROM rental_payment_reversals v WHERE v.workspace_id=p.workspace_id AND v.payment_id=p.id) ORDER BY approved_at DESC,p.id LIMIT 20`
-	case "inventory.basic":
-		query = `SELECT 'Barang ' || row_number() OVER (ORDER BY i.catalog_item_id),COALESCE(SUM(m.delta),0),0 FROM inventory_items i LEFT JOIN inventory_movements m USING(workspace_id,catalog_item_id) WHERE i.workspace_id=$1 GROUP BY i.catalog_item_id ORDER BY i.catalog_item_id LIMIT 20`
-	default:
+	query, ok := simulationSamples[module]
+	if !ok {
 		writeError(w, 400, "Modul simulasi tidak tersedia.")
 		return
 	}
@@ -36,9 +90,8 @@ func (s *server) handleSimulationSnapshot(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer tx.Rollback()
-	var allowed bool
-	err = tx.QueryRowContext(r.Context(), `SELECT owner_subject_id=$2 AND EXISTS (SELECT 1 FROM module_installations i WHERE i.workspace_id=$1 AND i.module_id=$3 AND i.status='active') FROM workspaces WHERE id=$1`, ws, subject, module).Scan(&allowed)
-	if err == sql.ErrNoRows || (err == nil && !allowed) {
+	allowed, err := canReadSimulation(r.Context(), tx, ws, subject, module)
+	if err == nil && !allowed {
 		writeError(w, 403, "Salinan memerlukan akses pemilik dan modul aktif.")
 		return
 	}
@@ -73,5 +126,5 @@ func (s *server) handleSimulationSnapshot(w http.ResponseWriter, r *http.Request
 		writeError(w, 500, "Salinan belum selesai dibaca.")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	writeJSON(w, 200, map[string]any{"workspace_id": ws, "module": module, "items": items})
 }

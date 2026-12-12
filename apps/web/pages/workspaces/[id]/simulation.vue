@@ -34,11 +34,13 @@ const chosen = ref<SimulationModule>('rental.basic')
 const lesson = computed(() => moduleLessons[chosen.value])
 const mode = ref<'playback' | 'forecast' | 'practice'>('playback')
 const owner = ref(false)
+const workspaceName = ref('')
+const aiConfigured = ref(false)
 type DemoSource = 'workspace' | 'example' | 'ai'
 type DemoItem = { label: string, quantity: number, unitPrice: number }
 const source = ref<'workspace' | 'example'>('example')
 const useAI = ref(false)
-const demo = shallowRef<{ module: SimulationModule, source: DemoSource, items: DemoItem[] } | null>(null)
+const demo = shallowRef<{ module: SimulationModule, source: DemoSource, items: DemoItem[], baseline: string } | null>(null)
 const preparing = ref(false)
 const demoMessage = ref('')
 let preparation = 0
@@ -58,19 +60,22 @@ async function startDemo() {
   preparing.value = true
   try {
     let items: DemoItem[]
+    let baseline = ''
     if (origin === 'example') {
       const samples = { 'rental.basic': [['Kamera', 3, 75000], ['Tenda', 2, 50000]], 'inventory.basic': [['Lampu', 6, 0], ['Kabel', 12, 0]], 'finance.basic': [['Pembayaran tunai', 1, 125000], ['Pembayaran transfer', 1, 80000]] } as const
       items = samples[module].map(([label, quantity, unitPrice]) => ({ label, quantity, unitPrice }))
     } else {
       const endpoint = origin === 'ai' ? 'simulation-examples' : 'simulation-snapshot/' + module
-      const { data } = await apiFetch<{items: DemoItem[]}>(session, '/api/workspaces/' + workspaceId + '/' + endpoint,
-        origin === 'ai' ? { method: 'POST', body: { module } } : {})
+      const { data } = await apiFetch<{ workspace_id: string, module: string, items: DemoItem[], baseline?: string }>(session, '/api/workspaces/' + workspaceId + '/' + endpoint,
+        origin === 'ai' ? { method: 'POST', body: { module, workspace_context: true } } : {})
       if (seq !== preparation) return
+      if (data.workspace_id !== workspaceId || data.module !== module) throw new Error('Invalid workspace sample')
+      baseline = data.baseline ?? ''
       items = data.items
       if (!Array.isArray(items) || items.some(row => typeof row.label !== 'string' || !Number.isSafeInteger(row.quantity) || !Number.isSafeInteger(row.unitPrice) || row.quantity < 0 || row.unitPrice < 0)) throw new Error('invalid example')
     }
     if (!items.length) { demoMessage.value = 'Belum ada data untuk modul ini. Pilih data contoh untuk mulai belajar.'; return }
-    demo.value = { module, source: origin, items }
+    demo.value = { module, source: origin, items, baseline }
   } catch (e) {
     if (seq === preparation) demoMessage.value = e instanceof ApiError ? e.message : 'Data latihan belum dapat disiapkan. Coba lagi.'
   } finally { if (seq === preparation) preparing.value = false }
@@ -133,6 +138,8 @@ async function checkAccess() {
   reference.value = ''
   clearDemo()
   owner.value = false
+  workspaceName.value = ''
+  aiConfigured.value = false
   source.value = 'example'
   useAI.value = false
   mode.value = 'playback'
@@ -151,17 +158,17 @@ async function checkAccess() {
     return
   }
   try {
-    const { data } = await apiFetch<{ id: string, owner_subject_id: string }>(session, `/api/workspaces/${workspaceId}`)
+    const { data } = await apiFetch<{
+      workspace_id: string, workspace_name: string, owner: boolean, configured: boolean, simulation_modules: string[]
+    }>(session, `/api/workspaces/${workspaceId}/ai-sandbox`)
     if (generation !== request) return
-    if (data?.id !== workspaceId) throw new Error('Invalid workspace')
-    owner.value = data.owner_subject_id === session.subjectId.value
-    const modules = await Promise.all(simulationModules.map(async id => {
-      const { data: module } = await apiFetch<{ module_id: string, status: string, version: string | null }>(session, `/api/workspaces/${workspaceId}/modules/${id}`)
-      if (module?.module_id !== id || !['active','inactive'].includes(module.status) || (module.status === 'active' && !module.version)) throw new Error('Invalid installation')
-      return module.status === 'active' ? id : null
-    }))
-    if (generation !== request) return
-    activeModules.value = modules.filter((id): id is SimulationModule => id !== null)
+    if (data?.workspace_id !== workspaceId || typeof data.workspace_name !== 'string' ||
+        typeof data.owner !== 'boolean' || !Array.isArray(data.simulation_modules)) throw new Error('Invalid simulation context')
+    workspaceName.value = data.workspace_name
+    owner.value = data.owner
+    aiConfigured.value = data.configured === true
+    if (owner.value) source.value = 'workspace'
+    activeModules.value = simulationModules.filter(id => data.simulation_modules.includes(id))
     if (activeModules.value.length) chosen.value = activeModules.value[0]!
     access.value = 'ready'
   } catch (error) {
@@ -170,7 +177,7 @@ async function checkAccess() {
     else access.value = error instanceof ApiError && [403, 404].includes(error.status) ? 'denied' : 'error'
   }
 }
-watch([ready, () => session?.token.value, () => session?.subjectId.value], checkAccess)
+watch([ready, () => session?.token.value, () => session?.subjectId.value], checkAccess, { flush: 'sync' })
 onMounted(() => { ready.value = true })
 onBeforeUnmount(() => { request++; clearDemo() })
 
@@ -193,6 +200,7 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
     <header class="intro">
       <span class="watermark">DATA PERCOBAAN</span>
       <h1>Simulasi usaha</h1>
+      <p v-if="access === 'ready'">Usaha aktif: <strong>{{ workspaceName }}</strong></p>
       <p>Pelajari cara kerja modul usaha Anda. Coba ubah angka dan lihat dampaknya sebelum mengambil keputusan.</p>
     </header>
     <p v-if="access === 'loading'" role="status">Memeriksa akses usaha…</p>
@@ -229,10 +237,15 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
             <option v-if="owner" value="workspace">Salinan data usaha saya</option>
           </select>
         </div>
-        <p v-if="source === 'workspace'">Mulai tur untuk menyalin hingga 20 baris modul ini ke memori tab. Identitas diganti dengan label latihan. Salinan dihapus saat tur selesai, dihentikan, atau halaman ditutup.</p>
-        <label v-else-if="owner"><input v-model="useAI" type="checkbox"> Buat contoh baru dengan AI</label>
+        <p v-if="source === 'workspace'">Mulai tur untuk menyalin hingga 20 catatan {{ lesson.name.toLowerCase() }} dari {{ workspaceName }} ke memori tab. Identitas diganti dengan label latihan. Salinan dihapus saat tur selesai, dihentikan, atau halaman ditutup.</p>
+        <template v-else-if="owner && aiConfigured">
+          <label><input v-model="useAI" type="checkbox" aria-describedby="ai-data-scope"> Buat contoh baru dengan AI</label>
+          <p id="ai-data-scope">AI akan menerima nama modul dan kisaran rata-rata dari hingga 20 catatan di {{ workspaceName }}. Nama pelanggan, rincian transaksi, dan identitas usaha tetap tersimpan di UMNIA.</p>
+        </template>
+        <p v-else-if="owner">AI belum diaktifkan. Data contoh tetap tersedia untuk tur ini.</p>
         <p v-if="!demo"><button class="btn" type="button" :disabled="preparing" @click="startDemo">{{ preparing ? 'Menyiapkan data…' : 'Mulai tur otomatis' }}</button></p>
         <p v-if="demoMessage" role="status">{{ demoMessage }}</p>
+        <p v-if="demo?.baseline">Acuan contoh AI dari {{ workspaceName }}: {{ demo.baseline }}</p>
         <SimulationPlayer v-if="demo" :dataset="demo" @complete="endDemo" @stop="endDemo" />
       </section>
       <div v-else-if="mode === 'forecast'" class="panels">
@@ -320,7 +333,6 @@ nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .choices { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; }
 .choices .field { min-width: min(100%, 17rem); }
 .preview { align-self: start; }
-.field input, .field select, .btn { border-radius: .4rem; }
 .run { margin: 1.25rem 0 0; min-height: 44px; }
 dl { margin: 1rem 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; }
 dt, dd { padding-bottom: .45rem; border-bottom: 1px solid #ccd5da; }

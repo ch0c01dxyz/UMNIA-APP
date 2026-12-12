@@ -166,10 +166,14 @@ type simulationExample struct {
 }
 
 var exampleLabel = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ()/-]{0,59}$`)
-var exampleModules = map[string]string{"rental.basic": "penyewaan barang dan tarif sewa harian", "inventory.basic": "stok barang dan harga satuan", "finance.basic": "penerimaan pembayaran contoh"}
+var exampleModules = map[string]string{"rental.basic": "penyewaan barang dan tarif per satuan tagih", "inventory.basic": "stok barang dan harga satuan", "finance.basic": "penerimaan pembayaran contoh"}
 
-func (cfg managedSandbox) examples(ctx context.Context, module string) ([]simulationExample, error) {
-	raw, err := cfg.complete(ctx, "Buat 3 baris data fiktif Indonesia untuk latihan "+exampleModules[module]+". Hindari nama orang atau kontak. Jawab hanya JSON berbentuk {\"items\":[{\"label\":\"Contoh barang\",\"quantity\":2,\"unitPrice\":25000}]}. Quantity 1–100, unitPrice rupiah bulat 1–100000000.", 512)
+func (cfg managedSandbox) examples(ctx context.Context, module, baseline string) ([]simulationExample, error) {
+	contextHint := ""
+	if baseline != "" {
+		contextHint = " Gunakan kisaran acuan modul usaha untuk membuat contoh fiktif: " + baseline
+	}
+	raw, err := cfg.complete(ctx, "Buat 3 baris data fiktif Indonesia untuk latihan "+exampleModules[module]+". Hindari nama orang atau kontak. Jawab hanya JSON berbentuk {\"items\":[{\"label\":\"Contoh barang\",\"quantity\":2,\"unitPrice\":25000}]}. Quantity 1–100, unitPrice rupiah bulat 1–100000000."+contextHint, 512)
 	if err != nil {
 		return nil, err
 	}
@@ -198,14 +202,14 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Tautan usaha tidak valid.")
 		return
 	}
-	tx, err := beginTenant(s.db, subject, id)
+	tx, err := beginTenantSnapshot(r.Context(), s.db, subject, id)
 	if err != nil {
 		writeError(w, 500, "Akses usaha belum dapat diperiksa.")
 		return
 	}
 	defer tx.Rollback()
-	var owner string
-	err = tx.QueryRowContext(r.Context(), `SELECT owner_subject_id FROM workspaces WHERE id=$1`, id).Scan(&owner)
+	var owner, workspaceName string
+	err = tx.QueryRowContext(r.Context(), `SELECT owner_subject_id,name FROM workspaces WHERE id=$1`, id).Scan(&owner, &workspaceName)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 403, "Anda tidak memiliki akses ke usaha ini.")
 		return
@@ -216,7 +220,12 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, configured := sandboxConfig(id)
 	if r.Method == http.MethodGet {
-		writeJSON(w, 200, map[string]any{"configured": configured, "owner": owner == subject, "cases": sandboxCases})
+		modules, err := availableSimulationModules(r.Context(), tx, id, subject)
+		if err != nil {
+			writeError(w, 500, "Modul simulasi belum dapat dibaca.")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"workspace_id": id, "workspace_name": workspaceName, "simulation_modules": modules, "configured": configured, "owner": owner == subject, "cases": sandboxCases})
 		return
 	}
 	if owner != subject {
@@ -224,17 +233,17 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var scenario sandboxCase
-	var module string
+	var module, baseline string
 	if r.Pattern == "POST /workspaces/{id}/simulation-examples" {
 		var input struct {
-			Module string `json:"module"`
+			Module           string `json:"module"`
+			WorkspaceContext bool   `json:"workspace_context"`
 		}
 		if decodeStrictJSON(w, r, &input) != nil || exampleModules[input.Module] == "" {
 			writeError(w, 400, "Pilih modul simulasi yang tersedia.")
 			return
 		}
-		var active bool
-		err = tx.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM module_installations i JOIN module_entitlements e USING(workspace_id,module_id,version) WHERE i.workspace_id=$1 AND i.module_id=$2 AND i.status='active')`, id, input.Module).Scan(&active)
+		active, err := canReadSimulation(r.Context(), tx, id, subject, input.Module)
 		if err != nil {
 			writeError(w, 500, "Status modul belum dapat diperiksa.")
 			return
@@ -244,6 +253,13 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		module = input.Module
+		if input.WorkspaceContext {
+			baseline, err = simulationBaseline(r.Context(), tx, id, module)
+			if err != nil {
+				writeError(w, 500, "Acuan data usaha belum dapat dibaca.")
+				return
+			}
+		}
 	} else {
 		var input struct {
 			Case string `json:"case"`
@@ -282,12 +298,12 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if module != "" {
-		items, err := cfg.examples(r.Context(), module)
+		items, err := cfg.examples(r.Context(), module, baseline)
 		if err != nil {
 			writeGatewayError(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"items": items})
+		writeJSON(w, 200, map[string]any{"workspace_id": id, "module": module, "baseline": baseline, "items": items})
 		return
 	}
 	suggestions, err := cfg.suggest(r.Context(), scenario)

@@ -1,6 +1,12 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
 
 func TestOwnerSimulationSnapshot(t *testing.T) {
 	env := setupPayments(t)
@@ -28,5 +34,68 @@ func TestOwnerSimulationSnapshot(t *testing.T) {
 	}
 	if code, out = doJSON(t, env.srv, "GET", path+"inventory.basic", env.ownerToken, nil); code != 403 {
 		t.Fatal(code, out)
+	}
+}
+
+func TestSimulationExampleWorkspaceContext(t *testing.T) {
+	env := setupPayments(t)
+	seedPaymentChainOn(t, env, env.wsA, env.ownerToken, "PRIVATE-SKU", "ctx-a", "12783", 24)
+	activateRentalOn(t, env, env.wsB, env.otherToken)
+	t.Setenv("UMNIA_AI_ROUTER_KEY", "test")
+	previous := sandboxHTTP
+	t.Cleanup(func() { sandboxHTTP = previous })
+	var prompt string
+	sandboxHTTP = &http.Client{Transport: sandboxTestTransport(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		var input struct{ Messages []struct{ Content string } }
+		if err := json.Unmarshal(body, &input); err != nil || len(input.Messages) != 1 {
+			t.Fatal("invalid router request")
+		}
+		prompt = input.Messages[0].Content
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"items\":[{\"label\":\"Kamera\",\"quantity\":1,\"unitPrice\":15000}]}"}}]}`))}, nil
+	})}
+	for _, tt := range []struct {
+		ws, token, band string
+		contextual      bool
+	}{
+		{env.wsA, env.ownerToken, "Rata-rata nominal Rp10.000 hingga di bawah Rp100.000.", true},
+		{env.wsB, env.otherToken, "Belum ada catatan rupiah.", true},
+		{env.wsA, env.ownerToken, "", false},
+	} {
+		t.Setenv("UMNIA_AI_PILOT_WORKSPACE", tt.ws)
+		code, out := doJSON(t, env.srv, "POST", "/workspaces/"+tt.ws+"/simulation-examples", tt.token, map[string]any{"module": "rental.basic", "workspace_context": tt.contextual})
+		if code != 200 || out["workspace_id"] != tt.ws || out["module"] != "rental.basic" || out["baseline"] != tt.band {
+			t.Fatal(code, out)
+		}
+		if strings.Contains(prompt, "kisaran acuan modul usaha") != tt.contextual || !strings.Contains(prompt, tt.band) {
+			t.Fatal("incorrect context selection")
+		}
+		for _, private := range []string{env.wsA, env.wsB, env.ownerID, env.otherID, "12783", "PRIVATE-SKU", "Pelanggan Bayar", "Barang Bayar"} {
+			if strings.Contains(prompt, private) {
+				t.Fatal("router received individual record or identifier")
+			}
+		}
+	}
+	if _, err := env.boot.Exec(`DELETE FROM module_entitlements WHERE workspace_id=$1 AND module_id='rental.basic'`, env.wsA); err != nil {
+		t.Fatal(err)
+	}
+	code, info := doJSON(t, env.srv, "GET", "/workspaces/"+env.wsA+"/ai-sandbox", env.ownerToken, nil)
+	if code != 200 || info["workspace_id"] != env.wsA || info["workspace_name"] == "" {
+		t.Fatal(code, info)
+	}
+	for _, m := range info["simulation_modules"].([]any) {
+		if m == "rental.basic" {
+			t.Fatal("revoked module listed", info)
+		}
+	}
+	prompt = ""
+	path := "/workspaces/" + env.wsA
+	code, _ = doJSON(t, env.srv, "POST", path+"/simulation-examples", env.ownerToken, map[string]any{"module": "rental.basic", "workspace_context": true})
+	if code != 403 || prompt != "" {
+		t.Fatal("revoked entitlement reached router", code)
+	}
+	code, _ = doJSON(t, env.srv, "GET", path+"/simulation-snapshot/rental.basic", env.ownerToken, nil)
+	if code != 403 {
+		t.Fatal("revoked entitlement allowed workspace data", code)
 	}
 }

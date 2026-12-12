@@ -1427,11 +1427,11 @@ func TestPaymentRLSDirect(t *testing.T) {
 	_ = tx.Rollback()
 	// (d) INSERT fakta dengan payload salinan yang SALAH (jumlah
 	// berbeda dari usulan) -> ditolak kebijakan (42501).
-	tx = tenantTx(t, db, env.wsA, env.mgrID)
+	tx = tenantTx(t, db, env.wsA, env.ownerID)
 	_, err = tx.Exec(
 		`INSERT INTO rental_payments (workspace_id, rental_contract_id, rental_agreed_price_id, proposal_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, approved_by, approved_at)
 		 VALUES ($1, $2, $3, $4, 'pay-rls-wrong-amount', 99999, 'IDR', 'cash', 'RC-RLS', $5, $6, $7, now())`,
-		env.wsA, draftID, factID, proposalID, env.ownerID, proposal.ProposedAt, env.mgrID)
+		env.wsA, draftID, factID, proposalID, env.ownerID, proposal.ProposedAt, env.ownerID)
 	if err == nil {
 		t.Fatalf("INSERT fakta payload salah: harus ditolak")
 	}
@@ -1441,27 +1441,27 @@ func TestPaymentRLSDirect(t *testing.T) {
 	_ = tx.Rollback()
 	// (e) INSERT fakta dengan payload salinan yang BENAR sebagai
 	// runtime -> LULUS (jalur sah handler tidak diblokir kebijakan).
-	tx = tenantTx(t, db, env.wsA, env.mgrID)
+	tx = tenantTx(t, db, env.wsA, env.ownerID)
 	_, err = tx.Exec(
 		`INSERT INTO rental_payments (workspace_id, rental_contract_id, rental_agreed_price_id, proposal_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, approved_by, approved_at)
 		 VALUES ($1, $2, $3, $4, 'pay-rls-good-a', 100000, 'IDR', 'cash', 'RC-RLS', $5, $6, $7, now())`,
-		env.wsA, draftID, factID, proposalID, env.ownerID, proposal.ProposedAt, env.mgrID)
+		env.wsA, draftID, factID, proposalID, env.ownerID, proposal.ProposedAt, env.ownerID)
 	if err != nil {
 		t.Fatalf("INSERT fakta payload benar: harus lulus, got %v", err)
 	}
 	// Audit untuk INSERT langsung ini tidak ada (bukan jalur handler);
 	// rollback supaya fixture tidak tersisa.
 	_ = tx.Rollback()
-	// (f) CHECK proposer != approver (23514) lewat bootstrap: INSERT
-	// fakta dengan proposed_by == approved_by.
-	cutoff := dbCutoff(t, env.boot)
-	_, err = env.boot.Exec(
+	// A manager cannot post an owner's valid proposal, even with an otherwise exact copy.
+	tx = tenantTx(t, db, env.wsA, env.mgrID)
+	_, err = tx.Exec(
 		`INSERT INTO rental_payments (workspace_id, rental_contract_id, rental_agreed_price_id, proposal_id, client_request_id, amount_minor, currency, method, reference, proposed_by, proposed_at, approved_by, approved_at)
-		 VALUES ($1, $2, $3, $4, 'pay-rls-selfcheck', 1000, 'IDR', 'cash', NULL, $5, $6, $5, $6)`,
-		env.wsA, draftID, factID, proposalID, env.ownerID, cutoff)
-	if err == nil || !strings.Contains(err.Error(), "23514") {
-		t.Fatalf("INSERT fakta self-checker: want 23514, got %v", err)
+		 VALUES ($1, $2, $3, $4, 'pay-rls-manager', 100000, 'IDR', 'cash', 'RC-RLS', $5, $6, $7, now())`,
+		env.wsA, draftID, factID, proposalID, env.ownerID, proposal.ProposedAt, env.mgrID)
+	if err == nil || !strings.Contains(err.Error(), "42501") {
+		t.Fatalf("manager direct approval: want 42501, got %v", err)
 	}
+	_ = tx.Rollback()
 	// (g) Kombinasi draft/proposal/pembayaran salah di workspace yang
 	// sama -> FK 23503 (usulan memakai fakta draft lain).
 	_, factID2, _ := seedPaymentChain(t, env, "SKU-PAY-RLS2", "pay-rls2")

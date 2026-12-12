@@ -105,7 +105,7 @@ func seedLateFeeHistory(t *testing.T, env *activationEnv) {
 	cleanLateFeeFixture(t, env, env.wsA, "rental_custody")
 	refs := seedCustodyRefs(t, env, "SKU-LATE-FEE", "late-fee", 3*time.Second, 6*time.Second, 50*time.Hour)
 	activateFinance(t, env, env.wsA, env.ownerToken)
-	payPosted(t, env, env.wsA, refs.draftID, env.ownerToken, env.mgrToken, "late-fee-payment", "100000", "IDR")
+	payPosted(t, env, env.wsA, refs.draftID, env.mgrToken, env.ownerToken, "late-fee-payment", "100000", "IDR")
 	waitUntil(t, env.boot, refs.starts)
 	code, body := handover(t, env.srv, env.wsA, refs.draftID, env.ownerToken, "late-fee-out", handoverBody(refs.assetID, refs.holdID))
 	if code != 201 || body["status"] != "out" {

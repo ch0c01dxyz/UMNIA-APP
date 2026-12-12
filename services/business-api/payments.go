@@ -1,7 +1,7 @@
 package main
 
 // Handler F2-02-A — pencatatan pembayaran manual + pembalikan catatan
-// penuh dengan approval dua aktor (migrasi 013).
+// penuh dengan persetujuan pemilik workspace (migrasi 021).
 // Urutan beku semua tulis: auth -> transaksi tenant -> hak
 // manage_business_data + view_workspace -> lock baris workspace ->
 // finance.basic 0.1.0 AKTIF + entitlement versi eksak + manifest
@@ -9,7 +9,7 @@ package main
 // -> replay kunci operasi -> target/kelayakan/pemeriksa/plafon baru
 // -> INSERT immutable + audit -> COMMIT. TIDAK ADA kapabilitas
 // finance.payment.write (tidak ada di manifest); gerbangnya adalah
-// modul/versi eksak + hak bisnis + approval dua aktor. Aktivasi
+// modul/versi eksak + hak bisnis + persetujuan pemilik. Aktivasi
 // modul, reason, atau audit saja TIDAK PERNAH menggantikan approval.
 // Replay memakai prelookup di bawah lock + INSERT ... ON CONFLICT
 // DO NOTHING RETURNING: tidak ada query sesudah transaksi abort
@@ -748,6 +748,19 @@ func (s *server) paymentOpenTx(w http.ResponseWriter, subject, wsID string) (*sq
 	return tx, cutoff, true
 }
 
+// Approvals require the canonical owner of the workspace locked by paymentOpenTx.
+func requirePaymentOwner(w http.ResponseWriter, tx *sql.Tx, wsID, subject string) bool {
+	var owner bool
+	if err := tx.QueryRow(`SELECT owner_subject_id = $2 FROM workspaces WHERE id = $1`, wsID, subject).Scan(&owner); err != nil {
+		writeError(w, http.StatusInternalServerError, "izin gagal diperiksa")
+		return false
+	}
+	if !owner {
+		writeError(w, http.StatusForbidden, "hanya pemilik workspace yang dapat menyetujui")
+	}
+	return owner
+}
+
 // paymentKey membaca tepat satu header Idempotency-Key yang valid.
 func paymentKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	keys := r.Header.Values("Idempotency-Key")
@@ -911,8 +924,8 @@ func (s *server) handleProposePayment(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleApprovePayment menyetujui usulan pembayaran (body tepat {})
-// menjadi fakta posted immutable. Pemeriksa harus berbeda dari
-// pengusul; plafon dihitung ulang di bawah lock; jumlah disalin
+// menjadi fakta posted immutable. Pemilik workspace memberi persetujuan. Plafon dihitung ulang di bawah lock.
+// Jumlah disalin
 // verbatim dari usulan (bukan dari body approval).
 func (s *server) handleApprovePayment(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDB(w) {
@@ -942,6 +955,9 @@ func (s *server) handleApprovePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if !requirePaymentOwner(w, tx, wsID, subject) {
+		return
+	}
 	// Replay kunci approval: lookup di fakta posted. Kunci + draft +
 	// usulan yang sama -> 200 fakta itu; kunci sama target berbeda
 	// -> 409.
@@ -987,11 +1003,6 @@ func (s *server) handleApprovePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil && err != sql.ErrNoRows {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
-		return
-	}
-	// Pemeriksa harus berbeda dari pengusul (identitas dari token).
-	if proposal.ProposedBy == subject {
-		writeError(w, http.StatusForbidden, "penyetuju harus berbeda dari pengusul")
 		return
 	}
 	// Plafon dihitung ulang SEKARANG di bawah lock (numeric SQL).
@@ -1210,7 +1221,7 @@ func (s *server) handleProposeReversal(w http.ResponseWriter, r *http.Request) {
 // handleApproveReversal menyetujui usulan pembalikan (body tepat {})
 // menjadi fakta pembalikan posted immutable. Jumlah penuh diturunkan
 // dari pembayaran immutable (tidak ada jumlah baru dari klien).
-// Pemeriksa harus berbeda dari pengusul.
+// Pemilik workspace memberi persetujuan.
 func (s *server) handleApproveReversal(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDB(w) {
 		return
@@ -1245,6 +1256,9 @@ func (s *server) handleApproveReversal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if !requirePaymentOwner(w, tx, wsID, subject) {
+		return
+	}
 	// Replay kunci approval pembalikan: kunci + draft + pembayaran +
 	// usulan yang sama -> 200 fakta itu.
 	replayed, err := scanReversalRow(tx.QueryRow(
@@ -1289,11 +1303,6 @@ func (s *server) handleApproveReversal(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil && err != sql.ErrNoRows {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
-		return
-	}
-	// Pemeriksa harus berbeda dari pengusul.
-	if proposal.ProposedBy == subject {
-		writeError(w, http.StatusForbidden, "penyetuju harus berbeda dari pengusul")
 		return
 	}
 	row := reversalRow{

@@ -191,6 +191,7 @@ services:
       - /migrations/027_master_data_maintenance.sql
       - /migrations/028_price_retirement.sql
       - /migrations/029_workspace_staff.sql
+      - /migrations/030_workspace_backup.sql
     depends_on:
       postgres-business:
         condition: service_healthy

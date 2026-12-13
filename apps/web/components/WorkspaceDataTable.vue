@@ -48,6 +48,7 @@ tbody :deep(tr:focus-within) { background: var(--warm); }
   .directory :deep(tbody tr:first-child) { border-top: 0; }
   .directory :deep(td) { display: grid; grid-template-columns: minmax(5rem, 35%) minmax(0, 1fr); align-items: baseline; gap: .5rem; border: 0; padding: .35rem 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
   .directory :deep(td)::before { content: attr(data-label); font-size: .85rem; font-weight: 500; color: var(--muted); }
-  .directory :deep(td .btn) { min-height: 44px; }
+  .directory :deep(td .btn), .directory :deep(td .link-button) { min-height: 44px; }
+  .directory :deep(td > section) { grid-column: 1 / -1; }
 }
 </style>

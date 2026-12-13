@@ -487,8 +487,10 @@ async function resendCreate() {
             <tr v-for="c in items" :key="c.id">
               <td data-label="Nama pelanggan" class="record-name">{{ c.display_name }}</td>
               <td data-label="Saldo deposit" class="deposit-value">
-                <div class="deposit-cell"><strong>{{ formatDeposit(c.deposit_minor) }}</strong>
-                <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button></div>
+                <div class="deposit-cell">
+                  <strong>{{ formatDeposit(c.deposit_minor) }}</strong>
+                  <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button>
+                </div>
               </td>
               <td data-label="Tindakan" v-if="canManage"><MasterRecordActions :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /></td>
             </tr>

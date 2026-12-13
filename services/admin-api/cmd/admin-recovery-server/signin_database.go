@@ -26,6 +26,7 @@ type passwordKeyStore interface {
 	finishPassword(context.Context, signinChallenge, []byte, []byte, signinCredential, uint32, [32]byte, [32]byte, []byte) (bool, error)
 }
 type signinStore interface {
+	backupRetention(context.Context, [32]byte, []byte, int32) (*int32, error)
 	passwordKeyStore
 	keyLossStore
 	replacementStore
@@ -96,4 +97,16 @@ func (db signinDatabase) finishPassword(ctx context.Context, c signinChallenge, 
 	var ok bool
 	err := db.pool.QueryRow(ctx, "SELECT admin_signin.finish_password_key($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", c.challenge[:], c.browser[:], origin, id, handle, k.key, k.version, int64(count), session[:], csrf[:], previous).Scan(&ok)
 	return ok, err
+}
+
+func (db signinDatabase) backupRetention(ctx context.Context, session [32]byte, csrf []byte, days int32) (*int32, error) {
+	var saved *int32
+	var row pgx.Row
+	if csrf == nil {
+		row = db.pool.QueryRow(ctx, "SELECT admin_signin.backup_retention_days($1)", session[:])
+	} else {
+		row = db.pool.QueryRow(ctx, "SELECT admin_signin.set_backup_retention_days($1,$2,$3)", session[:], csrf, days)
+	}
+	err := row.Scan(&saved)
+	return saved, err
 }

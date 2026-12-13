@@ -24,6 +24,7 @@ type signinFixture struct {
 	passwordKeyStore
 	keyLossStore
 	replacementStore
+	retentionDays int32
 	active        signinChallenge
 	k             signinCredential
 	handle        [32]byte
@@ -325,5 +326,48 @@ func TestPasswordKeyLogin(t *testing.T) {
 	}
 	if db.session == ([32]byte{}) {
 		t.Fatal("missing session after successful proof")
+	}
+}
+
+func (f *signinFixture) backupRetention(_ context.Context, session [32]byte, csrf []byte, days int32) (*int32, error) {
+	if session != f.session || (csrf != nil && !bytes.Equal(csrf, f.csrf[:])) {
+		return nil, nil
+	}
+	if csrf != nil {
+		f.retentionDays = days
+	}
+	return &f.retentionDays, nil
+}
+func TestBackupRetentionAuthorization(t *testing.T) {
+	token := randomToken()
+	csrf := csrfToken(token)
+	db := &signinFixture{session: sha256.Sum256([]byte(token)), csrf: sha256.Sum256([]byte(csrf)), retentionDays: 7}
+	svc := signinService{db: db}
+	request := func(method, cookie, proof, body string) *httptest.ResponseRecorder {
+		r := signinRequest(method, "/auth/backup-retention", []byte(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(csrfHeader, proof)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: cookie})
+		w := httptest.NewRecorder()
+		svc.serve(w, r, func() (string, error) { return "", nil })
+		return w
+	}
+	for _, test := range []struct {
+		method, cookie, proof, body string
+		status                      int
+	}{
+		{"GET", "", "", "", 401},
+		{"GET", token, "", "", 200},
+		{"POST", token, randomToken(), `{"days":30}`, 403},
+		{"POST", token, csrf, `{"days":0}`, 400},
+		{"POST", token, csrf, `{"days":1.5}`, 400},
+		{"POST", token, csrf, `{"days":44}`, 200},
+	} {
+		if w := request(test.method, test.cookie, test.proof, test.body); w.Code != test.status {
+			t.Fatalf("expected %d, got %d", test.status, w.Code)
+		}
+	}
+	if w := request("GET", token, "", ""); strings.TrimSpace(w.Body.String()) != `{"days":44}` {
+		t.Fatal("saved duration missing")
 	}
 }

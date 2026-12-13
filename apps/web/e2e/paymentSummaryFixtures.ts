@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { expect, type Locator, type Page, type Request, type Response as BrowserResponse, type Route } from '@playwright/test'
 import type { SessionState } from '../plugins/session.client'
 
-export const EMPTY = 'Belum ada harga yang disepakati di workspace ini.'
+export const EMPTY = 'Belum ada harga yang disepakati di usaha ini.'
 export const LOADING = 'Memuat ringkasan...'
 export const OBSERVED = '2028-02-29T11:17:04.123456789Z'
 const COUNT_LABELS = ['Jumlah catatan pembayaran', 'Jumlah catatan pembalikan',

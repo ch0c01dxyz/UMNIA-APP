@@ -129,7 +129,7 @@ async function run(action: 'list' | 'export' | 'preview' | 'restore') {
       notice.value = 'Pemulihan selesai. Buka daftar data pada modul untuk melihat hasilnya.'
     } else {
       report.value = data as Report
-      if (!res.ok) error.value = 'Isi workspace berubah. Tinjau perbedaan sebelum melanjutkan.'
+      if (!res.ok) error.value = 'Isi usaha berubah. Tinjau perbedaan sebelum melanjutkan.'
     }
   } catch (e) {
     if (!current()) return
@@ -151,7 +151,7 @@ function toggle(event: Event) {
 <template>
   <details class="other-modules backup" @toggle="toggle">
     <summary>Cadangkan atau pulihkan data</summary>
-    <p>Pilih modul atau seluruh data usaha dalam workspace ini. Simpan berkas cadangan di tempat yang hanya dapat diakses petugas berwenang.</p>
+    <p>Pilih modul atau seluruh data usaha ini. Simpan berkas cadangan di tempat yang hanya dapat diakses petugas berwenang.</p>
     <p v-if="busy" role="status">Memproses cadangan…</p>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
@@ -164,7 +164,7 @@ function toggle(event: Event) {
       <button class="btn btn-secondary" type="button" @click="run('export')">Unduh cadangan</button>
       <h3>Pulihkan dari berkas</h3>
       <div class="field"><label :for="id+'-file'">Berkas cadangan UMNIA (.json)</label><input :id="id+'-file'" ref="input" type="file" accept=".json,application/json" @change="chooseFile">
-        <p class="hint">Gunakan berkas dari workspace dan pilihan data yang sama. Pemeriksaan awal hanya membandingkan data.</p>
+        <p class="hint">Gunakan berkas dari usaha dan pilihan data yang sama. Pemeriksaan awal hanya membandingkan data.</p>
       </div>
       <button class="btn btn-secondary" type="button" :disabled="!file" @click="run('preview')">Periksa isi cadangan</button>
       <section v-if="report" :aria-labelledby="id+'-preview'">
@@ -183,7 +183,7 @@ function toggle(event: Event) {
         <p v-if="report.conflicts">Ada catatan dengan referensi yang sama tetapi isinya berbeda. Tinjau catatan tersebut bersama operator sebelum memulihkan berkas ini.</p>
         <p v-else-if="!report.missing">Seluruh catatan dalam cadangan sudah tersedia.</p>
         <template v-else-if="report.can_restore">
-          <label class="confirm"><input v-model="confirmed" type="checkbox"> Saya ingin menambahkan {{ report.missing }} catatan yang belum ada ke workspace ini.</label>
+          <label class="confirm"><input v-model="confirmed" type="checkbox"> Saya ingin menambahkan {{ report.missing }} catatan yang belum ada ke usaha ini.</label>
           <button class="btn" type="button" :disabled="!confirmed" @click="run('restore')">Pulihkan data yang belum ada</button>
         </template>
       </section>

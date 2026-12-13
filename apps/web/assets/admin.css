@@ -1,0 +1,85 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+
+:root {
+  color-scheme: light;
+  --canvas: var(--color-slate-100);
+  --panel: var(--color-white);
+  --text: var(--color-slate-950);
+  --line: var(--color-slate-300);
+  --accent: var(--color-orange-700);
+  --inverse: white;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --canvas: var(--color-slate-950);
+  --panel: var(--color-slate-900);
+  --text: var(--color-slate-100);
+  --line: var(--color-slate-700);
+  --accent: var(--color-orange-400);
+  --inverse: var(--canvas);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font: 1rem/1.55 system-ui, sans-serif;
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb,var(--accent) 16%,transparent),transparent 60%),var(--canvas);
+  color: var(--text);
+}
+header, header strong { @apply flex items-center gap-3; }
+header { @apply justify-between px-4 py-3; border-bottom: 1px solid var(--line); background: var(--panel); }
+header strong { @apply tracking-widest; }
+header span { @apply grid size-9 place-items-center rounded-xl rounded-tr-sm bg-orange-400 text-slate-950; }
+main {
+  @apply relative overflow-hidden rounded-3xl;
+  margin: clamp(1rem,7vh,5rem) auto;
+  width: min(36rem,calc(100% - 2rem));
+  padding: clamp(1.25rem,4vw,2.5rem);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 20px 64px #02061718, 0 0 42px #f9731612;
+  overflow-wrap: anywhere;
+}
+.eyebrow { @apply text-xs font-bold uppercase tracking-widest; color: var(--accent); }
+h1 { @apply mt-2 mb-6 leading-tight tracking-tight; font-size: clamp(1.55rem,5vw,2rem); }
+h2 { @apply text-xl; }
+section section, #registration { margin-top: 1.5rem; border-top: 1px solid var(--line); }
+form { @apply grid gap-3 mb-5; }
+label,dt { font-weight: 600; }
+dd { margin: 0 0 1rem; }
+input,select,button {
+  @apply rounded-xl px-4 py-2 min-h-11 max-w-full;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+input,select { width: 100%; }
+button { font-weight: 650; background: var(--accent); color: var(--inverse); cursor: pointer; border-color: transparent; }
+#theme,#cancel,#report,#logout { color: inherit; border-color: var(--line); background: var(--panel); }
+#revoke { @apply bg-red-700 text-white; }
+button:disabled { opacity: .65; cursor: wait; }
+button:hover:enabled { box-shadow: 0 4px 16px #f973163d; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 0 7px #f973162b; }
+[role=status]:not(:empty), #result:not(:empty) { padding: .85rem; background: var(--canvas); border-radius: .75rem; }
+p:empty { margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  input,select,button { transition: box-shadow .2s, transform .2s; }
+  button:enabled:active { transform: translateY(1px); }
+  main { animation: reveal .3s ease-out; }
+  main::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 35%;
+    height: 3px;
+    background: linear-gradient(90deg,transparent,var(--accent),transparent);
+    animation: scan .85s ease-in-out forwards;
+  }
+  main:has(form:not([hidden]) button:disabled:not([hidden]))::before { animation-iteration-count: infinite; }
+}
+@keyframes scan { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@keyframes reveal { from { opacity: .6; transform: translateY(6px); } }

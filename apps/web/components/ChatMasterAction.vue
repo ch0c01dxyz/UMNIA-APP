@@ -119,10 +119,10 @@ async function save() {
 <template>
   <section v-if="title" class="card" :aria-labelledby="id + '-heading'">
     <h3 :id="id + '-heading'">Tambah {{ title }}</h3>
-    <p v-if="!current" role="status">Sesi atau workspace berubah. Buka Asisten AI di workspace tujuan untuk membuat usulan baru.</p>
+    <p v-if="!current" role="status">Sesi atau usaha berubah. Buka Asisten AI di usaha tujuan untuk membuat usulan baru.</p>
     <p v-else-if="saved" role="status">Data {{ title }} berhasil disimpan.</p>
     <form v-else @submit.prevent="save">
-      <p>Periksa isian sebelum menyimpannya ke workspace ini.</p>
+      <p>Periksa isian sebelum menyimpannya ke usaha ini.</p>
       <fieldset :disabled="frozen" class="action-fields">
         <div v-if="kind !== 'price'" class="field"><label :for="id+'-name'">Nama {{ title }}</label><input :id="id+'-name'" v-model="name" required maxlength="200"></div>
         <template v-if="kind === 'item'">

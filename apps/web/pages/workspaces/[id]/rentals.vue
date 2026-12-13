@@ -973,14 +973,14 @@ function exportCells(row: DraftRow): string[] {
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="readDenied" class="alert" role="alert">
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="pageError" class="alert" role="alert">
@@ -989,7 +989,7 @@ function exportCells(row: DraftRow): string[] {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         <p><NuxtLink v-if="workspace.owner_subject_id === session?.subjectId.value" :to="`/workspaces/${wsId}/rental-settings`">Pengaturan denda</NuxtLink></p>
         <p class="small">
           Draf ini tidak mereservasi barang, tidak menjamin ketersediaan, tidak memilih unit fisik, dan tidak mengunci harga.
@@ -1003,7 +1003,7 @@ function exportCells(row: DraftRow): string[] {
           <div v-if="formDenied" ref="formAlert" class="alert" role="alert" tabindex="-1">
             <p>{{ formDenied }}</p>
             <p>
-              <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+              <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
             </p>
           </div>
           <div v-else-if="formError" ref="formAlert" class="alert" role="alert" tabindex="-1">
@@ -1101,7 +1101,7 @@ function exportCells(row: DraftRow): string[] {
                 <option v-for="item in activeItemChoices" :key="item.id" :value="item.id">{{ item.sku }} — {{ item.name }}</option>
               </select>
               <p v-if="itemError" id="draft-item-error" class="field-error">{{ itemError }}</p>
-              <p v-else class="hint">Barang dipilih dari katalog workspace; hanya barang aktif yang dapat dibuat draf baru.</p>
+              <p v-else class="hint">Barang dipilih dari katalog usaha; hanya barang aktif yang dapat dibuat draf baru.</p>
               <p v-if="catalogLoading && catalogRows.length === 0" role="status">Memuat barang…</p>
               <div v-else-if="catalogError && catalogRows.length === 0" class="alert" role="alert">
                 <p>{{ catalogError }}</p>

@@ -65,7 +65,7 @@ async function submit() {
     <template v-if="!wsId">
       <div class="alert" role="alert">
         <h2>Tautan tidak valid</h2>
-        <p>Tautan undangan ini tidak memuat alamat workspace yang benar. Minta tautan baru kepada pengundang.</p>
+        <p>Tautan undangan ini tidak memuat alamat usaha yang benar. Minta tautan baru kepada pengundang.</p>
       </div>
     </template>
     <template v-else-if="!authed">

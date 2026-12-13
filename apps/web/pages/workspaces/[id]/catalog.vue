@@ -17,7 +17,7 @@ const PAGE_LIMIT = 50
 const SKU_MAX_RUNES = 64
 const NAME_MAX_RUNES = 200
 const UNIT_MAX_RUNES = 32
-const SKU_CONFLICT = 'sku sudah dipakai di workspace ini'
+const SKU_CONFLICT = 'sku sudah dipakai di usaha ini'
 const runeLen = (s: string) => [...s].length
 
 // strings.TrimSpace Go: JS trim berbeda — Go memangkas U+0085 tapi TIDAK
@@ -378,7 +378,7 @@ function exportCells(row: CatalogRow): string[] {
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="pageError" class="alert" role="alert">

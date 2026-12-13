@@ -25,7 +25,7 @@ export const guidedLessons = trainingLessons.map(lesson => {
   const menu = fromDraft ? 'Draf sewa' : entry.action
   const location = ['Menu navigasi', menu]
   const steps = [
-    { path: ['Menu navigasi'], title: 'Temukan menu usaha', hint: 'Mulailah dari workspace usaha Anda. Di komputer, lihat menu di sebelah kiri. Jika hanya ikon yang terlihat, atau Anda memakai ponsel, tekan tombol bergambar tiga garis di kiri atas untuk melihat nama menu.', action: 'Menu navigasi' },
+    { path: ['Menu navigasi'], title: 'Temukan menu usaha', hint: 'Mulailah dari usaha Anda. Di komputer, lihat menu di sebelah kiri. Jika hanya ikon yang terlihat, atau Anda memakai ponsel, tekan tombol bergambar tiga garis di kiri atas untuk melihat nama menu.', action: 'Menu navigasi' },
     { path: ['Menu navigasi', menu], title: 'Menu navigasi', hint: 'Pilih ' + menu + ' pada daftar menu workspace.', action: menu, menu: workspaceMenu }
   ]
   if (fromDraft) {

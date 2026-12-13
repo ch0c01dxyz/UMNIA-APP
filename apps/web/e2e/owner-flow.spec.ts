@@ -682,16 +682,16 @@ test.describe.serial('alur pemilik', () => {
   test('workspace tidak dikenal + lintas-tenant 403', async ({ page }) => {
     await uiLogin(page, staffEmail)
     await gotoAuthed(page, '/workspaces/00000000-0000-4000-8000-000000000000/members', staffEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await uiLogout(page)
     await uiLogin(page, ownerEmail)
     wsB = await uiCreateWorkspace(page, `Toko E2E Kedua ${RUN}`, ownerEmail)
     await uiLogout(page)
     await uiLogin(page, staffEmail)
     await gotoAuthed(page, `/workspaces/${wsB}/members`, staffEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await gotoAuthed(page, `/workspaces/${wsB}/modules`, staffEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
   })
 
   test('login ulang menampilkan workspace bersama dan menyembunyikan workspace akun lain', async ({ page }) => {
@@ -907,7 +907,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByLabel('Nama barang').fill('Kabel lain')
     await page.getByLabel('Satuan').fill('pcs')
     await page.getByRole('button', { name: 'Simpan barang' }).click()
-    await expect(page.locator('#item-sku-error')).toContainText('sku sudah dipakai di workspace ini')
+    await expect(page.locator('#item-sku-error')).toContainText('sku sudah dipakai di usaha ini')
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('item-sku')
     await expect(listItems(page)).toHaveCount(1)
     await page.getByLabel('Kode barang (SKU)').fill('abc-1')
@@ -944,9 +944,9 @@ test.describe.serial('alur pemilik', () => {
     await uiLogout(page)
     await uiLogin(page, otherEmail)
     await gotoAuthed(page, `/workspaces/${wsA}/customers`, otherEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await gotoAuthed(page, `/workspaces/${wsA}/catalog`, otherEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
   })
 
   test('pelanggan: 51 baris + buat + muat semua tanpa hilang/duplikat', async ({ page, request }) => {
@@ -1178,7 +1178,7 @@ test.describe.serial('alur pemilik', () => {
     expect(postAttempts).toBe(1)
     // Kirim lagi sadar: SKU sudah terpakai oleh tulis pertama -> 409.
     await page.getByRole('button', { name: 'Kirim lagi (berisiko duplikat)' }).click()
-    await expect(page.locator('#item-sku-error')).toContainText('sku sudah dipakai di workspace ini')
+    await expect(page.locator('#item-sku-error')).toContainText('sku sudah dipakai di usaha ini')
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('item-sku')
     expect(postAttempts).toBe(2)
     expect((await listRows(page, 'catalog')).length).toBe(before + 1)
@@ -1637,10 +1637,10 @@ test.describe.serial('alur pemilik', () => {
     // Tanpa izin: bukan anggota.
     await uiLogin(page, otherEmail)
     await gotoAuthed(page, `/workspaces/${wsA}/customers`, otherEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await shot('05-customers-noperm', 'no-permission-live', 'live', 360)
     await gotoAuthed(page, `/workspaces/${wsA}/catalog`, otherEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await shot('06-catalog-noperm', 'no-permission-live', 'live', 360)
     // Galat muat (rute dibatalkan = mocked) untuk KEDUA halaman.
     // Predikat dibatasi ke /api/...: navigasi dokumen ke halaman yang sama
@@ -1797,7 +1797,7 @@ test.describe.serial('alur pemilik', () => {
     await uiLogout(page)
     await uiLogin(page, otherEmail)
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, otherEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
   })
 
   test('aset: item asing 404 + tidak aktif 409 dibedakan, tanpa bocor tenant', async ({ page }) => {
@@ -2365,7 +2365,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByRole('button', { name: 'Muat lebih', exact: true }).click()
     await page.getByRole('button', { name: 'Muat lebih banyak barang' }).click()
     await expect(page.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await expect(listItems(page)).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Tambah unit' })).toHaveCount(0)
     await expect(page.getByLabel('Serial')).toHaveCount(0)
@@ -2398,7 +2398,7 @@ test.describe.serial('alur pemilik', () => {
     // exact: "Muat lebih" adalah awalan "Muat lebih banyak barang".
     await page.getByRole('button', { name: 'Muat lebih', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await expect(listItems(page)).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Tambah unit' })).toHaveCount(0)
     await expect(page).toHaveURL(`/workspaces/${wsAssets}/assets`)
@@ -2432,7 +2432,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByLabel('Serial').fill('R1-REF403')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
     await expect(page.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await expect(listItems(page)).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Tambah unit' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Unit tersimpan' })).toHaveCount(0)
@@ -3236,7 +3236,7 @@ test.describe.serial('alur pemilik', () => {
     // Nonanggota: GET 403 menyembunyikan halaman, sesi dipertahankan.
     await uiLogin(page, otherEmail)
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, otherEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     // 401 menghapus sesi dan minta masuk lewat rute prices yang sama.
     await uiLogin(page, ownerEmail)
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
@@ -3728,10 +3728,10 @@ test.describe.serial('alur pemilik', () => {
       }
     )
     await selectField(page, 'Barang').selectOption(itemB.id)
-    await expect(page.getByText('Barang tidak ditemukan di workspace ini.')).toBeVisible()
+    await expect(page.getByText('Barang tidak ditemukan di usaha ini.')).toBeVisible()
     // Formulir jadwal lama tidak lagi ditampilkan sebagai bisa dipakai;
     // pemilih tetap tersedia untuk koreksi; tidak ada panel pemulihan baru.
-    await expect(page.getByText('Barang yang dipilih tidak ada di workspace ini.')).toBeVisible()
+    await expect(page.getByText('Barang yang dipilih tidak ada di usaha ini.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Simpan tarif' })).toHaveCount(0)
     await expect(page.getByLabel('Mulai (WIB)')).toHaveCount(0)
     await expect(selectField(page, 'Barang')).toBeVisible()
@@ -3763,7 +3763,7 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${ws}/prices`, email)
     // Penolakan tampil; loader global selesai; formulir tersembunyi.
     await expect(page.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
-    await expect(page.getByText('bukan anggota workspace ini')).toBeVisible()
+    await expect(page.getByText('bukan anggota usaha ini')).toBeVisible()
     await expect(page.getByText('Memuat…')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Atur tarif' })).toHaveCount(0)
     await expect(selectField(page, 'Barang')).toHaveCount(0)
@@ -3805,7 +3805,7 @@ test.describe.serial('alur pemilik', () => {
     await shot('04-assets-empty', 'empty-live', 'live', 360)
     await uiLogin(page, otherEmail)
     await gotoAuthed(page, `/workspaces/${wsA}/assets`, otherEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await shot('05-assets-noperm', 'no-permission-live', 'live', 360)
     await uiLogin(page, ownerEmail)
     // Predikat dibatasi ke jalur data halaman Unit: POST login
@@ -3883,7 +3883,7 @@ test.describe.serial('alur pemilik', () => {
     await shot('04-prices-empty', 'empty-live', 'live', 360)
     await uiLogin(page, otherEmail)
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, otherEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await shot('05-prices-noperm', 'no-permission-live', 'live', 360)
     await uiLogin(page, ownerEmail)
     // Picker: barang halaman kedua sesudah >100 barang + catatan muat
@@ -4317,7 +4317,7 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
     await expect(page.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
-    await expect(page.getByText('bukan anggota workspace ini')).toBeVisible()
+    await expect(page.getByText('bukan anggota usaha ini')).toBeVisible()
     await expect(page.getByText('Memuat…')).toHaveCount(0)
     await expect(page.getByText('Buat draf sewa')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Keluar' })).toBeVisible()
@@ -4341,7 +4341,7 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
     await expect(page.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
-    await expect(page.getByText('bukan anggota workspace ini')).toBeVisible()
+    await expect(page.getByText('bukan anggota usaha ini')).toBeVisible()
     await expect(page.getByText('Memuat…')).toHaveCount(0)
     await expect(page.getByText('Buat draf sewa')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Keluar' })).toBeVisible()
@@ -4669,7 +4669,7 @@ test.describe.serial('alur pemilik', () => {
     await uiRegister(page, nomemberEmail)
     await uiLogin(page, nomemberEmail)
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, nomemberEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await shot('05-rentals-noperm', 'no-permission-live', 'live', 360)
     await uiLogin(page, email)
     // Picker: >100 pelanggan + >100 barang, kedua tombol muat-lebih ditekan.
@@ -4959,7 +4959,7 @@ test.describe.serial('alur pemilik', () => {
     await uiRegister(page, nomemberEmail)
     await uiLogin(page, nomemberEmail)
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, nomemberEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     // 401 menghapus sesi dan minta masuk lewat halaman harga yang sama.
     await uiLogin(page, email)
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, email)
@@ -5330,7 +5330,7 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draftB.id}`, email)
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
     await page.getByRole('button', { name: 'Catat harga ini' }).click()
-    await expect(page.getByRole('alert')).toContainText('rental belum aktif di workspace ini')
+    await expect(page.getByRole('alert')).toContainText('rental belum aktif di usaha ini')
     const denied = await acceptPrice(page, ws, draftB.id, email, randomUUID(), (await getQuote(page, ws, draftB.id, email)).body.price_version_id, '300000')
     expect(denied.status).toBe(403)
     expect((await getFact(page, ws, draftB.id, email)).status).toBe(404)
@@ -5378,7 +5378,7 @@ test.describe.serial('alur pemilik', () => {
     await uiRegister(page, nomemberEmail)
     await uiLogin(page, nomemberEmail)
     await gotoAuthed(page, `/workspaces/${ws}/rental-prices/${draft.id}`, nomemberEmail)
-    await expect(page.getByRole('alert')).toContainText('bukan anggota workspace ini')
+    await expect(page.getByRole('alert')).toContainText('bukan anggota usaha ini')
     await shot('05-price-noperm', 'no-permission-live', 'live', 360)
     await uiLogin(page, nofactSetup.email)
     // Tak diketahui: POST sampai ke API nyata lalu responsnya hilang.
@@ -5859,7 +5859,7 @@ test.describe.serial('alur pemilik', () => {
     await selectField(page, 'Unit').selectOption(asset.id)
     await page.getByRole('button', { name: 'Buat hold' }).click()
     await page.getByRole('button', { name: 'Buat hold' }).click()
-    await expect(page.getByText('rental belum aktif di workspace ini')).toBeVisible()
+    await expect(page.getByText('rental belum aktif di usaha ini')).toBeVisible()
   })
 
   test('serah terima: respons hilang ketiga stage lalu kirim-ulang kunci sama 200/201', async ({ page }) => {
@@ -6634,7 +6634,7 @@ test.describe.serial('alur pemilik', () => {
     const otherEmail = `lain-cu-${RUN}@e2e.umnia.local`
     await uiRegister(page, otherEmail)
     await gotoAuthed(page, `/workspaces/${a.ws}/rental-custody/${a.draft.id}`, otherEmail)
-    await expect(page.getByText('bukan anggota workspace ini')).toBeVisible()
+    await expect(page.getByText('bukan anggota usaha ini')).toBeVisible()
     await shot('05-custody-noperm', 'no-permission-live', 'live', 360)
     // 06: tak-diketahui (injeksi: POST handover dibatalkan).
     const c = await seedCustodyReady(page, 'shot-unknown')
@@ -6949,7 +6949,7 @@ test.describe.serial('alur pemilik', () => {
     await page.getByLabel('Jumlah diterima').fill('1000')
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
     await page.getByRole('button', { name: 'Usulkan pembayaran' }).click()
-    await expect(page.getByText('finance belum aktif di workspace ini')).toBeVisible()
+    await expect(page.getByText('finance belum aktif di usaha ini')).toBeVisible()
     await expect(page.getByText('Minta operator memberikan entitlement finance.basic dan owner mengaktifkan modul Finance Basic.')).toBeVisible()
   })
 
@@ -7700,7 +7700,7 @@ test.describe.serial('alur pemilik', () => {
     const otherEmail = `lain-py-${RUN}@e2e.umnia.local`
     await uiRegister(page, otherEmail)
     await gotoAuthed(page, `/workspaces/${a.ws}/rental-payments/${a.draft.id}`, otherEmail)
-    await expect(page.getByText('bukan anggota workspace ini')).toBeVisible()
+    await expect(page.getByText('bukan anggota usaha ini')).toBeVisible()
     await shot('05-payments-noperm', 'no-permission-live', 'live', 360)
     // 06: tak-diketahui (injeksi: POST usulan dibatalkan).
     const c = await seedPaymentReady(page, 'shot-unknown')

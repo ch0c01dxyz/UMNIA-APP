@@ -154,7 +154,7 @@ async function verifyInvalidRoutes(fixtures: NavigationFixtures, page: Page): Pr
     await reader.openRawPath(path + suffix)
     await expectLocation(report, path + suffix)
     const main = mainTarget(page)
-    await expect(main.getByRole('alert')).toContainText('Tautan workspace tidak valid')
+    await expect(main.getByRole('alert')).toContainText('Tautan usaha tidak valid')
     await expect(main).not.toContainText(/unit tarif|Waktu pembacaan \(UTC\)/)
     await expect(main.getByText(/^\s*\d+\s*$/)).toHaveCount(0)
     await reads.check(ws)

@@ -34,8 +34,8 @@ const countGroups = [
   ] }
 ] as const
 const issues = {
-  invalid: ['Tautan workspace tidak valid', 'Buka ringkasan dari halaman Draf sewa di workspace Anda.'],
-  denied: ['Tidak ada izin', 'Akun Anda tidak dapat melihat ringkasan pembayaran di workspace ini.'],
+  invalid: ['Tautan usaha tidak valid', 'Buka ringkasan dari halaman Draf sewa di usaha Anda.'],
+  denied: ['Tidak ada izin', 'Akun Anda tidak dapat melihat ringkasan pembayaran di usaha ini.'],
   failed: ['Ringkasan tidak dapat ditampilkan', 'Pilih Muat ulang untuk mencoba membaca data kembali.']
 } as const
 const pageStyle = Object.fromEntries(Object.entries(tokens).map(([name, { $value }]) => [
@@ -167,9 +167,9 @@ onMounted(() => {
   <main id="konten" ref="reportMain" tabindex="-1" lang="id" class="page report" :style="pageStyle" @blur="pendingReloadFocus = null">
     <header class="intro">
       <div>
-        <p class="kicker">Laporan workspace</p>
+        <p class="kicker">Laporan usaha</p>
         <h1>Ringkasan pembayaran</h1>
-        <p class="description">Harga dan pembayaran dari draf sewa di workspace ini, dipisahkan per mata uang.</p>
+        <p class="description">Harga dan pembayaran dari draf sewa di usaha ini, dipisahkan per mata uang.</p>
       </div>
       <div class="actions">
         <NuxtLink v-if="workspaceId" class="action back" :to="`/workspaces/${workspaceId.toLowerCase()}/rentals`" no-prefetch>Kembali ke Draf sewa</NuxtLink>
@@ -184,7 +184,7 @@ onMounted(() => {
     <div v-else class="message" role="status" aria-atomic="true">
       <template v-if="report">
         <div class="stamp"><span>Waktu pembacaan (UTC)</span> <time :datetime="report.observed_at">{{ observation }}</time></div>
-        <p v-if="report.currencies.length === 0" class="empty">Belum ada harga yang disepakati di workspace ini.</p>
+        <p v-if="report.currencies.length === 0" class="empty">Belum ada harga yang disepakati di usaha ini.</p>
       </template>
       <p v-else>{{ busy ? 'Memuat ringkasan...' : 'Memeriksa sesi masuk…' }}</p>
     </div>

@@ -953,14 +953,14 @@ function exportCells(row: PriceRow): string[] {
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="readDenied" class="alert" role="alert">
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="pageError" class="alert" role="alert">
@@ -980,7 +980,7 @@ function exportCells(row: PriceRow): string[] {
           <p v-if="!selectedItemId" class="muted">Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.</p>
           <p v-if="changedNotice" role="status">{{ changedNotice }}</p>
           <template v-if="itemNotFound">
-            <p class="alert" role="alert">Barang tidak ditemukan di workspace ini.</p>
+            <p class="alert" role="alert">Barang tidak ditemukan di usaha ini.</p>
           </template>
           <template v-else>
             <p v-if="reloadError" class="alert" role="alert">
@@ -1074,7 +1074,7 @@ function exportCells(row: PriceRow): string[] {
                 <option v-for="item in catalogRows" :key="item.id" :value="item.id">{{ item.sku }} — {{ item.name }}{{ item.status === 'active' ? '' : ' (arsip — riwayat)' }}</option>
               </select>
               <p v-if="itemError" id="price-item-error" class="field-error">{{ itemError }}</p>
-              <p v-else class="hint">Barang dipilih dari katalog workspace; barang arsip hanya untuk melihat riwayat.</p>
+              <p v-else class="hint">Barang dipilih dari katalog usaha; barang arsip hanya untuk melihat riwayat.</p>
               <p v-if="catalogLoading && catalogRows.length === 0" role="status">Memuat barang…</p>
               <div v-else-if="catalogError && catalogRows.length === 0" class="alert" role="alert">
                 <p>{{ catalogError }}</p>
@@ -1103,7 +1103,7 @@ function exportCells(row: PriceRow): string[] {
               <p class="alert" role="alert">Barang diarsipkan — riwayat tarif tetap dapat dibaca; jadwal baru tidak dapat dibuat.</p>
             </template>
             <template v-else-if="selectedItemId && itemNotFound">
-              <p class="alert" role="alert">Barang yang dipilih tidak ada di workspace ini. Pilih barang lain untuk menjadwalkan tarif.</p>
+              <p class="alert" role="alert">Barang yang dipilih tidak ada di usaha ini. Pilih barang lain untuk menjadwalkan tarif.</p>
             </template>
             <template v-else>
             <div class="field">

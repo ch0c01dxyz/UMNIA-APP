@@ -61,6 +61,7 @@ async function load() {
     navigateTo(loginUrl(route.fullPath))
     return
   }
+  stockVisible.value = false
   checking.value = false
   loading.value = true
   pageError.value = null

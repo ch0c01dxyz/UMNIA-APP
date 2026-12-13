@@ -7880,6 +7880,8 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
   await expect(module.getByText('Stok Sederhana aktif · versi 0.1.0')).toBeVisible()
   await page.getByRole('link', { name: 'Stok', exact: true }).click()
 
+  await expect(page.getByRole('link', { name: 'Stok', exact: true })).toBeVisible()
+
   const stock = page.getByRole('region', { name: 'Saldo stok' })
   const history = page.getByRole('region', { name: 'Riwayat mutasi' })
   const counts = stock.locator('tbody > tr').filter({ hasText: 'PILOT-1' })

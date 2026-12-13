@@ -99,3 +99,45 @@ func TestSimulationExampleWorkspaceContext(t *testing.T) {
 		t.Fatal("revoked entitlement allowed workspace data", code)
 	}
 }
+
+func TestSimulationAvailabilityAfterOwnerDeactivation(t *testing.T) {
+	env := setupActivation(t, nil)
+	path := "/workspaces/" + env.wsA
+	activateRentalOn(t, env, env.wsA, env.ownerToken)
+	check := func(token string, wantActive, owner, invite bool) {
+		t.Helper()
+		code, info := doJSON(t, env.srv, "GET", path+"/ai-sandbox", token, nil)
+		if code != 200 || info["owner"] != owner || info["can_invite_members"] != invite {
+			t.Fatalf("unexpected training access: %d %v", code, info)
+		}
+		active := false
+		for _, module := range info["simulation_modules"].([]any) {
+			if module == "rental.basic" {
+				active = true
+			}
+		}
+		if active != wantActive {
+			t.Fatalf("rental availability = %t, want %t", active, wantActive)
+		}
+	}
+	check(env.ownerToken, true, true, true)
+	if code, out := deactivateModule(t, env.srv, env.wsA, "rental.basic", env.ownerToken); code != 200 {
+		t.Fatal(code, out)
+	}
+	check(env.ownerToken, false, true, true)
+	check(env.mgrToken, false, false, true)
+	check(env.cashToken, false, false, false)
+	if code, out := doJSON(t, env.srv, "GET", path+"/simulation-snapshot/rental.basic", env.ownerToken, nil); code != 403 {
+		t.Fatal(code, out)
+	}
+	if code, out := doJSON(t, env.srv, "POST", path+"/simulation-examples", env.ownerToken, map[string]any{"module": "rental.basic"}); code != 403 {
+		t.Fatal(code, out)
+	}
+	if code, out := activateModule(t, env.srv, env.wsA, "rental.basic", env.ownerToken, "0.1.0"); code != 200 {
+		t.Fatal(code, out)
+	}
+	check(env.ownerToken, true, true, true)
+	if code, out := doJSON(t, env.srv, "GET", path+"/simulation-snapshot/rental.basic", env.ownerToken, nil); code != 200 {
+		t.Fatal(code, out)
+	}
+}

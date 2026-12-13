@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import playerDocument from '~/lib/simulation-player.html?raw'
 
-import { guidedLessons as trainingLessons } from '~/lib/guidedLessons'
-import type { TrainingLessonId } from '~/lib/trainingLessons'
+import type { guidedLessons } from '~/lib/guidedLessons'
 
 interface Dataset {
   module: 'rental.basic' | 'inventory.basic' | 'finance.basic' | 'core'
   source: 'workspace' | 'example' | 'ai'
   items: { label: string, quantity: number, unitPrice: number }[]
 }
-const props = defineProps<{ dataset: Dataset; lessonId?: TrainingLessonId }>()
-const lesson = computed(() => trainingLessons.find(item => item.id === props.lessonId))
+const props = defineProps<{ dataset: Dataset; guidedLesson?: (typeof guidedLessons)[number] }>()
+const lesson = computed(() => props.guidedLesson)
 const emit = defineEmits<{ stop: [], complete: [] }>()
 const frame = ref<HTMLIFrameElement>()
 const playing = ref(true)
@@ -49,7 +48,7 @@ function loadVoices() {
 }
 
 function playRecording() {
-  const clip = new Audio('/training-audio/' + (props.lessonId ?? props.dataset.module) + '/' + position.value + '.mp3')
+  const clip = new Audio('/training-audio/' + (props.guidedLesson?.id ?? props.dataset.module) + '/' + position.value + '.mp3')
   recording = clip
   clip.onended = () => {
     if (clip !== recording) return

@@ -14,6 +14,8 @@ const screenSections: Record<string, string> = {
   'Pembayaran tercatat': 'Pembayaran yang sudah dicatat',
   'Jika jumlah fisik berkurang': 'Daftar barang',
   'Saldo stok dan riwayat mutasi': 'Riwayat mutasi',
+  'Pilih pegawai': 'Anggota', 'Periksa hak akses': 'Anggota', 'Pegawai nonaktif': 'Anggota',
+  'Nonaktifkan pegawai': 'Edit pegawai', 'Aktifkan kembali pegawai': 'Edit pegawai', 'Periksa status pegawai': 'Anggota',
   'Kode undangan': 'Undangan dibuat', 'Penerimaan undangan': 'Anggota'
 }
 

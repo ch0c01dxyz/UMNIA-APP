@@ -4,7 +4,7 @@ import { trainingLessons } from '../lib/trainingLessons.ts'
 
 test('each guided lesson has its own topic, visible actions and a completion screen', () => {
   const ids = trainingLessons.map(lesson => lesson.id)
-  assert.deepEqual([...new Set(ids)].sort(), ['catalog','catalog-removal','customer','member','rate','rental-approval','rental-draft','rental-handover','rental-payment','rental-penalty','rental-return','stock','stock-out','unit'])
+  assert.deepEqual([...new Set(ids)].sort(), ['catalog','catalog-removal','customer','member','member-access','member-deactivate','rate','rental-approval','rental-draft','rental-handover','rental-payment','rental-penalty','rental-return','stock','stock-out','unit'])
   assert.equal(new Set(ids).size, ids.length)
   for (const lesson of trainingLessons) {
     assert.ok(lesson.steps.length >= 3)
@@ -18,7 +18,7 @@ test('entry guidance tells the learner how to supply values, while approval only
   const payment = lesson('rental-payment').steps.find(step => step.fields)
   assert.deepEqual(payment.fields.map(field => field[2].split(' ')[0]), ['Ketik','Pilih','Pilih'])
   assert.ok(lesson('rental-approval').steps.every(step => !step.fields || step.fields.every(field => !field[2])))
-  for (const id of ['rental-draft','rental-handover','rental-return','rental-penalty','customer','catalog','rate','unit','stock','stock-out','member']) {
+  for (const id of ['rental-draft','rental-handover','rental-return','rental-penalty','customer','catalog','rate','unit','stock','stock-out','member','member-access','member-deactivate']) {
     assert.ok(lesson(id).steps.some(step => step.fields?.some(field => field[2])), id)
   }
 })
@@ -48,4 +48,11 @@ test('every guided topic opens a workspace menu and has Indonesian audio for eve
       assert.ok(statSync(file).size > 0, file.pathname)
     }
   }
+})
+
+test('staff lessons teach the workspace controls used to change roles and suspend or restore access', () => {
+  const statusSteps = trainingLessons.find(item => item.id === 'member-deactivate').steps
+  assert.deepEqual(statusSteps.filter(step => step.action === 'Simpan perubahan').map(step => step.fields.find(([label]) => label === 'Status pegawai')[1]), ['Nonaktif', 'Aktif'])
+  const roleStep = trainingLessons.find(item => item.id === 'member-access').steps.find(step => step.action === 'Simpan perubahan')
+  assert.deepEqual(roleStep.fields[0].slice(0, 2), ['Hak akses', 'Staf operasional'])
 })

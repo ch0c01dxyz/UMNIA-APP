@@ -1,0 +1,60 @@
+import { expect, test } from '@playwright/test'
+
+test('simulation topics follow active modules and workspace permissions', async ({ page }) => {
+  const ws = '41b39534-f5d7-4b27-aebd-6189ae3fd87d'
+  const path = '/workspaces/' + ws + '/simulation'
+  let modules = ['rental.basic', 'inventory.basic', 'finance.basic']
+  let owner = true
+  let invite = true
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url())
+    const body = url.pathname.endsWith('/auth/login') ? { token: 'fixture', subject_id: ws }
+      : url.pathname.endsWith('/ai-sandbox') ? { workspace_id: ws, workspace_name: 'Usaha latihan', owner,
+        configured: false, can_manage_data: true, can_invite_members: invite, simulation_modules: modules }
+      : {}
+    return route.fulfill({ json: body })
+  })
+  await page.goto(path)
+  await page.locator('#login-email').fill('simulation@example.invalid')
+  await page.locator('input[type=password]').fill('simulation-fixture')
+  await page.locator('button[type=submit]').click()
+  const group = page.getByLabel('Kelompok simulasi')
+  const topic = page.getByLabel('Materi tur')
+  const options = () => topic.locator('option').evaluateAll(items => items.map(item => (item as HTMLOptionElement).value))
+  const refresh = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith('/ai-sandbox'))
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await response
+  }
+  await expect(group).toHaveValue('rental.basic')
+  expect(await options()).toEqual(expect.arrayContaining(['catalog','rate','unit','rental-return','rental-payment','rental-approval']))
+  expect(await options()).not.toContain('stock')
+  await group.selectOption('inventory.basic')
+  expect(await options()).toEqual(['overview','stock','stock-out'])
+  await group.selectOption('core')
+  expect(await options()).toEqual(expect.arrayContaining(['member','member-access','member-deactivate']))
+  await topic.selectOption('member-access')
+  await page.getByRole('button', { name: 'Mulai tur otomatis' }).click()
+  await expect(page.locator('iframe')).toBeVisible()
+  owner = false
+  await refresh()
+  await expect(page.locator('iframe')).toHaveCount(0)
+  expect(await options()).toEqual(['member'])
+  await group.selectOption('rental.basic')
+  await topic.selectOption('rental-payment')
+  modules = ['rental.basic']
+  await refresh()
+  await expect(topic).toHaveValue('overview')
+  expect(await options()).not.toContain('rental-payment')
+  await topic.selectOption('rate')
+  await page.getByRole('button', { name: 'Mulai tur otomatis' }).click()
+  await expect(page.locator('iframe')).toBeVisible()
+  modules = []
+  await refresh()
+  await expect(group).toHaveValue('core')
+  await expect(page.locator('iframe')).toHaveCount(0)
+  expect(await options()).toEqual(['member'])
+  invite = false
+  await refresh()
+  await expect(page.getByRole('heading', { name: 'Belum ada modul aktif untuk dicoba' })).toBeVisible()
+})

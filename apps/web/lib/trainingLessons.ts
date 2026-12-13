@@ -135,6 +135,26 @@ export const trainingLessons = [
     }
   }),
   {
+    id: 'member-access', title: 'Mengubah hak akses pegawai', goal: 'Sebagai Pemilik, sesuaikan peran pegawai dengan tugasnya di usaha Anda.',
+    steps: [
+      open('Anggota', 'Buka daftar Anggota di usaha yang ingin Anda kelola.'),
+      { title: 'Pilih pegawai', hint: 'Temukan baris Rina. Cocokkan nama dan email agar Anda mengubah orang yang tepat.', fields: [['Nama pegawai', 'Rina'], ['Peran', 'Kasir']], action: 'Edit' },
+      { title: 'Edit pegawai', hint: 'Rina sekarang bertugas mengelola pelanggan dan barang. Baca keterangan peran sebelum menyimpan.', fields: [['Hak akses', 'Staf operasional', 'Pilih Staf operasional pada daftar Hak akses.'], ['Status pegawai', 'Aktif']], action: 'Simpan perubahan' },
+      result('Periksa hak akses', 'Lihat kolom Peran pada baris Rina. Peran barunya berlaku di usaha ini.', [['Nama pegawai', 'Rina'], ['Peran', 'Staf operasional'], ['Status', 'Aktif']])
+    ]
+  },
+  {
+    id: 'member-deactivate', title: 'Menonaktifkan dan mengaktifkan kembali pegawai', goal: 'Sebagai Pemilik, hentikan akses pegawai ke usaha ini dan pulihkan saat dibutuhkan.',
+    steps: [
+      open('Anggota', 'Buka daftar Anggota di usaha tempat pegawai bekerja.'),
+      { title: 'Pilih pegawai', hint: 'Rina akan berhenti sementara. Cocokkan nama dan email pada barisnya.', fields: [['Nama pegawai', 'Rina'], ['Status', 'Aktif']], action: 'Edit' },
+      { title: 'Nonaktifkan pegawai', hint: 'Setelah disimpan, Rina kehilangan akses ke usaha ini. Riwayat transaksinya tetap tersimpan.', fields: [['Status pegawai', 'Nonaktif', 'Pilih Nonaktif pada daftar Status pegawai.']], action: 'Simpan perubahan' },
+      { title: 'Pegawai nonaktif', hint: 'Pastikan kolom Status menampilkan Nonaktif. Saat Rina kembali bekerja, buka lagi baris yang sama.', fields: [['Nama pegawai', 'Rina'], ['Status', 'Nonaktif']], action: 'Edit' },
+      { title: 'Aktifkan kembali pegawai', hint: 'Periksa kembali hak akses yang sesuai dengan tugas Rina sebelum mengaktifkannya.', fields: [['Hak akses', 'Staf operasional'], ['Status pegawai', 'Aktif', 'Pilih Aktif pada daftar Status pegawai.']], action: 'Simpan perubahan' },
+      result('Periksa status pegawai', 'Cocokkan nama, peran, dan status. Rina sudah dapat membuka usaha ini sesuai perannya.', [['Nama pegawai', 'Rina'], ['Peran', 'Staf operasional'], ['Status', 'Aktif']])
+    ]
+  },
+  {
     id: 'member', title: 'Mengundang anggota usaha', goal: 'Undang staf ke workspace dan tetapkan peran yang sesuai.',
     steps: [
       open('Anggota', 'Buka Anggota usaha dengan akun yang memiliki izin mengundang staf.'),

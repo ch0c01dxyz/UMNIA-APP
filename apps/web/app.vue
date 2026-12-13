@@ -18,23 +18,32 @@ const toggleButton = ref<HTMLButtonElement | null>(null)
 const workspaceBase = computed(() => authed.value && route.params.id ? `/workspaces/${route.params.id}` : '')
 
 const stockVisible = useState<boolean>('stock-navigation', () => false)
-onMounted(() => watch([() => route.path, () => session.value?.token.value], async (_, __, invalidate) => {
-  let current = true
-  invalidate(() => { current = false })
+let stockRequest = 0
+watch([workspaceBase, () => session.value?.token.value, () => session.value?.subjectId.value], () => {
+  stockRequest++
   stockVisible.value = false
+}, { flush: 'sync' })
+
+// Ordinary workspace entry already reads installation status on the Fitur page.
+// On a direct link, opening navigation can verify it without adding reads to the page itself.
+async function refreshStockMenu() {
   const s = session.value
   if (!workspaceBase.value || !s?.token.value || route.path === home.value) return
+  const request = ++stockRequest
   try {
-    const { data } = await apiFetch<{ status: string }>(s, '/api' + workspaceBase.value + '/modules/inventory.basic')
-    if (current) stockVisible.value = data.status === 'active'
-  } catch { /* Hide the link when the installation cannot be verified. */ }
-}, { immediate: true, flush: 'sync' }))
+    const { data } = await apiFetch<{ module_id: string, status: string }>(s, '/api' + workspaceBase.value + '/modules/inventory.basic')
+    if (request === stockRequest && route.path !== home.value) stockVisible.value = data.module_id === 'inventory.basic' && data.status === 'active'
+  } catch {
+    if (request === stockRequest && route.path !== home.value) stockVisible.value = false
+  }
+}
 const navigation = computed(() => workspaceBase.value
   ? destinations.filter(([slug]) => slug !== 'inventory' || stockVisible.value).map(([slug,label,icon]) => ({to:`${workspaceBase.value}/${slug}`, label, icon}))
   : [{to: authed.value ? '/workspaces' : '/', label: authed.value ? 'Daftar usaha' : 'Beranda', icon:destinations[0][2]}])
 const section = computed(() => navigation.value.find(link => link.to === route.path)?.label ??
   ({'rental-payments':'Pembayaran', 'rental-prices':'Penawaran harga', 'rental-custody':'Serah terima', 'rental-settings':'Pengaturan denda'}[route.path.split('/')[3] as string] ?? 'Usaha'))
 function toggleMenu() {
+  if (mobile.value ? !menuOpen.value : collapsed.value) void refreshStockMenu()
   if (mobile.value) { menuOpen.value = !menuOpen.value; return }
   collapsed.value = !collapsed.value
   try { localStorage.setItem('umnia-sidebar', collapsed.value ? 'compact' : 'expanded') } catch {}

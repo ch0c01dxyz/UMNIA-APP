@@ -24,7 +24,7 @@ export default defineConfig({
     screenshot: 'off'
   },
   projects: [
-    { name: 'owner-flow', testMatch: ['owner-flow.spec.ts', 'chat-rental.spec.ts'], use: { timezoneId: 'Asia/Jakarta' } },
+    { name: 'owner-flow', testMatch: ['owner-flow.spec.ts', 'chat-rental.spec.ts', 'simulation-groups.spec.ts'], use: { timezoneId: 'Asia/Jakarta' } },
     { name: 'proxy-session', testMatch: 'proxy-session.spec.ts' }
   ],
   webServer: [

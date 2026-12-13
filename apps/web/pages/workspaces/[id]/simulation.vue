@@ -32,7 +32,8 @@ const fields = computed<(keyof TrialInputs)[]>(() => scenario.value === 'exchang
   ? ['original', 'replacement'] : ['items', 'lateDays', 'dailyFee', 'damage'])
 
 const activeModules = ref<SimulationModule[]>([])
-const chosen = ref<SimulationModule>('rental.basic')
+const group = ref<SimulationModule | 'core'>('rental.basic')
+const chosen = computed<SimulationModule>(() => group.value === 'core' ? 'rental.basic' : group.value)
 const lesson = computed(() => moduleLessons[chosen.value])
 const mode = ref<'playback' | 'forecast' | 'practice'>('playback')
 const owner = ref(false)
@@ -47,18 +48,37 @@ const canManageData = ref(false)
 const canInviteMembers = ref(false)
 const topic = ref<TrainingLessonId | 'overview'>('overview')
 const availableLessons = computed(() => trainingLessons.filter(item => {
-  if (item.id.startsWith('rental-')) {
-    if (!activeModules.value.includes('rental.basic')) return false
-    if (item.id === 'rental-approval') return owner.value && activeModules.value.includes('finance.basic')
-    if (item.id === 'rental-payment') return canManageData.value && activeModules.value.includes('finance.basic')
-    return canManageData.value
+  const id: string = item.id
+  if (group.value === 'core') {
+    if (id === 'member') return canInviteMembers.value
+    return id.startsWith('member-') && owner.value
   }
-  if (item.id === 'member') return canInviteMembers.value
-  if (item.id === 'catalog-removal') return true
-  if (item.id === 'stock' || item.id === 'stock-out') return canManageData.value && activeModules.value.includes('inventory.basic')
-  return canManageData.value
+  if (!activeModules.value.includes(group.value)) return false
+  if (group.value === 'inventory.basic') return ['stock', 'stock-out'].includes(id) && canManageData.value
+  if (group.value !== 'rental.basic') return false
+  if (id === 'rental-approval') return owner.value && financeActive.value
+  if (id === 'rental-payment') return canManageData.value && financeActive.value
+  return canManageData.value && (id.startsWith('rental-') || ['customer','catalog','catalog-removal','rate','unit'].includes(id))
 }))
-const training = computed(() => availableLessons.value.find(item => item.id === topic.value))
+const groups = computed(() => [
+  ...activeModules.value.map(id => ({ id, label: moduleLessons[id].name })),
+  ...(canInviteMembers.value || owner.value ? [{ id: 'core' as const, label: 'Sistem utama · Pegawai dan anggota' }] : [])
+])
+const training = computed(() => {
+  const selected = availableLessons.value.find(item => item.id === topic.value)
+  if (!selected) return
+  const rental = activeModules.value.includes('rental.basic')
+  const finance = activeModules.value.includes('finance.basic')
+  const visibleMenu = (label: string) => {
+    if (['Draf sewa', 'Tarif', 'Unit'].includes(label)) return rental
+    if (label === 'Stok') return activeModules.value.includes('inventory.basic')
+    if (label === 'Ringkasan pembayaran') return finance
+    if (label === 'Pembayaran') return rental && finance
+    return true
+  }
+  return { ...selected, steps: selected.steps.map(step => 'menu' in step && Array.isArray(step.menu)
+    ? { ...step, menu: step.menu.filter(visibleMenu) } : step) }
+})
 const trainingRunning = ref(false)
 const practiceDataset = { module: 'core' as const, source: 'example' as const, items: [] }
 const preparing = ref(false)
@@ -71,7 +91,24 @@ function clearDemo() {
   preparing.value = false
   demoMessage.value = ''
 }
+watch(group, () => {
+  mode.value = 'playback'
+  topic.value = group.value === 'core' ? availableLessons.value[0]?.id ?? 'overview' : 'overview'
+  clearDemo()
+}, { flush: 'sync' })
 watch([chosen, mode, source, useAI, topic], clearDemo, { flush: 'sync' })
+async function startSelectedTour() {
+  const selectedGroup = group.value
+  const selectedTopic = topic.value
+  await checkAccess(true)
+  if (access.value !== 'ready' || selectedGroup !== group.value || selectedTopic !== topic.value) return
+  if (training.value) {
+    demoMessage.value = ''
+    trainingRunning.value = true
+  } else if (topic.value === 'overview' && activeModules.value.includes(chosen.value)) {
+    await startDemo()
+  }
+}
 async function startDemo() {
   clearDemo()
   const seq = preparation
@@ -158,26 +195,28 @@ async function loadReference() {
 }
 
 let request = 0
-async function checkAccess() {
+async function checkAccess(refresh = false) {
   const generation = ++request
-  access.value = 'loading'
-  activeModules.value = []
-  reference.value = ''
-  clearDemo()
-  canManageData.value = false
-  canInviteMembers.value = false
-  topic.value = 'overview'
-  owner.value = false
-  workspaceName.value = ''
-  aiConfigured.value = false
-  source.value = 'example'
-  useAI.value = false
-  mode.value = 'playback'
-  days.value = 30
-  resetForecast()
-  result.value = null
-  problem.value = ''
-  Object.assign(inputs, sampleInputs)
+  if (!refresh) {
+    access.value = 'loading'
+    activeModules.value = []
+    reference.value = ''
+    clearDemo()
+    canManageData.value = false
+    canInviteMembers.value = false
+    topic.value = 'overview'
+    owner.value = false
+    workspaceName.value = ''
+    aiConfigured.value = false
+    source.value = 'example'
+    useAI.value = false
+    mode.value = 'playback'
+    days.value = 30
+    resetForecast()
+    result.value = null
+    problem.value = ''
+    Object.assign(inputs, sampleInputs)
+  }
   if (!ready.value) return
   if (!session?.token.value || !session.subjectId.value) {
     await navigateTo(loginUrl(path), { replace: true })
@@ -195,24 +234,48 @@ async function checkAccess() {
     if (data?.workspace_id !== workspaceId || typeof data.workspace_name !== 'string' ||
         typeof data.owner !== 'boolean' || !Array.isArray(data.simulation_modules)) throw new Error('Invalid simulation context')
     workspaceName.value = data.workspace_name
+    if (owner.value && !data.owner || canManageData.value && !data.can_manage_data) clearDemo()
     owner.value = data.owner
     aiConfigured.value = data.configured === true
-    if (owner.value) source.value = 'workspace'
-    activeModules.value = simulationModules.filter(id => data.simulation_modules.includes(id))
-    if (activeModules.value.length) chosen.value = activeModules.value[0]!
+    if (!refresh || !owner.value) source.value = owner.value ? 'workspace' : 'example'
+    const enabled = simulationModules.filter(id => data.simulation_modules.includes(id))
+    if (refresh && activeModules.value.some(id => !enabled.includes(id))) {
+      clearDemo()
+      reference.value = ''
+      projection.value = null
+      result.value = null
+    }
+    activeModules.value = enabled
     canManageData.value = data.can_manage_data === true
     canInviteMembers.value = data.can_invite_members === true
-    if (!activeModules.value.length && availableLessons.value.length) topic.value = availableLessons.value[0]!.id
+    if (!groups.value.some(item => item.id === group.value)) group.value = groups.value[0]?.id ?? 'core'
+    if (refresh && ((topic.value !== 'overview' && !training.value) || !groups.value.length)) clearDemo()
+    if (group.value === 'core' && !training.value) topic.value = availableLessons.value[0]?.id ?? 'overview'
+    else if (topic.value !== 'overview' && !training.value) topic.value = 'overview'
     access.value = 'ready'
   } catch (error) {
     if (generation !== request) return
+    clearDemo()
     if (error instanceof ApiError && error.status === 401) redirectToLogin(session, path)
     else access.value = error instanceof ApiError && [403, 404].includes(error.status) ? 'denied' : 'error'
   }
 }
-watch([ready, () => session?.token.value, () => session?.subjectId.value], checkAccess, { flush: 'sync' })
-onMounted(() => { ready.value = true })
-onBeforeUnmount(() => { request++; clearDemo() })
+watch([ready, () => session?.token.value, () => session?.subjectId.value], () => checkAccess(), { flush: 'sync' })
+let refreshTimer: number
+function refreshAccess() {
+  if (access.value === 'ready' && !document.hidden) void checkAccess(true)
+}
+onMounted(() => {
+  ready.value = true
+  window.addEventListener('focus', refreshAccess)
+  refreshTimer = window.setInterval(refreshAccess, 15000)
+})
+onBeforeUnmount(() => {
+  request++
+  clearDemo()
+  window.removeEventListener('focus', refreshAccess)
+  window.clearInterval(refreshTimer)
+})
 
 watch([scenario, inputs], () => { result.value = null; problem.value = '' }, { flush: 'sync' })
 
@@ -240,44 +303,45 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
     <p v-else-if="access === 'denied'" role="alert">Anda belum memiliki akses ke usaha ini.</p>
     <div v-else-if="access === 'error'" role="alert">
       <p>Akses usaha belum dapat diperiksa.</p>
-      <button class="btn" @click="checkAccess">Coba lagi</button>
+      <button class="btn" @click="checkAccess()">Coba lagi</button>
     </div>
-    <section v-else-if="!activeModules.length && !availableLessons.length" class="card">
+    <section v-else-if="!groups.length" class="card">
       <h2>Belum ada modul aktif untuk dicoba</h2>
       <NuxtLink :to="dashboard">Lihat pengaturan modul</NuxtLink>
     </section>
     <template v-else>
       <div class="choices">
-        <div class="field"><label for="simulation-mode">Apa yang ingin Anda pelajari?</label>
+        <div class="field"><label for="simulation-module">Kelompok simulasi</label>
+          <select id="simulation-module" v-model="group">
+            <option v-for="item in groups" :key="item.id" :value="item.id">{{ item.label }}</option>
+          </select>
+        </div>
+        <div v-if="group !== 'core'" class="field"><label for="simulation-mode">Apa yang ingin Anda pelajari?</label>
           <select id="simulation-mode" v-model="mode">
             <option value="playback">Tur otomatis di layar simulasi</option>
             <option v-if="activeModules.length" value="forecast">Perkirakan hasil usaha</option>
-            <option v-if="activeModules.includes('rental.basic')" value="practice">Latihan tukar dan pengembalian barang</option>
+            <option v-if="group === 'rental.basic'" value="practice">Latihan tukar dan pengembalian barang</option>
           </select>
         </div>
         <div v-if="mode === 'playback' && availableLessons.length" class="field">
           <label for="training-topic">Materi tur</label>
           <select id="training-topic" v-model="topic">
-            <option v-if="activeModules.length" value="overview">Membaca ringkasan data modul</option>
+            <option v-if="group !== 'core'" value="overview">Membaca ringkasan data modul</option>
             <option v-for="item in availableLessons" :key="item.id" :value="item.id">{{ item.title }}</option>
           </select>
         </div>
-        <div v-if="mode === 'forecast' || (mode === 'playback' && topic === 'overview')" class="field"><label for="simulation-module">Modul usaha</label>
-          <select id="simulation-module" v-model="chosen">
-            <option v-for="id in activeModules" :key="id" :value="id">{{ moduleLessons[id].name }}</option>
-          </select>
-        </div>
+
       </div>
       <section v-if="mode === 'playback' && training" class="card">
         <h2>{{ training.title }}</h2>
         <p>{{ training.goal }}</p>
         <p class="training-route"><strong>Menu yang akan dibuka</strong><br>{{ training.location.join(' → ') }}</p>
         <p class="muted">{{ training.steps.length }} langkah dengan data latihan.</p>
-        <button v-if="!trainingRunning" class="btn" type="button" @click="demoMessage = ''; trainingRunning = true">Mulai tur otomatis</button>
-        <SimulationPlayer v-else :dataset="practiceDataset" :lesson-id="training.id" @complete="endDemo" @stop="endDemo" />
+        <button v-if="!trainingRunning" class="btn" type="button" @click="startSelectedTour">Mulai tur otomatis</button>
+        <SimulationPlayer v-else :dataset="practiceDataset" :guided-lesson="training" @complete="endDemo" @stop="endDemo" />
         <p v-if="demoMessage" role="status">{{ demoMessage }}</p>
       </section>
-      <section v-else-if="mode === 'playback'" class="card">
+      <section v-else-if="mode === 'playback' && group !== 'core'" class="card">
         <h2>Tur {{ lesson.name.toLowerCase() }}</h2>
         <p>Ikuti gerakan kursor untuk melihat menu, membuka data, dan membaca hasilnya.</p>
         <div class="field"><label for="demo-source">Sumber data latihan</label>
@@ -292,7 +356,7 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
           <p id="ai-data-scope">AI akan menerima nama modul dan kisaran rata-rata dari hingga 20 catatan di {{ workspaceName }}. Nama pelanggan, rincian transaksi, dan identitas usaha tetap tersimpan di UMNIA.</p>
         </template>
         <p v-else-if="owner">AI belum diaktifkan. Data contoh tetap tersedia untuk tur ini.</p>
-        <p v-if="!demo"><button class="btn" type="button" :disabled="preparing" @click="startDemo">{{ preparing ? 'Menyiapkan data…' : 'Mulai tur otomatis' }}</button></p>
+        <p v-if="!demo"><button class="btn" type="button" :disabled="preparing" @click="startSelectedTour">{{ preparing ? 'Menyiapkan data…' : 'Mulai tur otomatis' }}</button></p>
         <p v-if="demoMessage" role="status">{{ demoMessage }}</p>
         <p v-if="demo?.baseline">Acuan contoh AI dari {{ workspaceName }}: {{ demo.baseline }}</p>
         <SimulationPlayer v-if="demo" :dataset="demo" @complete="endDemo" @stop="endDemo" />

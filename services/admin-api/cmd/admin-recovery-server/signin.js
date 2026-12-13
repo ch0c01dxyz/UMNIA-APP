@@ -18,6 +18,13 @@ const replacementIneligible = document.querySelector("#replacement-ineligible");
 const replacementStart = document.querySelector("#replacement-start");
 const replacementStatus = document.querySelector("#replacement-status");
 const REPLACEMENT_FAILED = "Kunci pengganti belum berhasil ditambahkan. Siapkan kedua kunci, lalu coba lagi.";
+const retentionOpen = document.querySelector("#retention-open");
+const retentionForm = document.querySelector("#retention-form");
+const retentionPeriod = document.querySelector("#retention-period");
+const retentionCustom = document.querySelector("#retention-custom");
+const retentionDays = document.querySelector("#retention-days");
+const retentionSave = document.querySelector("#retention-save");
+const retentionStatus = document.querySelector("#retention-status");
 let csrf;
 // Notices receive focus on state changes, so they must be programmatically focusable.
 status.tabIndex = replacementStatus.tabIndex = replacementIneligible.tabIndex = -1;
@@ -47,6 +54,13 @@ const request = (path, options = {}) => fetch(path, {
 function signedOut(message) {
   csrf = undefined;
   identity.hidden = true;
+  retentionForm.hidden = true;
+  retentionForm.reset();
+  retentionCustom.hidden = retentionDays.disabled = true;
+  retentionStatus.textContent = "";
+  retentionOpen.setAttribute("aria-expanded", "false");
+  retentionOpen.textContent = "Atur masa simpan cadangan";
+  retentionOpen.disabled = false;
   showKeyLoss(false);
   showReplacement(false);
   for (const field of identity.querySelectorAll("#name, #principal, #role, time")) field.textContent = "";
@@ -84,6 +98,55 @@ async function showSession() {
   status.textContent = "";
   logout.focus();
 }
+
+retentionPeriod.onchange = () => {
+  retentionCustom.hidden = retentionDays.disabled = retentionPeriod.value !== "custom";
+};
+async function requestRetention(days) {
+  const sessionCSRF = csrf;
+  if (!sessionCSRF || retentionOpen.disabled) return;
+  retentionOpen.disabled = retentionSave.disabled = retentionPeriod.disabled = true;
+  retentionDays.disabled = true;
+  const saving = days !== undefined;
+  retentionStatus.textContent = saving ? "Menyimpan…" : "Memuat masa simpan…";
+  try {
+    const response = await request("/auth/backup-retention", saving ? {
+      method: "POST", headers: {"X-CSRF-Token": sessionCSRF, "Content-Type": "application/json"},
+      body: JSON.stringify({days}),
+    } : {});
+    if (sessionCSRF !== csrf) return;
+    if (response.status === 401) {
+      signedOut("Sesi Admin berakhir. Masuk lagi untuk mengatur cadangan.");
+      login.focus();
+      return;
+    }
+    if (!response.ok) throw Error();
+    const policy = await response.json();
+    if (sessionCSRF !== csrf) return;
+    if (!Number.isInteger(policy.days) || policy.days < 1 || policy.days > 2147483647) throw Error();
+    retentionPeriod.value = [7, 30, 90].includes(policy.days) ? String(policy.days) : "custom";
+    retentionDays.value = retentionPeriod.value === "custom" ? String(policy.days) : "";
+    retentionForm.hidden = false;
+    retentionOpen.setAttribute("aria-expanded", "true");
+    retentionOpen.textContent = "Muat ulang masa simpan";
+    retentionStatus.textContent = saving ? "Masa simpan tersimpan: " + policy.days + " hari." : "";
+  } catch {
+    if (sessionCSRF !== csrf) return;
+    retentionStatus.textContent = saving
+      ? "Penyimpanan belum terkonfirmasi. Muat ulang masa simpan untuk memeriksa hasilnya."
+      : "Masa simpan belum dapat dimuat. Coba lagi.";
+  } finally {
+    if (sessionCSRF === csrf) {
+      retentionOpen.disabled = retentionSave.disabled = retentionPeriod.disabled = false;
+      retentionPeriod.onchange();
+    }
+  }
+}
+retentionOpen.onclick = () => requestRetention();
+retentionForm.onsubmit = event => {
+  event.preventDefault();
+  requestRetention(retentionPeriod.value === "custom" ? retentionDays.valueAsNumber : Number(retentionPeriod.value));
+};
 
 async function signIn(withPassword) {
   const base = withPassword ? "/auth/password-key/" : "/auth/login/";

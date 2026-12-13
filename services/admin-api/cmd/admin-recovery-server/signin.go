@@ -114,7 +114,7 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 			denied(w)
 			return
 		}
-		if r.URL.Path != "/auth/password-key/options" && r.URL.Path != "/auth/password-key/finish" && r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
+		if r.URL.Path != "/auth/backup-retention" && r.URL.Path != "/auth/password-key/options" && r.URL.Path != "/auth/password-key/finish" && r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
 			http.Error(w, "Unexpected body", 400)
 			return
 		}
@@ -176,6 +176,46 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 		setSecureCookie(w, challengeCookie, browser+"."+next, 300)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(options)
+	case (r.Method == "GET" || r.Method == "POST") && r.URL.Path == "/auth/backup-retention":
+		token := cookieValue(r, sessionCookie)
+		if token == "" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if !normal() {
+			return
+		}
+		var input struct {
+			Days int32 `json:"days"`
+		}
+		var csrf []byte
+		if r.Method == "POST" {
+			value := r.Header.Get(csrfHeader)
+			if len(r.Header.Values(csrfHeader)) != 1 || !canonicalToken(value) {
+				denied(w)
+				return
+			}
+			digest := sha256.Sum256([]byte(value))
+			csrf = digest[:]
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256))
+			dec.DisallowUnknownFields()
+			if len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != "application/json" || dec.Decode(&input) != nil || dec.Decode(&struct{}{}) != io.EOF || input.Days < 1 {
+				http.Error(w, "Invalid retention days", http.StatusBadRequest)
+				return
+			}
+		}
+		days, err := s.db.backupRetention(ctx, sha256.Sum256([]byte(token)), csrf, input.Days)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		if days == nil {
+			denied(w)
+			return
+		}
+		input.Days = *days
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(input)
 	case r.Method == "GET" && r.URL.Path == "/auth/session":
 		token := cookieValue(r, sessionCookie)
 		if token == "" {

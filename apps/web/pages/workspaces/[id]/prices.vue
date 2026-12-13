@@ -986,8 +986,44 @@ function exportCells(row: PriceRow): string[] {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <section class="card" aria-labelledby="list-heading">
+          <div class="directory-heading">
+            <h2 id="list-heading">Riwayat tarif</h2>
+            <a class="btn btn-secondary" href="#add-heading">Atur tarif</a>
+          </div>
+          <p v-if="!selectedItemId" class="muted">Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.</p>
+          <p v-if="changedNotice" role="status">{{ changedNotice }}</p>
+          <template v-if="itemNotFound">
+            <p class="alert" role="alert">Barang tidak ditemukan di workspace ini.</p>
+          </template>
+          <template v-else>
+            <p v-if="reloadError" class="alert" role="alert">
+              {{ reloadError }}
+              <button type="button" class="btn btn-secondary" @click="refreshPrices(reloadError)">Muat ulang daftar</button>
+            </p>
+            <p v-if="refreshing" role="status">Memuat daftar…</p>
+            <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
+            <WorkspaceDataTable directory v-else caption="Riwayat tarif" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
+            <template #tools><TableExcelButton :path="listPath" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
+            <tr v-for="row in items" :key="row.id">
+                <td data-label="Barang" class="record-name">{{ row.item_label || catalogLabel(row.catalog_item_id) }}</td>
+                <td data-label="Harga" class="amount">{{ formatRateAmount(row.amount_minor, row.currency) }}</td>
+                <td data-label="Periode">{{ periodLabels[row.billing_period] }}</td>
+                <td data-label="Mulai berlaku">{{ row.valid_from }}</td>
+                <td data-label="Berakhir">{{ row.valid_to ?? 'Sampai diganti' }}</td>
+                <td data-label="Tindakan" v-if="canManage"><div class="record-actions">
+                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, false)">Edit</button>
+                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button></div>
+                </td>
+            </tr>
+          </WorkspaceDataTable>
+            <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
+            <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
+          </template>
+        </section>
+
         <section class="card" aria-labelledby="add-heading">
-          <h2 id="add-heading">Atur tarif</h2>
+          <h2 id="add-heading" tabindex="-1">Atur tarif</h2>
           <p class="small muted">
             Pilih barang, periode sewa, dan harga untuk satu periode.
           </p>
@@ -1174,39 +1210,6 @@ function exportCells(row: PriceRow): string[] {
               Berlaku {{ saved.valid_from }} <template v-if="saved.valid_to">sampai sebelum {{ saved.valid_to }}</template><template v-else>sampai diganti</template> (UTC).
             </p>
           </div>
-        </section>
-
-        <section class="card" aria-labelledby="list-heading">
-          <h2 id="list-heading">Riwayat tarif</h2>
-          <p v-if="!selectedItemId" class="muted">Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.</p>
-          <p v-if="changedNotice" role="status">{{ changedNotice }}</p>
-          <template v-if="itemNotFound">
-            <p class="alert" role="alert">Barang tidak ditemukan di workspace ini.</p>
-          </template>
-          <template v-else>
-            <p v-if="reloadError" class="alert" role="alert">
-              {{ reloadError }}
-              <button type="button" class="btn btn-secondary" @click="refreshPrices(reloadError)">Muat ulang daftar</button>
-            </p>
-            <p v-if="refreshing" role="status">Memuat daftar…</p>
-            <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
-            <WorkspaceDataTable directory v-else caption="Riwayat tarif" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
-            <template #tools><TableExcelButton :path="listPath" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
-            <tr v-for="row in items" :key="row.id">
-                <td data-label="Barang" class="record-name">{{ row.item_label || catalogLabel(row.catalog_item_id) }}</td>
-                <td data-label="Harga" class="amount">{{ formatRateAmount(row.amount_minor, row.currency) }}</td>
-                <td data-label="Periode">{{ periodLabels[row.billing_period] }}</td>
-                <td data-label="Mulai berlaku">{{ row.valid_from }}</td>
-                <td data-label="Berakhir">{{ row.valid_to ?? 'Sampai diganti' }}</td>
-                <td data-label="Tindakan" v-if="canManage"><div class="record-actions">
-                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, false)">Edit</button>
-                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button></div>
-                </td>
-            </tr>
-          </WorkspaceDataTable>
-            <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-            <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
-          </template>
         </section>
       </template>
     </template>

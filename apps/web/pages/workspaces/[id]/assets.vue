@@ -630,8 +630,33 @@ function exportCells(row: AssetRow): string[] {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <section class="card" aria-labelledby="list-heading">
+          <div class="directory-heading">
+            <h2 id="list-heading">Daftar unit</h2>
+            <a class="btn btn-secondary" href="#add-heading">Tambah unit</a>
+          </div>
+          <p v-if="reloadError" class="alert" role="alert">
+            {{ reloadError }}
+            <button type="button" class="btn btn-secondary" @click="refreshAssets(reloadError)">Muat ulang daftar</button>
+          </p>
+          <p v-if="refreshing" role="status">Memuat daftar…</p>
+          <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada unit.</p>
+          <WorkspaceDataTable directory v-else caption="Daftar unit" :headers="[...tableHeaders, 'Tindakan']">
+            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/assets`" filename="unit" :headers="tableHeaders" :cells="exportCells" /></template>
+            <tr v-for="row in items" :key="row.id">
+                <td data-label="Nomor unit" class="record-name">{{ row.serial }}</td>
+                <td data-label="Barang">{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>
+                <td data-label="Tindakan"><button type="button" class="link-button" :aria-label="`Isi set ${row.serial}`" :aria-expanded="openRoster === row.id"
+                      @click="openRoster = openRoster === row.id ? null : row.id">Isi set</button>
+              <AssetComponentEditor v-if="openRoster === row.id" :workspace="wsId.toLowerCase()" :asset="row.id" :serial="row.serial" /></td>
+            </tr>
+          </WorkspaceDataTable>
+          <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
+          <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
+        </section>
+
         <section class="card" aria-labelledby="add-heading">
-          <h2 id="add-heading">Tambah unit</h2>
+          <h2 id="add-heading" tabindex="-1">Tambah unit</h2>
           <p class="small muted">
             Satu unit adalah satu benda fisik yang bisa diserahkan kepada penyewa. Jika Anda punya tiga kamera dengan tipe yang sama, buat satu barang di katalog, lalu daftarkan tiga unit di sini.
           </p>
@@ -726,28 +751,6 @@ function exportCells(row: AssetRow): string[] {
               <strong>{{ saved.serial }}</strong> untuk {{ savedLabel }} sudah tersimpan.
             </p>
           </div>
-        </section>
-
-        <section class="card" aria-labelledby="list-heading">
-          <h2 id="list-heading">Daftar unit</h2>
-          <p v-if="reloadError" class="alert" role="alert">
-            {{ reloadError }}
-            <button type="button" class="btn btn-secondary" @click="refreshAssets(reloadError)">Muat ulang daftar</button>
-          </p>
-          <p v-if="refreshing" role="status">Memuat daftar…</p>
-          <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada unit.</p>
-          <WorkspaceDataTable directory v-else caption="Daftar unit" :headers="[...tableHeaders, 'Tindakan']">
-            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/assets`" filename="unit" :headers="tableHeaders" :cells="exportCells" /></template>
-            <tr v-for="row in items" :key="row.id">
-                <td data-label="Nomor unit" class="record-name">{{ row.serial }}</td>
-                <td data-label="Barang">{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>
-                <td data-label="Tindakan"><button type="button" class="link-button" :aria-label="`Isi set ${row.serial}`" :aria-expanded="openRoster === row.id"
-                      @click="openRoster = openRoster === row.id ? null : row.id">Isi set</button>
-              <AssetComponentEditor v-if="openRoster === row.id" :workspace="wsId.toLowerCase()" :asset="row.id" :serial="row.serial" /></td>
-            </tr>
-          </WorkspaceDataTable>
-          <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-          <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
         </section>
       </template>
     </template>

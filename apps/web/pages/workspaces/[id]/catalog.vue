@@ -390,8 +390,32 @@ function exportCells(row: CatalogRow): string[] {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <section class="card" aria-labelledby="list-heading">
+          <div class="directory-heading">
+            <h2 id="list-heading">Daftar barang</h2>
+            <a class="btn btn-secondary" href="#add-heading">Tambah barang</a>
+          </div>
+          <p v-if="reloadError" class="alert" role="alert">
+            {{ reloadError }}
+            <button type="button" class="btn btn-secondary" @click="refreshListAfterSave">Muat ulang daftar</button>
+          </p>
+          <p v-if="items.length === 0 && !reloadError" class="muted">Belum ada barang.</p>
+          <WorkspaceDataTable directory v-else caption="Daftar barang" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
+            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/catalog/items`" filename="barang" :headers="tableHeaders" :cells="exportCells" /></template>
+            <tr v-for="row in items" :key="row.id">
+                <td data-label="Kode barang">{{ row.sku }}</td>
+                <td data-label="Nama barang" class="record-name">{{ row.name }}</td>
+                <td data-label="Satuan">{{ row.unit }}</td>
+                <td data-label="Tindakan" v-if="canManage"><MasterRecordActions :row="row" :disabled="loadingMore || busy" @saved="changed" /></td>
+            </tr>
+          </WorkspaceDataTable>
+          <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
+          <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
+          <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
+        </section>
+
         <section class="card" aria-labelledby="add-heading">
-          <h2 id="add-heading">Tambah barang</h2>
+          <h2 id="add-heading" tabindex="-1">Tambah barang</h2>
           <p class="small muted">
             Daftarkan jenis barang sekali saja. Jumlah barang dan nomor tiap unit dicatat terpisah.
           </p>
@@ -467,27 +491,6 @@ function exportCells(row: CatalogRow): string[] {
               <strong>{{ saved.sku }}</strong> — {{ saved.name }} ({{ saved.unit }}) sudah tersimpan.
             </p>
           </div>
-        </section>
-
-        <section class="card" aria-labelledby="list-heading">
-          <h2 id="list-heading">Daftar barang</h2>
-          <p v-if="reloadError" class="alert" role="alert">
-            {{ reloadError }}
-            <button type="button" class="btn btn-secondary" @click="refreshListAfterSave">Muat ulang daftar</button>
-          </p>
-          <p v-if="items.length === 0 && !reloadError" class="muted">Belum ada barang.</p>
-          <WorkspaceDataTable directory v-else caption="Daftar barang" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
-            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/catalog/items`" filename="barang" :headers="tableHeaders" :cells="exportCells" /></template>
-            <tr v-for="row in items" :key="row.id">
-                <td data-label="Kode barang">{{ row.sku }}</td>
-                <td data-label="Nama barang" class="record-name">{{ row.name }}</td>
-                <td data-label="Satuan">{{ row.unit }}</td>
-                <td data-label="Tindakan" v-if="canManage"><MasterRecordActions :row="row" :disabled="loadingMore || busy" @saved="changed" /></td>
-            </tr>
-          </WorkspaceDataTable>
-          <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
-          <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-          <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
         </section>
       </template>
     </template>

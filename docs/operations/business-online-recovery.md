@@ -57,3 +57,12 @@ The drill created a disposable PostgreSQL cluster with a private Unix socket and
 To test PostgreSQL point-in-time recovery, the drill took a physical base backup, committed a QA marker, created a named WAL restore point, then committed a second marker. After archiving WAL it stopped the original disposable cluster and recovered the base backup through the named point. The first marker was present and the later marker absent. Row counts and row-content digests for all 37 business tables matched the values recorded before the exercise. Both temporary clusters and their WAL were removed.
 
 The GitHub archive contains a logical snapshot. The base backup and WAL used for point-in-time recovery were generated locally for this drill. Production WAL archiving, retention and off-host recovery of WAL remain separate release work.
+
+
+### Off-host base backup and WAL drill
+
+A follow-up test on 13 December 2026 encrypted the disposable business cluster's physical base backup and archived WAL together. The private GitHub release holds one 8,236,619-byte age asset. The operator retained the ciphertext digest and decryption identity on Windows.
+
+After publication the drill removed the Windows upload copy and moved both original Linux backup directories out of the recovery paths. It downloaded the release, checked the digest, decrypted over pinned SSH, and started the restored base with the downloaded WAL. Recovery to the named point retained the earlier marker and excluded the later one. The contents of all 37 business tables matched the pre-drill snapshot. Download through final verification took 9.06 seconds. The disposable cluster had no application traffic.
+
+This verifies a complete off-host QA recovery set for one cutoff. Continuous WAL uploads, retention windows and production-volume timings are still open. Retain a base backup together with its required WAL until its entire recovery window has expired and another recoverable set covers the required period.

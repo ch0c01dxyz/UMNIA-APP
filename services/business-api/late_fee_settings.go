@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -95,17 +96,7 @@ func (s *server) lateFeeSettings(w http.ResponseWriter, r *http.Request, change 
 	}
 	if err == nil {
 		// Check access and read the saved policy (or its defaults) in one snapshot.
-		err = tx.QueryRowContext(r.Context(), `SELECT w.id, COALESCE(p.revision, 0),
-			COALESCE(p.method, 'fixed'), COALESCE(p.rate_value, 10000),
-			COALESCE(p.set_rule, 'cost_share'), COALESCE(p.rounding_enabled, false),
-			COALESCE(p.courier_date_basis, 'received')
-			FROM workspaces w LEFT JOIN LATERAL (
-				SELECT revision, method, rate_value, set_rule, rounding_enabled, courier_date_basis
-				FROM rental_late_fee_settings WHERE workspace_id = w.id
-				ORDER BY revision DESC LIMIT 1
-			) p ON true WHERE w.id = $1 AND app.can_manage_rental_settings(w.id)`, wsID).
-			Scan(&current.WorkspaceID, &current.Revision, &current.Method, &current.RateValue,
-				&current.SetRule, &current.RoundingEnabled, &current.CourierDateBasis)
+		err = readLateFeeSettings(r.Context(), tx, wsID, &current)
 	}
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusForbidden, "pengaturan denda memerlukan akses pemilik dan Rental aktif")
@@ -152,4 +143,18 @@ func (s *server) lateFeeSettings(w http.ResponseWriter, r *http.Request, change 
 		return
 	}
 	writeJSON(w, http.StatusOK, current)
+}
+
+func readLateFeeSettings(ctx context.Context, tx *sql.Tx, wsID string, current *lateFeeSettings) error {
+	return tx.QueryRowContext(ctx, `SELECT w.id, COALESCE(p.revision, 0),
+			COALESCE(p.method, 'fixed'), COALESCE(p.rate_value, 10000),
+			COALESCE(p.set_rule, 'cost_share'), COALESCE(p.rounding_enabled, false),
+			COALESCE(p.courier_date_basis, 'received')
+			FROM workspaces w LEFT JOIN LATERAL (
+				SELECT revision, method, rate_value, set_rule, rounding_enabled, courier_date_basis
+				FROM rental_late_fee_settings WHERE workspace_id = w.id
+				ORDER BY revision DESC LIMIT 1
+			) p ON true WHERE w.id = $1 AND app.can_manage_rental_settings(w.id)`, wsID).
+		Scan(&current.WorkspaceID, &current.Revision, &current.Method, &current.RateValue,
+			&current.SetRule, &current.RoundingEnabled, &current.CourierDateBasis)
 }

@@ -529,8 +529,8 @@ func TestMasterDataHTTP(t *testing.T) {
 			t.Fatalf("create customer: kunci %q hilang (%v)", k, body)
 		}
 	}
-	if len(body) != 6 {
-		t.Fatalf("create customer: want 6 kunci, got %d (%v)", len(body), body)
+	if len(body) != 7 || body["deposit_minor"] != "0" {
+		t.Fatalf("create customer: expected 7 fields and zero deposit, got %d (%v)", len(body), body)
 	}
 	if body["workspace_id"] != env.wsA || body["type"] != "customer" || body["display_name"] != "Pelanggan Satu" {
 		t.Fatalf("create customer: field tidak sesuai (%v)", body)

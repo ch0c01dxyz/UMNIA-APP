@@ -8,7 +8,7 @@ export const LOADING = 'Memuat ringkasan...'
 export const OBSERVED = '2028-02-29T11:17:04.123456789Z'
 const COUNT_LABELS = ['Jumlah catatan pembayaran', 'Jumlah catatan pembalikan',
   'Usulan pembayaran yang belum menghasilkan catatan', 'Usulan pembalikan yang belum menghasilkan catatan']
-const LABELS = ['Jumlah harga disepakati', 'Pembayaran tercatat aktif', 'Sisa plafon acuan', ...COUNT_LABELS]
+const LABELS = ['Total tagihan', 'Pembayaran tercatat aktif', 'Sisa tagihan', ...COUNT_LABELS]
 type Counts = [number, number, number, number]
 export interface CurrencyRow {
   currency: string, total_minor: string, paid_minor: string, outstanding_minor: string

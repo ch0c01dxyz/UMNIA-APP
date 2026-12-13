@@ -1136,15 +1136,7 @@ async function resendAccept() {
       </div>
       <template v-else-if="workspace">
         <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
-        <nav class="site-nav page-nav" aria-label="Navigasi workspace">
-          <NuxtLink :to="`/workspaces/${wsId}/members`">Anggota</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Fitur</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/customers`">Pelanggan</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/assets`">Unit</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/prices`">Tarif</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/rentals`">Draf sewa</NuxtLink>
-        </nav>
+        
         <p>
           <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rentals`">Kembali ke Draf sewa</NuxtLink>
         </p>

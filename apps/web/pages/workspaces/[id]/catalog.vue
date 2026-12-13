@@ -48,6 +48,7 @@ const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
 const items = ref<CatalogRow[]>([])
+const pageOffset = ref(0)
 const nextOffset = ref(0)
 const hasMore = ref(false)
 const loadingMore = ref(false)
@@ -143,6 +144,7 @@ async function load() {
     const list = await apiFetch<{ items: CatalogRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
     items.value = list.data.items
+    pageOffset.value = 0
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
   } catch (err) {
@@ -163,25 +165,23 @@ async function load() {
   }
 }
 
-async function loadMore() {
+async function loadMore(back = false) {
   const s = session
-  if (!s || loadingMore.value || !hasMore.value) return
+  if (!s || loadingMore.value || (back ? pageOffset.value === 0 : !hasMore.value)) return
   const gen = listGen
   const myLoad = ++loadMoreGen
-  const wantOffset = nextOffset.value
+  const wantOffset = back ? Math.max(0, pageOffset.value - PAGE_LIMIT) : nextOffset.value
   loadingMore.value = true
   loadMoreError.value = null
   try {
     const res = await apiFetch<{ items: CatalogRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
     if (stale(gen)) return
-    const seen = new Set(items.value.map(i => i.id))
-    for (const row of res.data.items) {
-      if (!seen.has(row.id)) {
-        items.value.push(row)
-        seen.add(row.id)
-      }
+    if (!back && res.data.items.length === 0) {
+      hasMore.value = false
+      return
     }
-    // Kursor dari jumlah mentah yang diterima, bukan panjang render.
+    items.value = res.data.items
+    pageOffset.value = wantOffset
     nextOffset.value = wantOffset + res.data.items.length
     hasMore.value = res.data.items.length === PAGE_LIMIT
   } catch (err) {
@@ -213,6 +213,7 @@ async function refreshListAfterSave() {
     const list = await apiFetch<{ items: CatalogRow[] }>(s, `/api/workspaces/${wsId.value}/catalog/items?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
     items.value = list.data.items
+    pageOffset.value = 0
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
   } catch (err) {
@@ -295,7 +296,8 @@ async function submitCreate(resend = false) {
     submitLocked.value = false
     lockedPayload.value = ''
     items.value = []
-    nextOffset.value = 0
+    pageOffset.value = 0
+  nextOffset.value = 0
     hasMore.value = false
     await nextTick()
     if (stalePost(gen)) return
@@ -347,6 +349,10 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
+const tableHeaders = ['Kode barang', 'Nama', 'Satuan']
+function exportCells(row: CatalogRow): string[] {
+  return [row.sku, row.name, row.unit]
+}
 </script>
 
 <template>
@@ -369,15 +375,7 @@ async function resendCreate() {
       </div>
       <template v-else-if="workspace">
         <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
-        <nav class="site-nav page-nav" aria-label="Navigasi workspace">
-          <NuxtLink :to="`/workspaces/${wsId}/members`">Anggota</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Fitur</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/customers`">Pelanggan</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/assets`">Unit</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/prices`">Tarif</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/rentals`">Draf sewa</NuxtLink>
-        </nav>
+        
 
         <section class="card" aria-labelledby="add-heading">
           <h2 id="add-heading">Tambah barang</h2>
@@ -465,15 +463,16 @@ async function resendCreate() {
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave">Muat ulang daftar</button>
           </p>
           <p v-if="items.length === 0 && !reloadError" class="muted">Belum ada barang.</p>
-          <ul v-else class="plain">
-            <li v-for="c in items" :key="c.id">{{ c.sku }} — {{ c.name }} ({{ c.unit }})</li>
-          </ul>
+          <WorkspaceDataTable v-else caption="Daftar barang" :headers="tableHeaders">
+            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/catalog/items`" filename="barang" :headers="tableHeaders" :cells="exportCells" /></template>
+            <tr v-for="row in items" :key="row.id">
+                <td>{{ row.sku }}</td>
+                <td>{{ row.name }}</td>
+                <td>{{ row.unit }}</td>
+            </tr>
+          </WorkspaceDataTable>
           <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-          <p v-if="hasMore">
-            <button type="button" class="btn btn-secondary" :disabled="loadingMore" @click="loadMore">
-              {{ loadingMore ? 'Memuat…' : 'Muat lebih' }}
-            </button>
-          </p>
+          <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
         </section>
       </template>
     </template>

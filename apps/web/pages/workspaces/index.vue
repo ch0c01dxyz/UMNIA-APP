@@ -44,20 +44,29 @@ onMounted(() => {
 </script>
 
 <template>
-  <main id="konten" class="page">
+  <main id="konten" class="page directory">
     <h1>Workspace saya</h1>
+    <p class="muted">Pilih usaha untuk membuka berandanya.</p>
     <p v-if="loading" role="status">Memuat workspace…</p>
     <div v-else-if="failed" class="alert" role="alert">
       <p>Daftar workspace belum dapat dimuat.</p>
       <button type="button" class="btn" @click="attempt++">Coba lagi</button>
     </div>
-    <ul v-else-if="workspaces.length" class="card">
+    <ul v-else-if="workspaces.length" class="directory-list">
       <li v-for="workspace in workspaces" :key="workspace.id">
         <NuxtLink :to="`/workspaces/${workspace.id}/modules`">
-          {{ workspace.name }} <small v-if="duplicateNames.has(workspace.name)">({{ workspace.id }})</small>
+          <span>{{ workspace.name }} <small v-if="duplicateNames.has(workspace.name)">({{ workspace.id }})</small></span><b aria-hidden="true">→</b>
         </NuxtLink>
       </li>
     </ul>
     <p v-else>Anda belum memiliki workspace aktif. Buat workspace atau terima undangan dari pemilik usaha.</p>
   </main>
 </template>
+
+<style scoped>
+.directory { padding-top: clamp(1.5rem, 4vw, 3rem); max-width: 56rem; background: transparent; color: var(--ink); }
+.directory-list { padding: 0; margin-top: 1.25rem; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: .75rem; }
+.directory-list a { display: flex; align-items: center; justify-content: space-between; gap: .75rem; height: 100%; min-height: 4.25rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 650; }
+.directory-list a:hover { border-color: var(--link); background: var(--wash); }
+.directory-list small { display: block; font-weight: 400; color: var(--muted); }
+</style>

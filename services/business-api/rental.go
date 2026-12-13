@@ -60,6 +60,8 @@ func formatRentalTimeUTC(t time.Time) string {
 }
 
 type rentalContractRow struct {
+	CustomerName    string `json:"customer_name,omitempty"`
+	CatalogLabel    string `json:"catalog_label,omitempty"`
 	ID              string `json:"id"`
 	WorkspaceID     string `json:"workspace_id"`
 	CustomerID      string `json:"customer_id"`
@@ -354,8 +356,11 @@ func (s *server) handleListRentalContracts(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	rows, err := tx.Query(
-		`SELECT id, workspace_id, customer_id, catalog_item_id, client_request_id, status, starts_at, ends_at, created_at, updated_at
-		 FROM rental_contracts WHERE workspace_id = $1 ORDER BY created_at, id LIMIT $2 OFFSET $3`,
+		`SELECT d.id, d.workspace_id, d.customer_id, d.catalog_item_id, d.client_request_id, d.status, d.starts_at, d.ends_at, d.created_at, d.updated_at,
+            p.display_name, c.sku || ' — ' || c.name || CASE WHEN c.status = 'active' THEN '' ELSE ' (arsip — riwayat)' END
+         FROM rental_contracts d JOIN parties p ON p.workspace_id = d.workspace_id AND p.id = d.customer_id
+         JOIN catalog_items c ON c.workspace_id = d.workspace_id AND c.id = d.catalog_item_id
+         WHERE d.workspace_id = $1 ORDER BY d.created_at, d.id LIMIT $2 OFFSET $3`,
 		wsID, limit, offset)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "daftar kontrak gagal dibaca")
@@ -367,7 +372,7 @@ func (s *server) handleListRentalContracts(w http.ResponseWriter, r *http.Reques
 		var c rentalContractRow
 		var starts, ends, created, updated time.Time
 		if err := rows.Scan(&c.ID, &c.WorkspaceID, &c.CustomerID, &c.CatalogItemID, &c.ClientRequestID, &c.Status,
-			&starts, &ends, &created, &updated); err != nil {
+			&starts, &ends, &created, &updated, &c.CustomerName, &c.CatalogLabel); err != nil {
 			writeError(w, http.StatusInternalServerError, "daftar kontrak gagal dibaca")
 			return
 		}

@@ -19,6 +19,7 @@ import (
 // dari hold yang aktif; tidak ada kolom status pada aset di slice ini.
 
 type assetRow struct {
+	CatalogLabel  string `json:"catalog_label,omitempty"`
 	ID            string `json:"id"`
 	WorkspaceID   string `json:"workspace_id"`
 	CatalogItemID string `json:"catalog_item_id"`
@@ -187,8 +188,10 @@ func (s *server) handleListAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := tx.Query(
-		`SELECT id, workspace_id, catalog_item_id, serial, created_at, updated_at
-		 FROM physical_assets WHERE workspace_id = $1 ORDER BY created_at, id LIMIT $2 OFFSET $3`,
+		`SELECT a.id, a.workspace_id, a.catalog_item_id, a.serial, a.created_at, a.updated_at,
+            c.sku || ' — ' || c.name || CASE WHEN c.status = 'active' THEN '' ELSE ' (arsip)' END
+         FROM physical_assets a JOIN catalog_items c ON c.workspace_id = a.workspace_id AND c.id = a.catalog_item_id
+         WHERE a.workspace_id = $1 ORDER BY a.created_at, a.id LIMIT $2 OFFSET $3`,
 		wsID, limit, offset)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "daftar aset gagal dibaca")
@@ -199,7 +202,7 @@ func (s *server) handleListAssets(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var a assetRow
 		var created, updated time.Time
-		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.CatalogItemID, &a.Serial, &created, &updated); err != nil {
+		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.CatalogItemID, &a.Serial, &created, &updated, &a.CatalogLabel); err != nil {
 			writeError(w, http.StatusInternalServerError, "daftar aset gagal dibaca")
 			return
 		}

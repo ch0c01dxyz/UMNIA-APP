@@ -1,6 +1,7 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
+  app: { head: { htmlAttrs: { lang: 'id' }, script: [{ src: '/theme.js', tagPosition: 'head' }] } },
   css: ['~/assets/main.css'],
   runtimeConfig: {
     // Privat, hanya server: basis upstream bisnis TETAP untuk proxy

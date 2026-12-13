@@ -29,7 +29,7 @@ import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 useHead({ title: 'Draf sewa — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface DraftRow { id: string, workspace_id: string, customer_id: string, catalog_item_id: string, client_request_id: string, status: string, starts_at: string, ends_at: string, created_at: string, updated_at: string }
+interface DraftRow { catalog_label?: string, customer_name?: string, id: string, workspace_id: string, customer_id: string, catalog_item_id: string, client_request_id: string, status: string, starts_at: string, ends_at: string, created_at: string, updated_at: string }
 interface CustomerRow { id: string, workspace_id: string, display_name: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 
@@ -134,6 +134,7 @@ const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
 const items = ref<DraftRow[]>([])
+const pageOffset = ref(0)
 const nextOffset = ref(0)
 const hasMore = ref(false)
 const loadingMore = ref(false)
@@ -301,6 +302,7 @@ function denyRead(message: string) {
   catalogOffset.value = 0
   catalogExhausted.value = false
   catalogError.value = null
+  pageOffset.value = 0
   nextOffset.value = 0
   hasMore.value = false
   selectedCustomerId.value = ''
@@ -557,6 +559,7 @@ async function loadDraftsPage(gen: number) {
     const list = await apiFetch<{ items: DraftRow[] }>(s, `/api/workspaces/${wsId.value}/rental/contracts?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
     items.value = list.data.items
+    pageOffset.value = 0
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
     listLoaded.value = true
@@ -580,25 +583,23 @@ async function loadDraftsPage(gen: number) {
   }
 }
 
-async function loadMore() {
+async function loadMore(back = false) {
   const s = session
-  if (!s || loadingMore.value || !hasMore.value) return
+  if (!s || loadingMore.value || (back ? pageOffset.value === 0 : !hasMore.value)) return
   const gen = listGen
   const myLoad = ++loadMoreGen
-  const wantOffset = nextOffset.value
+  const wantOffset = back ? Math.max(0, pageOffset.value - PAGE_LIMIT) : nextOffset.value
   loadingMore.value = true
   loadMoreError.value = null
   try {
     const res = await apiFetch<{ items: DraftRow[] }>(s, `/api/workspaces/${wsId.value}/rental/contracts?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
     if (stale(gen)) return
-    const seen = new Set(items.value.map(i => i.id))
-    for (const row of res.data.items) {
-      if (!seen.has(row.id)) {
-        items.value.push(row)
-        seen.add(row.id)
-      }
+    if (!back && res.data.items.length === 0) {
+      hasMore.value = false
+      return
     }
-    // Kursor dari jumlah mentah yang diterima, bukan panjang render.
+    items.value = res.data.items
+    pageOffset.value = wantOffset
     nextOffset.value = wantOffset + res.data.items.length
     hasMore.value = res.data.items.length === PAGE_LIMIT
   } catch (err) {
@@ -639,6 +640,7 @@ async function refreshDrafts(failureMessage: string) {
     const list = await apiFetch<{ items: DraftRow[] }>(s, `/api/workspaces/${wsId.value}/rental/contracts?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
     items.value = list.data.items
+    pageOffset.value = 0
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
     listLoaded.value = true
@@ -715,6 +717,7 @@ async function confirmSave(row: DraftRow, gen: number) {
   // Riwayat dikosongkan untuk dimuat ulang: tandai belum termuat supaya
   // jeda refresh tidak ditampilkan sebagai "Belum ada draf.".
   listLoaded.value = false
+  pageOffset.value = 0
   nextOffset.value = 0
   hasMore.value = false
   await nextTick()
@@ -954,6 +957,10 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
+const tableHeaders = ['Pelanggan', 'Barang', 'Mulai (UTC)', 'Berakhir (UTC)', 'Status']
+function exportCells(row: DraftRow): string[] {
+  return [row.customer_name ?? customerLabel(row.customer_id), row.catalog_label ?? catalogLabel(row.catalog_item_id), row.starts_at, row.ends_at, 'Draf']
+}
 </script>
 
 <template>
@@ -983,17 +990,7 @@ async function resendCreate() {
       </div>
       <template v-else-if="workspace">
         <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
-        <nav class="site-nav page-nav" aria-label="Navigasi workspace">
-          <NuxtLink :to="`/workspaces/${wsId}/members`">Anggota</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Fitur</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/customers`">Pelanggan</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/assets`">Unit</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/prices`">Tarif</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/rentals`">Draf sewa</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/payment-summary`">Ringkasan pembayaran</NuxtLink>
-          <NuxtLink v-if="workspace.owner_subject_id === session?.subjectId.value" :to="`/workspaces/${wsId}/rental-settings`">Pengaturan denda</NuxtLink>
-        </nav>
+        <p><NuxtLink v-if="workspace.owner_subject_id === session?.subjectId.value" :to="`/workspaces/${wsId}/rental-settings`">Pengaturan denda</NuxtLink></p>
         <p class="small">
           Draf ini tidak mereservasi barang, tidak menjamin ketersediaan, tidak memilih unit fisik, dan tidak mengunci harga.
         </p>
@@ -1188,15 +1185,19 @@ async function resendCreate() {
           </p>
           <p v-if="refreshing" role="status">Memuat daftar…</p>
           <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada draf.</p>
-          <ul v-else class="plain">
-            <li v-for="d in items" :key="d.id"><strong>{{ customerLabel(d.customer_id) }} — {{ catalogLabel(d.catalog_item_id) }}</strong><br>Periode yang dicatat: mulai {{ d.starts_at }}; berakhir {{ d.ends_at }} (UTC)<br>Status: Draf<br><NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-prices/${d.id}`">Lihat harga</NuxtLink> <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-custody/${d.id}`">Serah terima</NuxtLink> <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-payments/${d.id}`">Pembayaran</NuxtLink></li>
-          </ul>
+          <WorkspaceDataTable v-else caption="Daftar draf sewa" :headers="[...tableHeaders, 'Tindakan']">
+            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/rental/contracts`" filename="draf-sewa" :headers="tableHeaders" :cells="exportCells" /></template>
+            <tr v-for="row in items" :key="row.id">
+                <td>{{ row.customer_name ?? customerLabel(row.customer_id) }}</td>
+                <td>{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>
+                <td>{{ row.starts_at }}</td>
+                <td>{{ row.ends_at }}</td>
+                <td>{{ 'Draf' }}</td>
+                <td><NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-prices/${row.id}`">Lihat harga</NuxtLink> <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-custody/${row.id}`">Serah terima</NuxtLink> <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-payments/${row.id}`">Pembayaran</NuxtLink></td>
+            </tr>
+          </WorkspaceDataTable>
           <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-          <p v-if="hasMore">
-            <button type="button" class="btn btn-secondary" :disabled="loadingMore" @click="loadMore">
-              {{ loadingMore ? 'Memuat…' : 'Muat lebih' }}
-            </button>
-          </p>
+          <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
         </section>
       </template>
     </template>

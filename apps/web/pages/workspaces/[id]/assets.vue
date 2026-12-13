@@ -20,7 +20,7 @@ import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 useHead({ title: 'Unit — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface AssetRow { id: string, workspace_id: string, catalog_item_id: string, serial: string, created_at: string, updated_at: string }
+interface AssetRow { catalog_label?: string, id: string, workspace_id: string, catalog_item_id: string, serial: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 
 const PAGE_LIMIT = 50
@@ -61,6 +61,7 @@ const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
 const items = ref<AssetRow[]>([])
+const pageOffset = ref(0)
 const nextOffset = ref(0)
 const hasMore = ref(false)
 const loadingMore = ref(false)
@@ -180,6 +181,7 @@ function denyRead(message: string) {
   catalogOffset.value = 0
   catalogExhausted.value = false
   catalogError.value = null
+  pageOffset.value = 0
   nextOffset.value = 0
   hasMore.value = false
   selectedItemId.value = ''
@@ -253,6 +255,7 @@ async function loadAssetsPage(gen: number): Promise<boolean> {
     // 401-nya dapat membersihkan sesi pengganti.
     if (stale(gen)) return false
     items.value = list.data.items
+    pageOffset.value = 0
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
     listLoaded.value = true
@@ -362,25 +365,23 @@ async function loadCatalogPage() {
   }
 }
 
-async function loadMore() {
+async function loadMore(back = false) {
   const s = session
-  if (!s || loadingMore.value || !hasMore.value) return
+  if (!s || loadingMore.value || (back ? pageOffset.value === 0 : !hasMore.value)) return
   const gen = listGen
   const myLoad = ++loadMoreGen
-  const wantOffset = nextOffset.value
+  const wantOffset = back ? Math.max(0, pageOffset.value - PAGE_LIMIT) : nextOffset.value
   loadingMore.value = true
   loadMoreError.value = null
   try {
     const res = await apiFetch<{ items: AssetRow[] }>(s, `/api/workspaces/${wsId.value}/assets?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
     if (stale(gen)) return
-    const seen = new Set(items.value.map(i => i.id))
-    for (const row of res.data.items) {
-      if (!seen.has(row.id)) {
-        items.value.push(row)
-        seen.add(row.id)
-      }
+    if (!back && res.data.items.length === 0) {
+      hasMore.value = false
+      return
     }
-    // Kursor dari jumlah mentah yang diterima, bukan panjang render.
+    items.value = res.data.items
+    pageOffset.value = wantOffset
     nextOffset.value = wantOffset + res.data.items.length
     hasMore.value = res.data.items.length === PAGE_LIMIT
   } catch (err) {
@@ -421,6 +422,7 @@ async function refreshAssets(failureMessage: string) {
     const list = await apiFetch<{ items: AssetRow[] }>(s, `/api/workspaces/${wsId.value}/assets?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
     items.value = list.data.items
+    pageOffset.value = 0
     nextOffset.value = list.data.items.length
     hasMore.value = list.data.items.length === PAGE_LIMIT
     listLoaded.value = true
@@ -508,7 +510,8 @@ async function submitCreate(resend = false) {
     // Daftar dikosongkan untuk dimuat ulang: tandai belum termuat supaya
     // jeda refresh tidak ditampilkan sebagai "Belum ada unit.".
     listLoaded.value = false
-    nextOffset.value = 0
+    pageOffset.value = 0
+  nextOffset.value = 0
     hasMore.value = false
     await nextTick()
     if (stalePost(gen)) return
@@ -592,6 +595,10 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
+const tableHeaders = ['Serial', 'Barang']
+function exportCells(row: AssetRow): string[] {
+  return [row.serial, row.catalog_label ?? catalogLabel(row.catalog_item_id)]
+}
 </script>
 
 <template>
@@ -621,15 +628,7 @@ async function resendCreate() {
       </div>
       <template v-else-if="workspace">
         <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
-        <nav class="site-nav page-nav" aria-label="Navigasi workspace">
-          <NuxtLink :to="`/workspaces/${wsId}/members`">Anggota</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Fitur</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/customers`">Pelanggan</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/catalog`">Barang</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/assets`">Unit</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/prices`">Tarif</NuxtLink>
-          <NuxtLink :to="`/workspaces/${wsId}/rentals`">Draf sewa</NuxtLink>
-        </nav>
+        
 
         <section class="card" aria-labelledby="add-heading">
           <h2 id="add-heading">Tambah unit</h2>
@@ -737,20 +736,18 @@ async function resendCreate() {
           </p>
           <p v-if="refreshing" role="status">Memuat daftar…</p>
           <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada unit.</p>
-          <ul v-else class="plain">
-            <li v-for="a in items" :key="a.id">
-              <strong>{{ a.serial }}</strong> — {{ catalogLabel(a.catalog_item_id) }}
-              <button type="button" class="link-button" :aria-label="`Isi set ${a.serial}`" :aria-expanded="openRoster === a.id"
-                      @click="openRoster = openRoster === a.id ? null : a.id">Isi set</button>
-              <AssetComponentEditor v-if="openRoster === a.id" :workspace="wsId.toLowerCase()" :asset="a.id" :serial="a.serial" />
-            </li>
-          </ul>
+          <WorkspaceDataTable v-else caption="Daftar unit" :headers="[...tableHeaders, 'Tindakan']">
+            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/assets`" filename="unit" :headers="tableHeaders" :cells="exportCells" /></template>
+            <tr v-for="row in items" :key="row.id">
+                <td>{{ row.serial }}</td>
+                <td>{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>
+                <td><button type="button" class="link-button" :aria-label="`Isi set ${row.serial}`" :aria-expanded="openRoster === row.id"
+                      @click="openRoster = openRoster === row.id ? null : row.id">Isi set</button>
+              <AssetComponentEditor v-if="openRoster === row.id" :workspace="wsId.toLowerCase()" :asset="row.id" :serial="row.serial" /></td>
+            </tr>
+          </WorkspaceDataTable>
           <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-          <p v-if="hasMore">
-            <button type="button" class="btn btn-secondary" :disabled="loadingMore" @click="loadMore">
-              {{ loadingMore ? 'Memuat…' : 'Muat lebih' }}
-            </button>
-          </p>
+          <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
         </section>
       </template>
     </template>

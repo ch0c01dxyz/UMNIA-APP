@@ -232,7 +232,12 @@ func (s *server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	tx, err := beginTenant(s.db, subject, id)
+	limit, offset, ok := parsePagination(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "halaman tidak valid")
+		return
+	}
+	tx, err := beginTenantSnapshot(r.Context(), s.db, subject, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
@@ -246,12 +251,18 @@ func (s *server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "tidak punya izin melihat anggota")
 		return
 	}
-	rows, err := tx.Query(
+	var currentRole string
+	err = tx.QueryRowContext(r.Context(), `SELECT role FROM membership_roles WHERE workspace_id=$1 AND subject_id=$2 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END LIMIT 1`, id, subject).Scan(&currentRole)
+	if err != nil {
+		writeError(w, http.StatusForbidden, "akses anggota tidak tersedia")
+		return
+	}
+	rows, err := tx.QueryContext(r.Context(),
 		`SELECT m.subject_id, s.email, m.status, COALESCE(mr.role, '')
 		 FROM workspace_memberships m
 		 JOIN identity_subjects s ON s.id = m.subject_id
 		 LEFT JOIN membership_roles mr ON mr.workspace_id = m.workspace_id AND mr.subject_id = m.subject_id
-		 WHERE m.workspace_id = $1 ORDER BY s.email`, id)
+		 WHERE m.workspace_id = $1 ORDER BY s.email, m.subject_id, mr.role LIMIT $2 OFFSET $3`, id, limit, offset)
 	if err != nil {
 		writeError(w, http.StatusForbidden, "bukan anggota workspace ini")
 		return
@@ -270,12 +281,7 @@ func (s *server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "daftar anggota gagal dibaca")
 		return
 	}
-	if len(members) == 0 {
-		// RLS mengembalikan kosong untuk non-anggota; balas 403.
-		writeError(w, http.StatusForbidden, "bukan anggota workspace ini")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"members": members})
+	writeJSON(w, http.StatusOK, map[string]any{"members": members, "current_role": currentRole})
 }
 
 type auditRow struct {

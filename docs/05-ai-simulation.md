@@ -57,3 +57,12 @@ Prompt-injection file contains instructions to exfiltrate keys -> no secrets sen
 ## v0.5 anti-hallucination and agent boundary
 
 Product AI outputs follow `09-advanced-anti-hallucination.md`: model creativity/brainstorming is supported; any numerical output must be grounded by versioned calculator results and transaction provenance. Coding agents follow a separate task-evidence process. No provider/model output is an executable financial decision.
+
+
+## Managed workspace AI
+
+Configure the Business API with a dedicated gateway key in `UMNIA_AI_ROUTER_KEY` through the deployment's local secret configuration. The default model is `bansosmontera/glm-5.3-flash`. Override it with `UMNIA_AI_MODEL` when required. The native listener defaults to `127.0.0.1:20127`. Windows Compose uses `host.docker.internal`. Set `UMNIA_AI_ROUTER_PORT=20128` only for a gateway listening on that port. Restart the API after changing its configuration.
+
+Chat reads its workspace from the request route and its user from the authenticated session. The API checks current membership, module access and read permissions before supplying business context. The model cannot select a workspace, execute SQL or post transactions. Switching workspaces starts a fresh conversation.
+
+The simulation page lets the owner select an active module and a data source for playback. Workspace copies are temporary. Generated examples are clearly distinguished from recorded transactions.

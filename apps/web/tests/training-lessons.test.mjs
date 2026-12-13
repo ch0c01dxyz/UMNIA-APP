@@ -31,7 +31,12 @@ test('every guided topic opens a workspace menu and has Indonesian audio for eve
       assert.equal(lesson.steps[0].action, 'Menu navigasi')
       assert.ok(lesson.steps[1].menu.includes(lesson.location[1]))
       if (lesson.id === 'rental-payment' || lesson.id === 'rental-approval') {
-        assert.deepEqual(lesson.location.slice(1), ['Draf sewa', 'Draf pelanggan', 'Pembayaran'])
+        assert.deepEqual(lesson.location.slice(1), ['Draf sewa', 'Riwayat draf', 'Pembayaran'])
+      }
+      assert.ok(lesson.steps.every(step => step.path.length && step.path.every(Boolean)))
+      if (lesson.id === 'rental-approval') {
+        assert.deepEqual(lesson.steps.find(step => step.title === 'Usulan pembayaran').path,
+          ['Draf sewa', 'Riwayat draf', 'Pembayaran', 'Usulan pembayaran menunggu persetujuan'])
       }
       return [lesson.id, lesson.steps.length]
     }),

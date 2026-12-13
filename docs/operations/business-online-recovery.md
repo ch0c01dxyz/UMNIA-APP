@@ -70,3 +70,11 @@ This verifies a complete off-host QA recovery set for one cutoff. Continuous WAL
 ### Larger synthetic recovery measurement
 
 The same drill on 13 December 2026 also ran with 10,000 additional customers and 100,000 additional draft rental contracts created only in the disposable Linux QA cluster. The resulting 37 business tables contained 113,406 rows. Downloading the 45,754,891-byte encrypted physical backup and WAL from the private release, checking its digest, decrypting, recovering to the named point, and verifying all table contents took 20.88 seconds. The earlier marker was present and the later one absent. The small QA set took 9.06 seconds with the same timing boundaries. Both are single-run measurements without concurrent traffic. Initial cluster provisioning, backup generation, and application restart are outside the measured interval.
+
+### Shipping completed WAL while the source is running
+
+The 13 December 2026 QA drill uploaded an encrypted base backup, then ran a polling uploader while the disposable Linux cluster continued accepting writes. A deliberately unreachable HTTPS proxy caused an actual upload attempt to fail. The queued ciphertext remained on the operator host. The test committed a second marker while delivery was interrupted, restored connectivity, and verified the GitHub SHA-256 digest of each uploaded asset against the local encrypted file. The completed private release contained the base backup and four encrypted WAL segments.
+
+After stopping the source, the test moved the original base backup and WAL directories aside. A fresh download supplied the recovery files. Recovery to the named point kept the earlier marker, excluded the later marker, and preserved all 37 business table digests (3,406 rows). The age identity stayed on the operator host.
+
+This was a short QA run with forced WAL switches and a simulated connectivity interruption. Production scheduling, crash-safe queue management, disk-space monitoring and a retention window still require deployment decisions. The operator should choose the recovery window before enabling any deletion of backup sets.

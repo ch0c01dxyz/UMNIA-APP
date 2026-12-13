@@ -22,6 +22,24 @@
       <dt>Sesi berlaku sampai</dt><dd><time id="expires"></time></dd>
     </dl>
     <button id="logout">Keluar</button>
+    <section id="retention" aria-labelledby="retention-heading">
+      <h2 id="retention-heading">Cadangan online</h2>
+      <button id="retention-open" type="button" aria-controls="retention-form" aria-expanded="false">Atur masa simpan cadangan</button>
+      <form id="retention-form" method="post" hidden>
+        <p>Masa simpan berlaku untuk cadangan online seluruh sistem UMNIA. Nilai awalnya 7 hari.</p>
+        <label for="retention-period">Berapa lama cadangan disimpan?</label>
+        <select id="retention-period">
+          <option value="7">7 hari</option><option value="30">30 hari</option><option value="90">90 hari</option>
+          <option value="custom">Jumlah hari lainnya</option>
+        </select>
+        <div id="retention-custom" hidden>
+          <label for="retention-days">Jumlah hari</label>
+          <input id="retention-days" type="number" min="1" max="2147483647" step="1" inputmode="numeric" required disabled>
+        </div>
+        <button id="retention-save">Simpan masa simpan</button>
+      </form>
+      <p id="retention-status" role="status"></p>
+    </section>
     <p id="operator-recovery" hidden>Jika YubiKey hilang, hubungi operator pemulihan di konsol lokal.</p>
     <button id="report" aria-controls="key-loss" aria-expanded="false">Laporkan kunci hilang</button>
     <section id="key-loss" aria-labelledby="key-loss-heading" hidden>

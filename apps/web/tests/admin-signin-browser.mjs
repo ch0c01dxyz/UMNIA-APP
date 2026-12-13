@@ -22,6 +22,7 @@ export async function checkSignin({ page, origin, principal, sql, cdp, devices }
     const logout = page.getByRole('button', { name: 'Keluar', exact: true })
     const identity = () => page.evaluate(async () => (await fetch('/auth/session')).status)
     assert.equal(await identity(), 401)
+    assert.ok(await page.getByRole('button', { name: 'Atur masa simpan cadangan' }).isHidden())
     await login.waitFor()
     for (const width of [360, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 })
@@ -63,6 +64,32 @@ export async function checkSignin({ page, origin, principal, sql, cdp, devices }
           await page.setViewportSize({ width, height: 800 })
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
           await page.screenshot({ path: join(process.env.RUNNER_TEMP, `signin-form-session-${width}.png`) })
+        }
+        const retention = page.getByLabel('Berapa lama cadangan disimpan?')
+        const notice = page.locator('#retention-status')
+        await page.getByRole('button', { name: 'Atur masa simpan cadangan' }).click()
+        await retention.waitFor()
+        assert.equal(await retention.inputValue(), '7')
+        for (const days of [30, 90, 14]) {
+          await retention.selectOption(days === 14 ? 'custom' : String(days))
+          if (days === 14) {
+            const customDays = page.getByLabel('Jumlah hari', { exact: true })
+            await customDays.fill('0')
+            assert.equal(await customDays.evaluate(input => input.validity.valid), false)
+            await customDays.fill('14')
+          }
+          await page.getByRole('button', { name: 'Simpan masa simpan' }).click()
+          await notice.filter({ hasText: `Masa simpan tersimpan: ${days} hari.` }).waitFor()
+        }
+        await page.reload()
+        await page.getByRole('button', { name: 'Atur masa simpan cadangan' }).click()
+        await page.getByLabel('Jumlah hari', { exact: true }).waitFor()
+        assert.equal(await retention.inputValue(), 'custom')
+        assert.equal(await page.getByLabel('Jumlah hari', { exact: true }).inputValue(), '14')
+        for (const width of [360, 768, 1440]) {
+          await page.setViewportSize({ width, height: 800 })
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          await page.screenshot({ path: join(process.env.RUNNER_TEMP, `signin-form-retention-${width}.png`), fullPage: true })
         }
         assert.equal(await page.evaluate(async () => (await fetch('/auth/logout', { method: 'POST' })).status), 403)
         assert.equal(await identity(), 200)

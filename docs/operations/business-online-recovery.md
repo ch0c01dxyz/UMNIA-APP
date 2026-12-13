@@ -45,4 +45,36 @@ This is an on-demand logical backup at the dump snapshot time. Later transaction
 
 ## QA evidence
 
-On 13 December 2026 the Windows Compose drill downloaded the encrypted release asset from GitHub, checked it against its local receipt, decrypted it locally and restored it into a fresh database. All 37 user tables matched the source by row count and row-content digest (3,406 rows). Download, verification, decryption and database restoration took 3.15 seconds for the 453,298-byte ciphertext. This measures a small QA archive with existing PostgreSQL roles on the same cluster. Linux instructions have not yet been exercised for this drill.
+On 13 December 2026 the Windows Compose drill downloaded the encrypted release asset from GitHub, checked it against its local receipt, decrypted it locally and restored it into a fresh database. All 37 user tables matched the source by row count and row-content digest (3,406 rows). Download, verification, decryption and database restoration took 3.15 seconds for the 453,298-byte ciphertext. This measures a small QA archive with existing PostgreSQL roles on the same cluster. The native PostgreSQL restore on Ubuntu is recorded below.
+
+
+### Native PostgreSQL and point-in-time recovery
+
+On 13 December 2026 a second drill downloaded the same private GitHub asset and verified its SHA-256 against the Windows operator's local receipt. The operator host decrypted the stream and sent it over host-key-verified SSH directly to PostgreSQL 16.16 on the Ubuntu 24.04 QA VM. The age identity stayed on Windows. This exercises a native Linux database destination; the standalone Linux key-management and GitHub CLI setup above was not exercised.
+
+The drill created a disposable PostgreSQL cluster with a private Unix socket and no TCP listener. It provisioned role names without login privileges for restoring database ownership and grants. The restore of 37 business tables (3,406 rows) took 1.66 seconds from decryption to completion of pg_restore. Download, cluster setup and verification are outside that timing.
+
+To test PostgreSQL point-in-time recovery, the drill took a physical base backup, committed a QA marker, created a named WAL restore point, then committed a second marker. After archiving WAL it stopped the original disposable cluster and recovered the base backup through the named point. The first marker was present and the later marker absent. Row counts and row-content digests for all 37 business tables matched the values recorded before the exercise. Both temporary clusters and their WAL were removed.
+
+The GitHub archive contains a logical snapshot. The base backup and WAL used for point-in-time recovery were generated locally for this drill. Production WAL archiving, retention and off-host recovery of WAL remain separate release work.
+
+
+### Off-host base backup and WAL drill
+
+A follow-up test on 13 December 2026 encrypted the disposable business cluster's physical base backup and archived WAL together. The private GitHub release holds one 8,236,619-byte age asset. The operator retained the ciphertext digest and decryption identity on Windows.
+
+After publication the drill removed the Windows upload copy and moved both original Linux backup directories out of the recovery paths. It downloaded the release, checked the digest, decrypted over pinned SSH, and started the restored base with the downloaded WAL. Recovery to the named point retained the earlier marker and excluded the later one. The contents of all 37 business tables matched the pre-drill snapshot. Download through final verification took 9.06 seconds. The disposable cluster had no application traffic.
+
+This verifies a complete off-host QA recovery set for one cutoff. Continuous WAL uploads, retention windows and production-volume timings are still open. Retain a base backup together with its required WAL until its entire recovery window has expired and another recoverable set covers the required period.
+
+### Larger synthetic recovery measurement
+
+The same drill on 13 December 2026 also ran with 10,000 additional customers and 100,000 additional draft rental contracts created only in the disposable Linux QA cluster. The resulting 37 business tables contained 113,406 rows. Downloading the 45,754,891-byte encrypted physical backup and WAL from the private release, checking its digest, decrypting, recovering to the named point, and verifying all table contents took 20.88 seconds. The earlier marker was present and the later one absent. The small QA set took 9.06 seconds with the same timing boundaries. Both are single-run measurements without concurrent traffic. Initial cluster provisioning, backup generation, and application restart are outside the measured interval.
+
+### Shipping completed WAL while the source is running
+
+The 13 December 2026 QA drill uploaded an encrypted base backup, then ran a polling uploader while the disposable Linux cluster continued accepting writes. A deliberately unreachable HTTPS proxy caused an actual upload attempt to fail. The queued ciphertext remained on the operator host. The test committed a second marker while delivery was interrupted, restored connectivity, and verified the GitHub SHA-256 digest of each uploaded asset against the local encrypted file. The completed private release contained the base backup and four encrypted WAL segments.
+
+After stopping the source, the test moved the original base backup and WAL directories aside. A fresh download supplied the recovery files. Recovery to the named point kept the earlier marker, excluded the later marker, and preserved all 37 business table digests (3,406 rows). The age identity stayed on the operator host.
+
+This was a short QA run with forced WAL switches and a simulated connectivity interruption. Production scheduling, crash-safe queue management, disk-space monitoring and a retention window still require deployment decisions. The operator should choose the recovery window before enabling any deletion of backup sets.

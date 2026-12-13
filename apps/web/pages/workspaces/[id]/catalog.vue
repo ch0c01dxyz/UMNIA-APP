@@ -387,13 +387,13 @@ function exportCells(row: CatalogRow): string[] {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
         <section class="card" aria-labelledby="add-heading">
           <h2 id="add-heading">Tambah barang</h2>
           <p class="small muted">
-            Penambahan memerlukan izin pengelolaan; izin diperiksa saat menyimpan.
+            Daftarkan jenis barang sekali saja. Jumlah barang dan nomor tiap unit dicatat terpisah.
           </p>
           <div v-if="formDenied" ref="formAlert" class="alert" role="alert" tabindex="-1">
             <p>{{ formDenied }}</p>
@@ -454,7 +454,7 @@ function exportCells(row: CatalogRow): string[] {
                 :aria-describedby="unitError ? 'item-unit-error' : undefined"
               >
               <p v-if="unitError" id="item-unit-error" class="field-error">{{ unitError }}</p>
-              <p v-else class="hint">Maksimal 32 karakter, contoh: pcs, kg, dus.</p>
+              <p v-else class="hint">Contoh satuan: buah, kilogram, atau dus. Maksimal 32 karakter.</p>
             </div>
             <button type="submit" class="btn" :disabled="busy || submitBlocked">
               {{ busy ? 'Menyimpan…' : 'Simpan barang' }}
@@ -476,13 +476,13 @@ function exportCells(row: CatalogRow): string[] {
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave">Muat ulang daftar</button>
           </p>
           <p v-if="items.length === 0 && !reloadError" class="muted">Belum ada barang.</p>
-          <WorkspaceDataTable v-else caption="Daftar barang" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
+          <WorkspaceDataTable directory v-else caption="Daftar barang" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
             <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/catalog/items`" filename="barang" :headers="tableHeaders" :cells="exportCells" /></template>
             <tr v-for="row in items" :key="row.id">
-                <td>{{ row.sku }}</td>
-                <td>{{ row.name }}</td>
-                <td>{{ row.unit }}</td>
-                <td v-if="canManage"><MasterRecordActions :row="row" :disabled="loadingMore || busy" @saved="changed" /></td>
+                <td data-label="Kode barang">{{ row.sku }}</td>
+                <td data-label="Nama barang" class="record-name">{{ row.name }}</td>
+                <td data-label="Satuan">{{ row.unit }}</td>
+                <td data-label="Tindakan" v-if="canManage"><MasterRecordActions :row="row" :disabled="loadingMore || busy" @saved="changed" /></td>
             </tr>
           </WorkspaceDataTable>
           <p v-if="changeNotice" role="status">{{ changeNotice }}</p>

@@ -983,7 +983,7 @@ function exportCells(row: PriceRow): string[] {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
         <section class="card" aria-labelledby="add-heading">
@@ -1190,17 +1190,17 @@ function exportCells(row: PriceRow): string[] {
             </p>
             <p v-if="refreshing" role="status">Memuat daftar…</p>
             <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
-            <WorkspaceDataTable v-else caption="Riwayat tarif" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
+            <WorkspaceDataTable directory v-else caption="Riwayat tarif" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
             <template #tools><TableExcelButton :path="listPath" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
             <tr v-for="row in items" :key="row.id">
-                <td>{{ row.item_label || catalogLabel(row.catalog_item_id) }}</td>
-                <td>{{ formatRateAmount(row.amount_minor, row.currency) }}</td>
-                <td>{{ periodLabels[row.billing_period] }}</td>
-                <td>{{ row.valid_from }}</td>
-                <td>{{ row.valid_to ?? 'Sampai diganti' }}</td>
-                <td v-if="canManage">
+                <td data-label="Barang" class="record-name">{{ row.item_label || catalogLabel(row.catalog_item_id) }}</td>
+                <td data-label="Harga" class="amount">{{ formatRateAmount(row.amount_minor, row.currency) }}</td>
+                <td data-label="Periode">{{ periodLabels[row.billing_period] }}</td>
+                <td data-label="Mulai berlaku">{{ row.valid_from }}</td>
+                <td data-label="Berakhir">{{ row.valid_to ?? 'Sampai diganti' }}</td>
+                <td data-label="Tindakan" v-if="canManage"><div class="record-actions">
                   <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, false)">Edit</button>
-                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button>
+                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button></div>
                 </td>
             </tr>
           </WorkspaceDataTable>

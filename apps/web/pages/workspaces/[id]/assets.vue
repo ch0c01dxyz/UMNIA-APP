@@ -595,7 +595,7 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
-const tableHeaders = ['Serial', 'Barang']
+const tableHeaders = ['Nomor unit', 'Barang']
 function exportCells(row: AssetRow): string[] {
   return [row.serial, row.catalog_label ?? catalogLabel(row.catalog_item_id)]
 }
@@ -627,7 +627,7 @@ function exportCells(row: AssetRow): string[] {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
         <section class="card" aria-labelledby="add-heading">
@@ -669,7 +669,7 @@ function exportCells(row: AssetRow): string[] {
                 <option v-if="selectedStaleLabel" :value="selectedItemId" disabled>{{ selectedStaleLabel }}</option>
               </select>
               <p v-if="itemError" id="asset-item-error" class="field-error">{{ itemError }}</p>
-              <p v-else class="hint">Barang dipilih dari katalog workspace; hanya barang aktif yang bisa dipilih.</p>
+              <p v-else class="hint">Pilih barang aktif yang sudah terdaftar di menu Barang.</p>
               <p v-if="catalogLoading && catalogRows.length === 0" role="status">Memuat barang…</p>
               <div v-else-if="catalogError && catalogRows.length === 0" class="alert" role="alert">
                 <p>{{ catalogError }}</p>
@@ -736,12 +736,12 @@ function exportCells(row: AssetRow): string[] {
           </p>
           <p v-if="refreshing" role="status">Memuat daftar…</p>
           <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada unit.</p>
-          <WorkspaceDataTable v-else caption="Daftar unit" :headers="[...tableHeaders, 'Tindakan']">
+          <WorkspaceDataTable directory v-else caption="Daftar unit" :headers="[...tableHeaders, 'Tindakan']">
             <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/assets`" filename="unit" :headers="tableHeaders" :cells="exportCells" /></template>
             <tr v-for="row in items" :key="row.id">
-                <td>{{ row.serial }}</td>
-                <td>{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>
-                <td><button type="button" class="link-button" :aria-label="`Isi set ${row.serial}`" :aria-expanded="openRoster === row.id"
+                <td data-label="Nomor unit" class="record-name">{{ row.serial }}</td>
+                <td data-label="Barang">{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>
+                <td data-label="Tindakan"><button type="button" class="link-button" :aria-label="`Isi set ${row.serial}`" :aria-expanded="openRoster === row.id"
                       @click="openRoster = openRoster === row.id ? null : row.id">Isi set</button>
               <AssetComponentEditor v-if="openRoster === row.id" :workspace="wsId.toLowerCase()" :asset="row.id" :serial="row.serial" /></td>
             </tr>

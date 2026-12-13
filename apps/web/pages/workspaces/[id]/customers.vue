@@ -468,13 +468,13 @@ async function resendCreate() {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
         <section class="card" aria-labelledby="add-heading">
           <h2 id="add-heading">Tambah pelanggan</h2>
           <p class="small muted">
-            Penambahan memerlukan izin pengelolaan; izin diperiksa saat menyimpan.
+            Masukkan nama yang biasa digunakan pelanggan saat menyewa.
           </p>
           <div v-if="formDenied" ref="formAlert" class="alert" role="alert" tabindex="-1">
             <p>{{ formDenied }}</p>
@@ -528,17 +528,17 @@ async function resendCreate() {
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave(reloadOffset)">Muat ulang daftar</button>
           </p>
-          <WorkspaceDataTable caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canManage ? [...exportHeaders, 'Tindakan'] : exportHeaders">
+          <WorkspaceDataTable directory caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canManage ? [...exportHeaders, 'Tindakan'] : exportHeaders">
             <template #tools>
               <button type="button" class="btn btn-secondary" :disabled="exporting || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
             </template>
             <tr v-for="c in items" :key="c.id">
-              <td>{{ c.display_name }}</td>
-              <td class="deposit-value">
-                {{ formatDeposit(c.deposit_minor) }}
-                <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button>
+              <td data-label="Nama pelanggan" class="record-name">{{ c.display_name }}</td>
+              <td data-label="Saldo deposit" class="deposit-value">
+                <div class="deposit-cell"><strong>{{ formatDeposit(c.deposit_minor) }}</strong>
+                <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button></div>
               </td>
-              <td v-if="canManage"><MasterRecordActions :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /></td>
+              <td data-label="Tindakan" v-if="canManage"><MasterRecordActions :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /></td>
             </tr>
           </WorkspaceDataTable>
           <p v-if="!items.length && !reloadError" class="muted">Belum ada pelanggan.</p>
@@ -576,6 +576,7 @@ async function resendCreate() {
 </template>
 
 <style scoped>
+.deposit-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; }
 .deposit-value { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .customer-paging { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .75rem; margin-top: 1rem; }
 .customer-paging .btn, td .btn { margin: 0; }

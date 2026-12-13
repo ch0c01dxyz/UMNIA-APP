@@ -3327,8 +3327,9 @@ test.describe.serial('alur pemilik', () => {
     // Simpan baru mereset ke halaman 1; baris tersimpan tampil di
     // wilayah tersimpan, daftar menunjukkan 50 pertama tanpa duplikat.
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
-    await page.getByLabel('Mulai (WIB)').fill('2044-04-01T00:00')
-    await page.getByLabel('Berakhir (WIB)').fill('2044-05-01T00:00')
+    // The last seeded range ends at midnight UTC, which is 07:00 WIB.
+    await page.getByLabel('Mulai (WIB)').fill('2044-04-01T07:00')
+    await page.getByLabel('Berakhir (WIB)').fill('2044-05-01T07:00')
     await page.getByLabel('Harga per periode').fill('5151')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()
@@ -3354,8 +3355,8 @@ test.describe.serial('alur pemilik', () => {
         await route.continue()
       }
     )
-    await page.getByLabel('Mulai (WIB)').fill('2044-05-01T00:00')
-    await page.getByLabel('Berakhir (WIB)').fill('2044-06-01T00:00')
+    await page.getByLabel('Mulai (WIB)').fill('2044-05-01T07:00')
+    await page.getByLabel('Berakhir (WIB)').fill('2044-06-01T07:00')
     await page.getByLabel('Harga per periode').fill('5152')
     await page.getByLabel('Mata uang').fill('IDR')
     await page.getByRole('button', { name: 'Simpan tarif' }).click()

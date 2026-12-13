@@ -1,3 +1,4 @@
+import './chatMasterActionCases'
 import { formatRateAmount } from '../lib/billingPeriod'
 // Alur pemilik end-to-end di browser NYATA melawan web + business-api +
 // PG native terisolasi (umnia_e2e). Langkah pengguna memakai UI +
@@ -2689,8 +2690,8 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
     await expect(page.getByRole('heading', { name: 'Tarif', exact: true })).toBeVisible()
     // Tanpa pilihan barang: ajakan memilih, bukan riwayat kosong.
-    await expect(page.getByText('Pilih barang dulu untuk melihat tarif.')).toBeVisible()
-    await expect(page.getByText('Belum ada tarif.')).toHaveCount(0)
+    await expect(page.getByText('Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.')).toBeVisible()
+    await expect(page.getByText('Belum ada tarif.')).toBeVisible()
     await selectField(page, 'Barang').selectOption(item.id)
     await expect(page.getByText('Belum ada tarif.')).toBeVisible()
     await page.getByRole('checkbox', { name: 'Jadwalkan perubahan harga' }).check()
@@ -2716,6 +2717,27 @@ test.describe.serial('alur pemilik', () => {
     expect(rows[0].valid_from).toBe('2032-01-01T00:00:00Z')
     expect(rows[0].valid_to).toBe('2032-02-01T00:00:00Z')
     expect(rows[0].client_request_id).not.toBe('')
+  })
+
+  test('tarif: semua barang dimuat saat masuk, edit lalu hapus dengan konfirmasi', async ({ page }) => {
+    const { ws, token, email } = await r1Setup(page, 'price-crud')
+    await seedItems(page.request, ws, token, 1, 'CRUD')
+    const item = await catalogItemBySku(page, ws, 'CRUD-1', email)
+    await seedPrices(page.request, ws, token, item.id, 1)
+    await gotoAuthed(page, `/workspaces/${ws}/prices`, email)
+    const row = listItems(page).filter({ hasText: 'CRUD-1' })
+    await expect(row).toHaveCount(1)
+    await row.getByRole('button', { name: 'Edit', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Harga per periode').fill('34000')
+    await dialog.getByRole('button', { name: 'Simpan perubahan' }).click()
+    await expect(row).toContainText('Rp 34.000,00')
+    await row.getByRole('button', { name: 'Hapus', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Batal' }).click()
+    await expect(row).toHaveCount(1)
+    await row.getByRole('button', { name: 'Hapus', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Ya, hapus tarif' }).click()
+    await expect(page.getByText('Belum ada tarif.')).toBeVisible()
   })
 
   test('tarif bulanan berlaku sejak tersimpan tanpa tanggal jadwal', async ({ page }) => {
@@ -3418,7 +3440,7 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsEmpty}/prices`, ownerEmail)
     await expect(page.getByText('Memuat…')).toBeVisible()
     holdGets()
-    await expect(page.getByText('Pilih barang dulu untuk melihat tarif.')).toBeVisible()
+    await expect(page.getByText('Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.')).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
     // Refresh riwayat gagal 500: galat tampil, tanpa klaim kosong.
     let failOnce = true
@@ -3908,7 +3930,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Memuat…')).toBeVisible()
     await shot('08-prices-loading', 'loading-mocked', 'mocked-route', 360)
     await page.unrouteAll({ behavior: 'wait' })
-    await expect(page.getByText('Pilih barang dulu untuk melihat tarif.')).toBeVisible()
+    await expect(page.getByText('Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.')).toBeVisible()
     // Galat: respons dibatalkan, tangkap halaman galat.
     await page.route(
       (url) => url.pathname.startsWith('/api/') && (url.pathname.endsWith('/prices') || url.pathname.includes('/catalog/items')),
@@ -7842,6 +7864,7 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
   await seedItems(page.request, ws, token, 2, 'PILOT')
   await page.getByRole('link', { name: 'Fitur', exact: true }).click()
 
+  await expect(page.getByRole('link', { name: 'Stok', exact: true })).toHaveCount(0)
   const module = page.getByRole('region', { name: 'Stok Sederhana' })
   await module.getByRole('button', { name: 'Aktifkan Stok Sederhana' }).click()
   await module.getByRole('button', { name: 'Ya, aktifkan' }).click()
@@ -7855,6 +7878,8 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
   await module.getByRole('button', { name: 'Ya, aktifkan' }).click()
   await expect(module.getByText('Stok Sederhana aktif · versi 0.1.0')).toBeVisible()
   await page.getByRole('link', { name: 'Stok', exact: true }).click()
+
+  await expect(page.getByRole('link', { name: 'Stok', exact: true })).toBeVisible()
 
   const stock = page.getByRole('region', { name: 'Saldo stok' })
   const history = page.getByRole('region', { name: 'Riwayat mutasi' })

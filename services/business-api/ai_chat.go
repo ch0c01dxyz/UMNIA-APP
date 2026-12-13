@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -60,6 +61,46 @@ func (s *server) chatSources(ctx context.Context, tx *sql.Tx, ws, subject string
 	return sources, nil
 }
 
+// Keep customer and catalog labels in the first-party response. The model only
+// receives dates, lifecycle and agreed amounts identified by row number.
+type chatRentalRow struct {
+	ID       string    `json:"id"`
+	Customer string    `json:"customer"`
+	Item     string    `json:"item"`
+	Start    time.Time `json:"start"`
+	End      time.Time `json:"end"`
+	Status   string    `json:"status"`
+	Amount   *string   `json:"amount"`
+	Currency *string   `json:"currency"`
+}
+
+func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRow, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT r.id, p.display_name, i.name, r.starts_at, r.ends_at,
+ CASE WHEN c.status='returned' THEN 'Sudah kembali' WHEN c.status='out' THEN 'Sedang disewa'
+ WHEN c.status='damaged' THEN 'Kembali rusak' WHEN c.status='lost' THEN 'Dilaporkan hilang'
+ WHEN a.id IS NOT NULL THEN 'Harga disepakati' ELSE 'Draf' END,
+ a.total_minor::text, a.currency
+ FROM (SELECT * FROM rental_contracts WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC LIMIT 20) r
+ JOIN parties p ON (p.workspace_id,p.id)=(r.workspace_id,r.customer_id)
+ JOIN catalog_items i ON (i.workspace_id,i.id)=(r.workspace_id,r.catalog_item_id)
+ LEFT JOIN rental_agreed_prices a ON (a.workspace_id,a.rental_contract_id)=(r.workspace_id,r.id)
+ LEFT JOIN rental_custody c ON (c.workspace_id,c.rental_contract_id)=(r.workspace_id,r.id)
+ ORDER BY r.created_at DESC,r.id DESC`, ws)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []chatRentalRow{}
+	for rows.Next() {
+		var v chatRentalRow
+		if err := rows.Scan(&v.ID, &v.Customer, &v.Item, &v.Start, &v.End, &v.Status, &v.Amount, &v.Currency); err != nil {
+			return nil, err
+		}
+		result = append(result, v)
+	}
+	return result, rows.Err()
+}
+
 func chatFacts(ctx context.Context, tx *sql.Tx, ws string, sources []string) (map[string]any, error) {
 	facts := make(map[string]any, len(sources))
 	for _, source := range sources {
@@ -101,6 +142,92 @@ func chatText(input string, limit int) (string, bool) {
 		return "", false
 	}
 	return chatSensitive.ReplaceAllString(text, "[disamarkan]"), true
+}
+
+type chatProposal struct {
+	Kind   string            `json:"kind"`
+	Fields map[string]string `json:"fields"`
+}
+
+const proposalInstruction = ` Berikan JSON {"answer":"jawaban dalam bahasa Indonesia","proposal":null}. Jika pengguna meminta mencatat, membuat atau mengonfirmasi data, isi proposal dengan {"kind":"...", "fields":{...}} untuk SATU tindakan. Semua nilai fields berupa string. Pilih customer (name), item (name,sku,unit), price (item,amount,period), rental (customer,item,start,end), handover/return (contract,asset,condition), payment/approve_payment (contract,amount,method,reference,excess). Kata return berarti menerima kembali barang dari penyewa. Isi hanya data yang diberikan pengguna; jangan mengarang nama, harga, tanggal atau referensi. Gunakan rupiah bulat, period day/week/month. Isian yang kurang akan dilengkapi pengguna. Kontrak dapat dirujuk dengan nomor baris tabel. Untuk pertanyaan panduan, informasi, atau Excel, proposal harus null. Aplikasi menyediakan unduhan Excel untuk rincian sewa. Jangan menyatakan tindakan telah tersimpan atau pembayaran telah lunas. Pengguna harus memeriksa formulir dan menekan Simpan.`
+
+func parseChatReply(raw []byte) (string, *chatProposal, bool) {
+	input := strings.TrimSpace(string(raw))
+	input = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(input, "```json"), "```"))
+	if !strings.HasPrefix(input, "{") {
+		answer, ok := chatText(input, 6000)
+		return answer, nil, ok
+	}
+	var reply struct {
+		Answer   string        `json:"answer"`
+		Proposal *chatProposal `json:"proposal"`
+	}
+	if json.Unmarshal([]byte(input), &reply) != nil {
+		return "", nil, false
+	}
+	answer, ok := chatText(reply.Answer, 6000)
+	if !ok || reply.Proposal == nil {
+		return answer, nil, ok
+	}
+	p := reply.Proposal
+	if len(p.Fields) > 12 {
+		return "", nil, false
+	}
+	for k, v := range p.Fields {
+		if strings.TrimSpace(v) == "" {
+			delete(p.Fields, k)
+			continue
+		}
+		clean, ok := chatText(v, 200)
+		if !ok {
+			return "", nil, false
+		}
+		p.Fields[k] = clean
+	}
+	if p.Fields == nil {
+		p.Fields = map[string]string{}
+	}
+	return answer, p, true
+}
+
+// When the user explicitly starts a new operation, earlier turns must not
+// determine the form type or supply values from a different transaction.
+var explicitChatActions = []struct {
+	kind    string
+	pattern *regexp.Regexp
+}{
+	{"approve_payment", regexp.MustCompile(`(?i)^(?:sebagai pemilik,? )?(?:konfirmasi|setujui|sahkan)\b.{0,60}(?:pembayaran|bayar)`)},
+	{"payment", regexp.MustCompile(`(?i)^(?:ajukan|catat|buat|tambahkan|proses)\b.{0,30}pembayaran\b`)},
+	{"return", regexp.MustCompile(`(?i)^(?:terima|catat|proses)\b.{0,30}(?:pengembalian|kembali)\b`)},
+	{"handover", regexp.MustCompile(`(?i)^(?:serahkan|catat penyerahan|proses penyerahan)\b`)},
+	{"rental", regexp.MustCompile(`(?i)^(?:buat|catat|tambah(?:kan)?)\s+(?:draf |kontrak |transaksi )?(?:sewa|penyewaan)\b`)},
+	{"price", regexp.MustCompile(`(?i)^(?:buat|catat|tambah(?:kan)?)\s+(?:data )?tarif\b`)},
+	{"customer", regexp.MustCompile(`(?i)^(?:buat|catat|tambah(?:kan)?)\s+(?:data )?pelanggan\b`)},
+	{"item", regexp.MustCompile(`(?i)^(?:buat|catat|tambah(?:kan)?)\s+(?:data )?barang\b`)},
+}
+
+func explicitChatAction(message string) string {
+	for _, action := range explicitChatActions {
+		if action.pattern.MatchString(message) {
+			return action.kind
+		}
+	}
+	return ""
+}
+
+func proposalAllowed(kind string, sources []string, manage, owner bool) bool {
+	if !manage {
+		return false
+	}
+	switch kind {
+	case "customer", "item":
+		return true
+	case "price", "rental", "handover", "return":
+		return slices.Contains(sources, chatRental)
+	case "payment", "approve_payment":
+		return slices.Contains(sources, chatRental) && slices.Contains(sources, chatFinance) && (kind != "approve_payment" || owner)
+	}
+	return false
 }
 
 func writeChatAccessError(w http.ResponseWriter, err error) {
@@ -158,7 +285,12 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, configured := sandboxConfig(ws)
 	if r.Method == "GET" {
-		writeJSON(w, 200, map[string]any{"configured": configured, "sources": sources})
+		manage, err := s.hasPermission(tx, ws, subject, "manage_business_data")
+		if err != nil {
+			writeChatAccessError(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"configured": configured, "sources": sources, "can_manage_data": manage})
 		return
 	}
 	if !configured {
@@ -177,6 +309,19 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeChatAccessError(w, err)
 		return
 	}
+	var rentals []chatRentalRow
+	if slices.Contains(sources, chatRental) {
+		rentals, err = readChatRentals(ctx, tx, ws)
+		if err != nil {
+			writeChatAccessError(w, err)
+			return
+		}
+		details := make([]map[string]any, 0, len(rentals))
+		for idx, v := range rentals {
+			details = append(details, map[string]any{"nomor": idx + 1, "mulai": v.Start, "selesai": v.End, "status": v.Status, "nilai_disepakati": v.Amount, "mata_uang": v.Currency})
+		}
+		facts["rincian_20_kontrak_terbaru"] = details
+	}
 	raw, err := json.Marshal(facts)
 	if err != nil {
 		writeChatAccessError(w, err)
@@ -187,7 +332,12 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "Permintaan chat gagal dicatat.")
 		return
 	}
-	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana dan ringkas. Hanya data ringkasan berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw)}}
+	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana. Untuk pertanyaan sewa, jelaskan status, periode dan harga yang tersedia. Nomor kontrak dalam rincian merujuk ke nomor baris tabel yang ditampilkan bersama jawaban. Nama penyewa dan barang ditampilkan di tabel. Jumlah kontrak mencakup semua status. Sebut sedang disewa hanya untuk barang yang sudah diserahkan dan belum kembali. Nilai kosong berarti harga belum disepakati. Hanya data berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw) + proposalInstruction}}
+	kind := explicitChatAction(input.Message)
+	if kind != "" {
+		input.History = nil
+		messages[0]["content"] += " Permintaan terakhir memulai transaksi baru dengan proposal.kind=" + kind + ". Siapkan formulir tersebut. Gunakan hanya nilai dari pesan terakhir."
+	}
 	for _, question := range input.History {
 		messages = append(messages, map[string]string{"role": "user", "content": question})
 	}
@@ -197,10 +347,14 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeGatewayError(w, err)
 		return
 	}
-	text, ok := chatText(string(answer), 6000)
+	text, proposal, ok := parseChatReply(answer)
 	if !ok {
 		writeGatewayError(w, errModelFormat)
 		return
+	}
+	if kind != "" && (proposal == nil || proposal.Kind != kind) {
+		proposal = &chatProposal{Kind: kind, Fields: map[string]string{}}
+		text = "Periksa dan lengkapi isian untuk permintaan ini sebelum menyimpan."
 	}
 	// A role, module or login can be revoked while the router is answering.
 	tx2, err := beginTenantSnapshot(ctx, s.db, subject, ws)
@@ -230,5 +384,23 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, map[string]any{"answer": text, "sources": sources})
+	if proposal != nil {
+		manage, err := s.hasPermission(tx2, ws, subject, "manage_business_data")
+		if err != nil {
+			writeChatAccessError(w, err)
+			return
+		}
+		var owner bool
+		if proposal.Kind == "approve_payment" {
+			if err := tx2.QueryRowContext(ctx, "SELECT owner_subject_id=$2 FROM workspaces WHERE id=$1", ws, subject).Scan(&owner); err != nil {
+				writeChatAccessError(w, err)
+				return
+			}
+		}
+		if !proposalAllowed(proposal.Kind, current, manage, owner) {
+			proposal = nil
+			text = "Tindakan ini tidak tersedia untuk hak akses atau fitur yang aktif di usaha Anda."
+		}
+	}
+	writeJSON(w, 200, map[string]any{"answer": text, "sources": sources, "rentals": rentals, "proposal": proposal})
 }

@@ -28,6 +28,7 @@ const availableCards = computed(() => activationModules.flatMap(id => {
   return manifest ? [{ id, manifest, card: cards[id] }] : []
 }))
 const otherModules = computed(() => catalog.value.filter(item => !activationModules.some(id => id === item.id)))
+const stockVisible = useState<boolean>('stock-navigation', () => false)
 const confirming = ref<ActivationModule | null>(null)
 const activating = ref<ActivationModule | null>(null)
 let generation = 0
@@ -60,6 +61,7 @@ async function load() {
     navigateTo(loginUrl(route.fullPath))
     return
   }
+  stockVisible.value = false
   checking.value = false
   loading.value = true
   pageError.value = null
@@ -106,6 +108,7 @@ async function readState(id: ActivationModule) {
       card.readError = 'Status fitur tidak dapat dibaca.'
       return
     }
+    if (id === 'inventory.basic') stockVisible.value = data.status === 'active'
     card.installation = data
     card.activationError = null
   } catch (err) {

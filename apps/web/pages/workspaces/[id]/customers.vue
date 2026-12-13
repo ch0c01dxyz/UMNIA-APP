@@ -9,7 +9,7 @@ useHead({ title: 'Pelanggan — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
 interface CustomerRow { id: string, workspace_id: string, type: string, display_name: string, created_at: string, updated_at: string, deposit_minor?: string }
-interface CustomerList { items: CustomerRow[], can_adjust_deposit?: boolean }
+interface CustomerList { items: CustomerRow[], can_manage?: boolean, can_adjust_deposit?: boolean }
 
 const PAGE_LIMIT = 50
 const NAME_MAX_RUNES = 200
@@ -41,6 +41,8 @@ const loading = ref(false)
 const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
+const canManage = ref(false)
+const changeNotice = ref('')
 const items = ref<CustomerRow[]>([])
 const pageOffset = ref(0)
 const canAdjust = ref(false)
@@ -114,6 +116,8 @@ onMounted(async () => {
 
 watch([wsId, () => session?.token.value], async () => {
   items.value = []
+  canManage.value = false
+  changeNotice.value = ''
   workspace.value = null
   selected.value = review.value = null
   canAdjust.value = uncertain.value = adjustmentBusy.value = exporting.value = false
@@ -185,7 +189,14 @@ function showPage(list: CustomerList, offset: number) {
   items.value = list.items.slice(0, PAGE_LIMIT)
   pageOffset.value = offset
   hasMore.value = list.items.length > PAGE_LIMIT
+  canManage.value = list.can_manage === true
   canAdjust.value = list.can_adjust_deposit === true
+}
+
+async function changed(notice: string) {
+  changeNotice.value = notice
+  saved.value = null
+  await refreshListAfterSave(items.value.length === 1 ? Math.max(0, pageOffset.value - PAGE_LIMIT) : pageOffset.value)
 }
 
 async function changePage(offset: number) {
@@ -517,13 +528,13 @@ async function resendCreate() {
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave(reloadOffset)">Muat ulang daftar</button>
           </p>
-          <WorkspaceDataTable caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canAdjust ? [...exportHeaders, 'Tindakan'] : exportHeaders">
+          <WorkspaceDataTable caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canManage || canAdjust ? [...exportHeaders, 'Tindakan'] : exportHeaders">
             <template #tools>
               <button type="button" class="btn btn-secondary" :disabled="exporting || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
             </template>
             <tr v-for="c in items" :key="c.id">
               <td>{{ c.display_name }}</td><td class="deposit-value">{{ formatDeposit(c.deposit_minor) }}</td>
-              <td v-if="canAdjust"><button class="btn btn-secondary" type="button" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo<span class="sr-only"> {{ c.display_name }}</span></button></td>
+              <td v-if="canAdjust || canManage"><MasterRecordActions v-if="canManage" :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /><button v-if="canAdjust" class="btn btn-secondary" type="button" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo<span class="sr-only"> {{ c.display_name }}</span></button></td>
             </tr>
           </WorkspaceDataTable>
           <p v-if="!items.length && !reloadError" class="muted">Belum ada pelanggan.</p>
@@ -533,6 +544,7 @@ async function resendCreate() {
             <span aria-live="polite">Halaman {{ Math.floor(pageOffset / PAGE_LIMIT) + 1 }}</span>
             <button type="button" class="btn btn-secondary" :disabled="!hasMore || loadingMore || !!selected" @click="changePage(pageOffset + PAGE_LIMIT)">{{ loadingMore ? 'Memuat…' : 'Berikutnya' }}</button>
           </nav>
+          <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
           <p v-if="adjustmentNotice" class="alert alert-ok" role="status">{{ adjustmentNotice }}</p>
           <section v-if="selected" class="card deposit-editor" aria-labelledby="edit-saldo">
             <h3 id="edit-saldo" ref="editorHeading" tabindex="-1">Koreksi saldo · {{ selected.display_name }}</h3>

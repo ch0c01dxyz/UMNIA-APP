@@ -10,7 +10,7 @@ import (
 )
 
 func TestWorkspaceChatScope(t *testing.T) {
-	env := setupActivation(t, nil)
+	env := setupRental(t)
 	t.Setenv("UMNIA_AI_ROUTER_KEY", "fixture")
 	t.Setenv("UMNIA_AI_PILOT_WORKSPACE", env.wsB)
 	route := "/workspaces/" + env.wsA + "/ai-chat"
@@ -37,6 +37,9 @@ func TestWorkspaceChatScope(t *testing.T) {
 	if !slices.Contains(available, any(chatFees)) || !slices.Contains(available, any(chatFinance)) || slices.Contains(available, any(chatStock)) {
 		t.Fatal(available)
 	}
+	cust, item := seedDraftRefs(t, env, "chat-scope")
+	start, end := liveWindow()
+	seedDraftForHold(t, env, cust, item, start, end)
 	previous := sandboxHTTP
 	defer func() { sandboxHTTP = previous }()
 	var prompts []string
@@ -53,13 +56,21 @@ func TestWorkspaceChatScope(t *testing.T) {
 	if res["answer"] != "Belum ada kontrak." || len(prompts) != 1 {
 		t.Fatal(res)
 	}
+	rows := res["rentals"].([]any)
+	if len(rows) != 1 {
+		t.Fatal("missing contract details")
+	}
+	row := rows[0].(map[string]any)
+	if row["customer"] != "Pelanggan Rental" || row["item"] != "Barang Rental" || row["amount"] != nil || row["status"] != "Draf" {
+		t.Fatal("incorrect contract detail")
+	}
 	var payload struct {
 		Messages []struct{ Role, Content string }
 	}
 	if json.Unmarshal([]byte(prompts[0]), &payload) != nil || len(payload.Messages) != 3 || payload.Messages[0].Role != "system" || payload.Messages[1].Content != "Tolong lihat pengaturan." {
 		t.Fatal("incorrect chat context")
 	}
-	for _, value := range []string{env.wsA, env.wsB, env.mgrID, "uji@contoh.id", chatFees, chatStock} {
+	for _, value := range []string{env.wsA, env.wsB, env.mgrID, "Pelanggan Rental", "Barang Rental", "uji@contoh.id", chatFees, chatStock} {
 		if strings.Contains(prompts[0], value) {
 			t.Fatal("prompt exceeded manager scope")
 		}
@@ -93,5 +104,22 @@ func TestChatTextBoundsAndRedaction(t *testing.T) {
 	masked, ok := chatText("email a@example.com, token=abcdef, sk-1234567890, PIN saya 654321, kata sandi saya adalah ujirahasia", 1600)
 	if !ok || strings.Contains(masked, "example") || strings.Contains(masked, "abcdef") || strings.Contains(masked, "1234567890") || strings.Contains(masked, "654321") || strings.Contains(masked, "ujirahasia") {
 		t.Fatal("sensitive text survived")
+	}
+}
+
+func TestChatProposalAccess(t *testing.T) {
+	for message, want := range map[string]string{"Tambahkan barang bernama Tripod dengan SKU TRI": "item", "Catat pembayaran sewa": "payment", "Bagaimana cara menambah tarif?": "", "Terima pengembalian unit": "return", "Tampilkan rincian sewa dan ekspor Excel": ""} {
+		if got := explicitChatAction(message); got != want {
+			t.Fatalf("explicitChatAction(%q)=%q, want %q", message, got, want)
+		}
+	}
+
+	text, p, ok := parseChatReply([]byte(`{"answer":"Periksa formulir.","proposal":{"kind":"price","fields":{"amount":"10000","period":"day"}}}`))
+	if !ok || text == "" || p == nil || p.Fields["amount"] != "10000" {
+		t.Fatal("valid rate proposal was lost")
+	}
+	sources := []string{chatRental, chatFinance}
+	if !proposalAllowed("payment", sources, true, false) || proposalAllowed("approve_payment", sources, true, false) || proposalAllowed("payment", []string{chatRental}, true, true) || proposalAllowed("customer", sources, false, true) || proposalAllowed("arbitrary_api", sources, true, true) {
+		t.Fatal("invalid action scope")
 	}
 }

@@ -141,7 +141,7 @@ func (s *server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 		Role  string `json:"role"`
 	}
-	if err := decodeJSON(r, &body); err != nil || validateEmail(body.Email) != nil || body.Role == "" {
+	if err := decodeJSON(r, &body); err != nil || validateEmail(body.Email) != nil || !staffRole(body.Role) {
 		writeError(w, http.StatusBadRequest, "email dan role wajib valid")
 		return
 	}
@@ -204,10 +204,14 @@ func (s *server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var role string
-	err := s.db.QueryRow(`SELECT app.accept_invite($1, $2, $3)`, body.WorkspaceID, subject, hashToken(body.Token)).Scan(&role)
+	err := s.db.QueryRow(`SELECT app.accept_new_staff_invite($1, $2, $3)`, body.WorkspaceID, subject, hashToken(body.Token)).Scan(&role)
 	if err != nil {
 		if strings.Contains(err.Error(), "does not match") {
 			writeError(w, http.StatusForbidden, "undangan ini bukan untuk akun ini")
+			return
+		}
+		if strings.Contains(err.Error(), "membership already exists") {
+			writeError(w, http.StatusConflict, "Akun ini sudah terdaftar. Pemilik dapat mengubah akses melalui menu Anggota.")
 			return
 		}
 		writeError(w, http.StatusConflict, "undangan tidak valid, kedaluwarsa, atau sudah dipakai")
@@ -217,10 +221,12 @@ func (s *server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 }
 
 type memberRow struct {
-	SubjectID string `json:"subject_id"`
-	Email     string `json:"email"`
-	Status    string `json:"status"`
-	Role      string `json:"role"`
+	DisplayName string `json:"display_name"`
+	Revision    int64  `json:"revision"`
+	SubjectID   string `json:"subject_id"`
+	Email       string `json:"email"`
+	Status      string `json:"status"`
+	Role        string `json:"role"`
 }
 
 func (s *server) handleListMembers(w http.ResponseWriter, r *http.Request) {
@@ -258,7 +264,7 @@ func (s *server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := tx.QueryContext(r.Context(),
-		`SELECT m.subject_id, s.email, m.status, COALESCE(mr.role, '')
+		`SELECT m.subject_id, s.email, m.status, m.display_name, m.revision, COALESCE(mr.role, '')
 		 FROM workspace_memberships m
 		 JOIN identity_subjects s ON s.id = m.subject_id
 		 LEFT JOIN membership_roles mr ON mr.workspace_id = m.workspace_id AND mr.subject_id = m.subject_id
@@ -271,7 +277,7 @@ func (s *server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 	members := []memberRow{}
 	for rows.Next() {
 		var m memberRow
-		if err := rows.Scan(&m.SubjectID, &m.Email, &m.Status, &m.Role); err != nil {
+		if err := rows.Scan(&m.SubjectID, &m.Email, &m.Status, &m.DisplayName, &m.Revision, &m.Role); err != nil {
 			writeError(w, http.StatusInternalServerError, "daftar anggota gagal dibaca")
 			return
 		}

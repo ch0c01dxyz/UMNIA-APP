@@ -234,8 +234,8 @@ func TestPriceFreshSchema(t *testing.T) {
 	).Scan(&cols); err != nil {
 		t.Fatalf("baca kolom price_versions: %v", err)
 	}
-	if cols != "id,workspace_id,catalog_item_id,price_list_id,client_request_id,valid_from,valid_to,recorded_at,amount_minor,currency,billing_period" {
-		t.Fatalf("kolom price_versions: want id,workspace_id,catalog_item_id,price_list_id,client_request_id,valid_from,valid_to,recorded_at,amount_minor,currency,billing_period, got %s", cols)
+	if cols != "id,workspace_id,catalog_item_id,price_list_id,client_request_id,valid_from,valid_to,recorded_at,amount_minor,currency,billing_period,retired_at" {
+		t.Fatalf("kolom price_versions: want id,workspace_id,catalog_item_id,price_list_id,client_request_id,valid_from,valid_to,recorded_at,amount_minor,currency,billing_period,retired_at, got %s", cols)
 	}
 	// Hak efektif runtime: SELECT/INSERT boleh; UPDATE/DELETE/
 	// TRUNCATE tidak.
@@ -1641,5 +1641,70 @@ func TestPriceFiniteBoundsRerunRejectsInvalid(t *testing.T) {
 	afterOK, ok := readPrice(t, boot, ws, priceOK)
 	if !ok || !reflect.DeepEqual(beforeOK, afterOK) {
 		t.Fatalf("baris finite sesudah rerun valid: want tidak berubah %v, got %v (ok=%v)", beforeOK, afterOK, ok)
+	}
+}
+
+func TestWorkspaceRateChanges(t *testing.T) {
+	env := setupPrice(t)
+	_, item := seedAssetRefs(t, env, "RATE-MANAGE")
+	base := "/workspaces/" + env.wsA
+	original := map[string]string{"amount_minor": "12000", "currency": "IDR", "billing_period": "day"}
+	code, created := createPrice(t, env.srv, env.wsA, item, env.ownerToken, "rate-crud", original)
+	if code != 201 {
+		t.Fatalf("create: %d %v", code, created)
+	}
+	id := created["id"].(string)
+	path := base + "/catalog/items/" + item + "/prices/" + id
+	beforeEdit := dbCutoff(t, env.boot)
+	assertQuote := func(at time.Time, want string) {
+		t.Helper()
+		tx := tenantTx(t, testDB(t), env.wsA, env.ownerID)
+		defer tx.Rollback()
+		got, err := effectivePrice(tx, env.wsA, item, at)
+		if want == "" && err == sql.ErrNoRows {
+			return
+		}
+		if err != nil || got.ID != want {
+			t.Fatalf("effective price: want %q, got %q (%v)", want, got.ID, err)
+		}
+	}
+	code, list := doJSON(t, env.srv, "GET", base+"/prices?limit=1", env.cashToken, nil)
+	if code != 200 || list["can_manage"] != false || len(list["items"].([]any)) != 1 {
+		t.Fatalf("list: %d %v", code, list)
+	}
+	if code, _ := doJSON(t, env.srv, "POST", path+"/remove", env.cashToken, map[string]string{}); code != 403 {
+		t.Fatalf("cashier remove: %d", code)
+	}
+	if code, _ := doJSON(t, env.srv, "GET", base+"/prices", env.otherToken, nil); code != 403 {
+		t.Fatalf("foreign workspace: %d", code)
+	}
+	edit := map[string]string{"amount_minor": "52000", "currency": "IDR", "billing_period": "week"}
+	code, changed := doJSON(t, env.srv, "POST", path+"/edit", env.mgrToken, edit)
+	if code != 200 {
+		t.Fatalf("edit: %d %v", code, changed)
+	}
+	newID := changed["replacement_id"].(string)
+	afterEdit := dbCutoff(t, env.boot)
+	assertQuote(beforeEdit, id)
+	assertQuote(afterEdit, newID)
+	code, rows := listPrices(t, env.srv, env.wsA, item, env.ownerToken, "")
+	if code != 200 || len(rows["items"].([]any)) != 1 || rows["items"].([]any)[0].(map[string]any)["id"] != newID {
+		t.Fatalf("list after edit: %d %v", code, rows)
+	}
+	code, replay := createPrice(t, env.srv, env.wsA, item, env.ownerToken, "rate-crud", original)
+	if code != 200 || replay["id"] != id || replay["amount_minor"] != "12000" {
+		t.Fatalf("original immutable: %d %v", code, replay)
+	}
+	if code, _ := doJSON(t, env.srv, "POST", path+"/edit", env.ownerToken, edit); code != 404 {
+		t.Fatalf("stale edit: %d", code)
+	}
+	if code, b := doJSON(t, env.srv, "POST", base+"/catalog/items/"+item+"/prices/"+newID+"/remove", env.ownerToken, map[string]string{}); code != 200 {
+		t.Fatalf("remove: %d %v", code, b)
+	}
+	assertQuote(afterEdit, newID)
+	assertQuote(dbCutoff(t, env.boot), "")
+	code, list = doJSON(t, env.srv, "GET", base+"/prices", env.ownerToken, nil)
+	if code != 200 || len(list["items"].([]any)) != 0 {
+		t.Fatalf("list after retirement: %d %v", code, list)
 	}
 }

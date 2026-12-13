@@ -3311,11 +3311,11 @@ test.describe.serial('alur pemilik', () => {
   })
 
   test('tarif: 51 baris riwayat + simpan dan replay reset ke halaman 1 + muat semua', async ({ page }) => {
-    const token = await apiToken(page.request, ownerEmail)
-    await seedItems(page.request, wsPrices, token, 1, 'TRF-51')
-    const item = await catalogItemBySku(page, wsPrices, 'TRF-51-1')
-    await seedPrices(page.request, wsPrices, token, item.id, 51)
-    await gotoAuthed(page, `/workspaces/${wsPrices}/prices`, ownerEmail)
+    const { ws, token, email } = await r1Setup(page, 'price-page-wib')
+    await seedItems(page.request, ws, token, 1, 'TRF-51')
+    const item = await catalogItemBySku(page, ws, 'TRF-51-1', email)
+    await seedPrices(page.request, ws, token, item.id, 51)
+    await gotoAuthed(page, `/workspaces/${ws}/prices`, email)
     await selectField(page, 'Barang').selectOption(item.id)
     await expect(listItems(page)).toHaveCount(50)
     await expect(listItems(page).first()).toContainText('1 Januari 2040, pukul 07.00 WIB')

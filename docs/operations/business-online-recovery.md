@@ -45,4 +45,15 @@ This is an on-demand logical backup at the dump snapshot time. Later transaction
 
 ## QA evidence
 
-On 13 December 2026 the Windows Compose drill downloaded the encrypted release asset from GitHub, checked it against its local receipt, decrypted it locally and restored it into a fresh database. All 37 user tables matched the source by row count and row-content digest (3,406 rows). Download, verification, decryption and database restoration took 3.15 seconds for the 453,298-byte ciphertext. This measures a small QA archive with existing PostgreSQL roles on the same cluster. Linux instructions have not yet been exercised for this drill.
+On 13 December 2026 the Windows Compose drill downloaded the encrypted release asset from GitHub, checked it against its local receipt, decrypted it locally and restored it into a fresh database. All 37 user tables matched the source by row count and row-content digest (3,406 rows). Download, verification, decryption and database restoration took 3.15 seconds for the 453,298-byte ciphertext. This measures a small QA archive with existing PostgreSQL roles on the same cluster. The native PostgreSQL restore on Ubuntu is recorded below.
+
+
+### Native PostgreSQL and point-in-time recovery
+
+On 13 December 2026 a second drill downloaded the same private GitHub asset and verified its SHA-256 against the Windows operator's local receipt. The operator host decrypted the stream and sent it over host-key-verified SSH directly to PostgreSQL 16.16 on the Ubuntu 24.04 QA VM. The age identity stayed on Windows. This exercises a native Linux database destination; the standalone Linux key-management and GitHub CLI setup above was not exercised.
+
+The drill created a disposable PostgreSQL cluster with a private Unix socket and no TCP listener. It provisioned role names without login privileges for restoring database ownership and grants. The restore of 37 business tables (3,406 rows) took 1.66 seconds from decryption to completion of pg_restore. Download, cluster setup and verification are outside that timing.
+
+To test PostgreSQL point-in-time recovery, the drill took a physical base backup, committed a QA marker, created a named WAL restore point, then committed a second marker. After archiving WAL it stopped the original disposable cluster and recovered the base backup through the named point. The first marker was present and the later marker absent. Row counts and row-content digests for all 37 business tables matched the values recorded before the exercise. Both temporary clusters and their WAL were removed.
+
+The GitHub archive contains a logical snapshot. The base backup and WAL used for point-in-time recovery were generated locally for this drill. Production WAL archiving, retention and off-host recovery of WAL remain separate release work.

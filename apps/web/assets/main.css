@@ -122,7 +122,7 @@ ul.plain li, ol.plain li { margin: 0.375rem 0; }
 :root {
   color-scheme: light;
   --canvas: var(--color-slate-50); --surface: #fff; --wash: var(--color-slate-100); --line: var(--color-slate-200);
-  --ink: var(--color-slate-950); --muted: var(--color-slate-600); --link: var(--color-orange-800); --action: var(--color-orange-700);
+  --ink: var(--color-slate-950); --muted: var(--color-slate-600); --link: var(--color-orange-800); --action: var(--color-orange-800);
   --on-action: #fff; --accent: var(--color-orange-600); --warm: var(--color-orange-50);
   --ok: var(--color-emerald-800); --ok-bg: var(--color-emerald-50); --danger: var(--color-red-800); --danger-bg: var(--color-red-50);
   --shadow: 0 6px 22px rgb(66 45 25 / .06);
@@ -304,3 +304,4 @@ main.auth-page h1::before {
   background: var(--accent);
   margin-bottom: 1rem;
 }
+

@@ -43,6 +43,28 @@ To restore an earlier backup, use the tag from its local JSON receipt. Use a fre
 
 This is an on-demand logical backup at the dump snapshot time. Later transactions require a later backup or a separate WAL recovery procedure. Restoring individual modules into a live workspace follows the [module backup guide](module-backup.md).
 
+## Apply the retention period from the local Admin panel
+
+A locally enrolled Admin sets the period under **Cadangan online → Atur masa simpan cadangan**. The initial value is 7 days. The runner reads the current policy from the local Admin database when retention is requested. Provision a dedicated login on that database after migration 023, using the normal protected password setup. Grant it membership in `umnia_backup_policy_reader`. The login only needs to connect and call `admin_backup_policy.retention_days()`. Keep its password in the PostgreSQL password file available to the account running the Admin-side psql command.
+
+On Windows Compose, use the name of the **Admin PostgreSQL container** for the policy lookup. The business database options remain the ones used for backup.
+
+~~~powershell
+$policy = @('--admin-user','umnia_backup_reader','--admin-container','YOUR_ADMIN_POSTGRES_CONTAINER')
+python scripts/business_online_backup.py preview-retention @options --database umnia_e2e @policy
+python scripts/business_online_backup.py backup @options --database umnia_e2e @policy --apply-retention
+~~~
+
+On native Linux, select the loopback port of the Admin PostgreSQL installation.
+
+~~~bash
+policy=(--admin-user umnia_backup_reader --admin-port YOUR_ADMIN_POSTGRES_PORT)
+python3 scripts/business_online_backup.py preview-retention "${options[@]}" --database umnia_e2e "${policy[@]}"
+python3 scripts/business_online_backup.py backup "${options[@]}" --database umnia_e2e "${policy[@]}" --apply-retention
+~~~
+
+The preview is read-only. Use the second command in the existing backup job to apply retention after a new encrypted dump is verified. Cleanup targets expired encrypted dump assets with matching local receipts for that backup source. Release records, local keys, receipts, legacy archives, physical base backups and WAL remain available. A shorter period can make more assets eligible on the next successful run.
+
 ## QA evidence
 
 On 13 December 2026 the Windows Compose drill downloaded the encrypted release asset from GitHub, checked it against its local receipt, decrypted it locally and restored it into a fresh database. All 37 user tables matched the source by row count and row-content digest (3,406 rows). Download, verification, decryption and database restoration took 3.15 seconds for the 453,298-byte ciphertext. This measures a small QA archive with existing PostgreSQL roles on the same cluster. The native PostgreSQL restore on Ubuntu is recorded below.

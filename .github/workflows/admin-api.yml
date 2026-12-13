@@ -2,6 +2,8 @@ name: Admin API
 on:
   push:
     paths: &paths
+      - 'scripts/business_online_backup.py'
+      - 'scripts/test_business_backup_retention.py'
       - 'services/admin-api/**'
       - 'apps/web/tests/admin-recovery-browser.mjs'
       - 'apps/web/tests/admin-initial-browser.mjs'
@@ -34,6 +36,8 @@ jobs:
       COMPOSE_PROJECT_NAME: admin-smoke
     steps:
       - uses: actions/checkout@v4
+      - name: Check encrypted backup retention
+        run: python3 -m unittest discover -s scripts -p test_business_backup_retention.py
       - uses: actions/setup-go@v5
         with:
           go-version-file: services/admin-api/go.mod
@@ -79,6 +83,7 @@ jobs:
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/password_key_enrollment.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/signin.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/password_key_signin.sql
+          "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/backup_policy_reader.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/targeted_password_key_recovery.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/single_key_loss.sql
           "${bootstrap_sql[@]}" -v issuer_host=postgres-admin < services/admin-api/tests/self_key_loss.sql
@@ -128,6 +133,7 @@ jobs:
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/password_key_enrollment.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/signin.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/password_key_signin.sql
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/backup_policy_reader.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/targeted_password_key_recovery.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/single_key_loss.sql
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -v issuer_host=127.0.0.1 -d umnia_admin < services/admin-api/tests/self_key_loss.sql

@@ -2,6 +2,8 @@ name: Admin API
 on:
   push:
     paths: &paths
+      - 'scripts/business_online_backup.py'
+      - 'scripts/test_business_backup_retention.py'
       - 'services/admin-api/**'
       - 'apps/web/tests/admin-recovery-browser.mjs'
       - 'apps/web/tests/admin-initial-browser.mjs'
@@ -34,6 +36,8 @@ jobs:
       COMPOSE_PROJECT_NAME: admin-smoke
     steps:
       - uses: actions/checkout@v4
+      - name: Check encrypted backup retention
+        run: python3 -m unittest discover -s scripts -p test_business_backup_retention.py
       - uses: actions/setup-go@v5
         with:
           go-version-file: services/admin-api/go.mod

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
-useHead({ title: 'Workspace saya — UMNIA' })
+useHead({ title: 'Usaha saya — UMNIA' })
 
 const session = useNuxtApp().$session ?? null
 const workspaces = ref<{ id: string, name: string }[]>([])
@@ -45,11 +45,11 @@ onMounted(() => {
 
 <template>
   <main id="konten" class="page directory">
-    <h1>Workspace saya</h1>
-    <p class="muted">Pilih usaha untuk membuka berandanya.</p>
-    <p v-if="loading" role="status">Memuat workspace…</p>
+    <h1>Usaha saya</h1>
+    <p class="muted">Pilih nama usaha untuk melihat anggota, fitur, dan catatan usahanya.</p>
+    <p v-if="loading" role="status">Memuat daftar usaha…</p>
     <div v-else-if="failed" class="alert" role="alert">
-      <p>Daftar workspace belum dapat dimuat.</p>
+      <p>Daftar usaha belum dapat dimuat.</p>
       <button type="button" class="btn" @click="attempt++">Coba lagi</button>
     </div>
     <ul v-else-if="workspaces.length" class="directory-list">
@@ -59,7 +59,7 @@ onMounted(() => {
         </NuxtLink>
       </li>
     </ul>
-    <p v-else>Anda belum memiliki workspace aktif. Buat workspace atau terima undangan dari pemilik usaha.</p>
+    <p v-else>Belum ada usaha yang terhubung ke akun Anda. Jika Anda pemiliknya, pilih Tambah usaha. Jika Anda pegawai, minta undangan dari pemilik atau manajer.</p>
   </main>
 </template>
 

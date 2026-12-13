@@ -165,7 +165,7 @@ async function verifyInvalidRoutes(fixtures: NavigationFixtures, page: Page): Pr
   const resumed = observeReads(page, true)
   await fixtures.submitLogin(fixtures.helpers, page, email)
   await expect(page).toHaveURL('/workspaces/new')
-  await expect(page.getByLabel('Nama workspace')).toBeVisible()
+  await expect(page.getByLabel('Nama usaha')).toBeVisible()
   await resumed.check()
   resumed.stop()
 }

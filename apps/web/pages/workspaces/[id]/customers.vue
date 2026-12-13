@@ -468,13 +468,67 @@ async function resendCreate() {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <section class="card" aria-labelledby="list-heading">
+          <div class="directory-heading">
+            <h2 id="list-heading">Daftar pelanggan</h2>
+            <a class="btn btn-secondary" href="#add-heading">Tambah pelanggan</a>
+          </div>
+          <p v-if="reloadError" class="alert" role="alert">
+            {{ reloadError }}
+            <button type="button" class="btn btn-secondary" @click="refreshListAfterSave(reloadOffset)">Muat ulang daftar</button>
+          </p>
+          <WorkspaceDataTable directory caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canManage ? [...exportHeaders, 'Tindakan'] : exportHeaders">
+            <template #tools>
+              <button type="button" class="btn btn-secondary" :disabled="exporting || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
+            </template>
+            <tr v-for="c in items" :key="c.id">
+              <td data-label="Nama pelanggan" class="record-name">{{ c.display_name }}</td>
+              <td data-label="Saldo deposit" class="deposit-value">
+                <div class="deposit-cell">
+                  <strong>{{ formatDeposit(c.deposit_minor) }}</strong>
+                  <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button>
+                </div>
+              </td>
+              <td data-label="Tindakan" v-if="canManage"><MasterRecordActions :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /></td>
+            </tr>
+          </WorkspaceDataTable>
+          <p v-if="!items.length && !reloadError" class="muted">Belum ada pelanggan.</p>
+          <p v-if="exportError || loadMoreError" class="alert" role="alert">{{ exportError || loadMoreError }}</p>
+          <nav v-if="items.length || pageOffset" class="customer-paging" aria-label="Halaman daftar pelanggan">
+            <button type="button" class="btn btn-secondary" :disabled="!pageOffset || loadingMore || !!selected" @click="changePage(pageOffset - PAGE_LIMIT)">Sebelumnya</button>
+            <span aria-live="polite">Halaman {{ Math.floor(pageOffset / PAGE_LIMIT) + 1 }}</span>
+            <button type="button" class="btn btn-secondary" :disabled="!hasMore || loadingMore || !!selected" @click="changePage(pageOffset + PAGE_LIMIT)">{{ loadingMore ? 'Memuat…' : 'Berikutnya' }}</button>
+          </nav>
+          <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
+          <p v-if="adjustmentNotice" class="alert alert-ok" role="status">{{ adjustmentNotice }}</p>
+          <section v-if="selected" class="card deposit-editor" aria-labelledby="edit-saldo">
+            <h3 id="edit-saldo" ref="editorHeading" tabindex="-1">Koreksi saldo · {{ selected.display_name }}</h3>
+            <p>Saldo deposit saat ini <strong>{{ formatDeposit(selected.deposit_minor) }}</strong></p>
+            <p v-if="adjustmentError" class="alert" role="alert">{{ adjustmentError }}</p>
+            <form v-if="!review && canAdjust" @submit.prevent="reviewAdjustment">
+              <div class="field"><label for="deposit-direction">Jenis koreksi</label><select id="deposit-direction" v-model="direction"><option value="credit">Tambah saldo</option><option value="debit">Kurangi saldo</option></select></div>
+              <div class="field"><label for="deposit-amount">Jumlah koreksi (Rp)</label><input id="deposit-amount" v-model="amount" required maxlength="25" inputmode="numeric" placeholder="Contoh: 20.000"></div>
+              <div class="field"><label for="deposit-reason">Alasan koreksi</label><textarea id="deposit-reason" v-model="reason" required maxlength="300" rows="2"></textarea></div>
+              <button class="btn">Periksa koreksi</button>
+            </form>
+            <div v-if="review">
+              <h4 ref="reviewHeading" tabindex="-1">Konfirmasi koreksi deposit</h4>
+              <p>{{ review.direction === 'credit' ? 'Tambah' : 'Kurangi' }} saldo sebesar <strong>{{ formatDeposit(review.amount_minor) }}</strong>. Alasan: {{ review.reason }}</p>
+              <p>Koreksi ini akan dicatat dalam riwayat saldo pelanggan.</p>
+              <button type="button" class="btn" :disabled="adjustmentBusy" @click="saveAdjustment">{{ adjustmentBusy ? 'Menyimpan…' : uncertain ? 'Periksa kembali koreksi yang sama' : 'Simpan koreksi' }}</button>
+              <button v-if="!uncertain" class="btn btn-secondary" type="button" :disabled="adjustmentBusy" @click="review = null">Ubah isian</button>
+            </div>
+            <button v-if="!uncertain" class="btn btn-secondary" type="button" :disabled="adjustmentBusy" @click="selected = null">Tutup koreksi</button>
+          </section>
+        </section>
+
         <section class="card" aria-labelledby="add-heading">
-          <h2 id="add-heading">Tambah pelanggan</h2>
+          <h2 id="add-heading" tabindex="-1">Tambah pelanggan</h2>
           <p class="small muted">
-            Penambahan memerlukan izin pengelolaan; izin diperiksa saat menyimpan.
+            Masukkan nama yang biasa digunakan pelanggan saat menyewa.
           </p>
           <div v-if="formDenied" ref="formAlert" class="alert" role="alert" tabindex="-1">
             <p>{{ formDenied }}</p>
@@ -521,61 +575,13 @@ async function resendCreate() {
             </p>
           </div>
         </section>
-
-        <section class="card" aria-labelledby="list-heading">
-          <h2 id="list-heading">Daftar pelanggan</h2>
-          <p v-if="reloadError" class="alert" role="alert">
-            {{ reloadError }}
-            <button type="button" class="btn btn-secondary" @click="refreshListAfterSave(reloadOffset)">Muat ulang daftar</button>
-          </p>
-          <WorkspaceDataTable caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canManage ? [...exportHeaders, 'Tindakan'] : exportHeaders">
-            <template #tools>
-              <button type="button" class="btn btn-secondary" :disabled="exporting || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
-            </template>
-            <tr v-for="c in items" :key="c.id">
-              <td>{{ c.display_name }}</td>
-              <td class="deposit-value">
-                {{ formatDeposit(c.deposit_minor) }}
-                <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button>
-              </td>
-              <td v-if="canManage"><MasterRecordActions :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /></td>
-            </tr>
-          </WorkspaceDataTable>
-          <p v-if="!items.length && !reloadError" class="muted">Belum ada pelanggan.</p>
-          <p v-if="exportError || loadMoreError" class="alert" role="alert">{{ exportError || loadMoreError }}</p>
-          <nav v-if="items.length || pageOffset" class="customer-paging" aria-label="Halaman daftar pelanggan">
-            <button type="button" class="btn btn-secondary" :disabled="!pageOffset || loadingMore || !!selected" @click="changePage(pageOffset - PAGE_LIMIT)">Sebelumnya</button>
-            <span aria-live="polite">Halaman {{ Math.floor(pageOffset / PAGE_LIMIT) + 1 }}</span>
-            <button type="button" class="btn btn-secondary" :disabled="!hasMore || loadingMore || !!selected" @click="changePage(pageOffset + PAGE_LIMIT)">{{ loadingMore ? 'Memuat…' : 'Berikutnya' }}</button>
-          </nav>
-          <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
-          <p v-if="adjustmentNotice" class="alert alert-ok" role="status">{{ adjustmentNotice }}</p>
-          <section v-if="selected" class="card deposit-editor" aria-labelledby="edit-saldo">
-            <h3 id="edit-saldo" ref="editorHeading" tabindex="-1">Koreksi saldo · {{ selected.display_name }}</h3>
-            <p>Saldo deposit saat ini <strong>{{ formatDeposit(selected.deposit_minor) }}</strong></p>
-            <p v-if="adjustmentError" class="alert" role="alert">{{ adjustmentError }}</p>
-            <form v-if="!review && canAdjust" @submit.prevent="reviewAdjustment">
-              <div class="field"><label for="deposit-direction">Jenis koreksi</label><select id="deposit-direction" v-model="direction"><option value="credit">Tambah saldo</option><option value="debit">Kurangi saldo</option></select></div>
-              <div class="field"><label for="deposit-amount">Jumlah koreksi (Rp)</label><input id="deposit-amount" v-model="amount" required maxlength="25" inputmode="numeric" placeholder="Contoh: 20.000"></div>
-              <div class="field"><label for="deposit-reason">Alasan koreksi</label><textarea id="deposit-reason" v-model="reason" required maxlength="300" rows="2"></textarea></div>
-              <button class="btn">Periksa koreksi</button>
-            </form>
-            <div v-if="review">
-              <h4 ref="reviewHeading" tabindex="-1">Konfirmasi koreksi deposit</h4>
-              <p>{{ review.direction === 'credit' ? 'Tambah' : 'Kurangi' }} saldo sebesar <strong>{{ formatDeposit(review.amount_minor) }}</strong>. Alasan: {{ review.reason }}</p>
-              <p>Koreksi ini akan dicatat dalam riwayat saldo pelanggan.</p>
-              <button type="button" class="btn" :disabled="adjustmentBusy" @click="saveAdjustment">{{ adjustmentBusy ? 'Menyimpan…' : uncertain ? 'Periksa kembali koreksi yang sama' : 'Simpan koreksi' }}</button>
-              <button v-if="!uncertain" class="btn btn-secondary" type="button" :disabled="adjustmentBusy" @click="review = null">Ubah isian</button>
-            </div>
-            <button v-if="!uncertain" class="btn btn-secondary" type="button" :disabled="adjustmentBusy" @click="selected = null">Tutup koreksi</button>
-          </section>
-        </section>
       </template>
     </template>
   </main>
 </template>
 
 <style scoped>
+.deposit-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; }
 .deposit-value { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .customer-paging { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .75rem; margin-top: 1rem; }
 .customer-paging .btn, td .btn { margin: 0; }

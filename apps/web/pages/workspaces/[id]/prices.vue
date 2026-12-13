@@ -19,6 +19,8 @@ import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
 useHead({ title: 'Tarif — UMNIA' })
 
+import { formatRateTime, parseRateTime, rateTimePreview } from '~/lib/rateTime'
+
 interface Workspace { id: string, name: string, owner_subject_id: string }
 interface PriceRow { item_label?: string, id: string, workspace_id: string, catalog_item_id: string, price_list_id: string, client_request_id: string, valid_from: string, valid_to: string | null, billing_period: BillingPeriod, amount_minor: string, currency: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
@@ -30,30 +32,6 @@ const MAX_AMOUNT = 9223372036854775807n
 const ITEM_INACTIVE = 'barang tidak aktif'
 const KEY_MISMATCH = 'kunci idempotency sudah dipakai untuk permintaan yang berbeda'
 const OVERLAP = 'interval harga bertabrakan'
-
-// Waktu masuk: datetime-local "YYYY-MM-DDTHH:mm" ditafsir sebagai UTC.
-// Konstruktor Date(y, m, d) dan Date.UTC(y, ...) memperlakukan tahun
-// 0-99 sebagai 1900+ (jebakan klasik); selalu bangun dari epoch lalu
-// setUTCFullYear, dan verifikasi pulang-pergi (round-trip) supaya tanggal
-// kalender yang tidak nyata (mis. 30 Feb) ditolak, bukan digeser.
-const DATETIME_LOCAL_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
-function parseDateTimeLocal(s: string): { micros: bigint, iso: string } | null {
-  const m = DATETIME_LOCAL_RE.exec(s)
-  if (!m) return null
-  const y = Number(m[1])
-  const mo = Number(m[2])
-  const d = Number(m[3])
-  const h = Number(m[4])
-  const mi = Number(m[5])
-  if (y < 1 || y > 9999 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null
-  const dt = new Date(0)
-  dt.setUTCFullYear(y, mo - 1, d)
-  dt.setUTCHours(h, mi, 0, 0)
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d ||
-    dt.getUTCHours() !== h || dt.getUTCMinutes() !== mi) return null
-  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00Z`
-  return { micros: BigInt(dt.getTime()) * 1000n, iso }
-}
 
 // Waktu server: RFC3339 UTC persis seperti dikembalikan (termasuk detik
 // dan mikrodetik bila ada), diubah ke mikrodetik epoch untuk perbandingan
@@ -88,6 +66,14 @@ function parseServerInstant(s: string): bigint | null {
 
 // Jumlah: string kanonis "0" atau [1-9][0-9]*, tanpa spasi/tanda/pecahan/
 // eksponen, paling besar MaxInt64. BigInt menjaga ketepatan di atas 2^53.
+function scheduleError(message: string): string {
+  if (message.includes('valid_to')) return 'Tanggal berakhir harus sesudah tanggal mulai. Periksa kembali tanggal dan jamnya.'
+  if (message.includes('valid_from')) return message.includes('masa lalu')
+    ? 'Tanggal mulai tidak boleh di masa lalu. Pilih waktu mulai berikutnya.'
+    : 'Periksa kembali tanggal dan jam mulai.'
+  return message
+}
+
 function amountProblem(s: string): 'empty' | 'format' | 'range' | null {
   if (s === '') return 'empty'
   if (!/^(0|[1-9][0-9]*)$/.test(s)) return 'format'
@@ -750,7 +736,7 @@ async function submitCreate(resend = false) {
       // panel tak diketahui dan kirim biasa tetap terkunci.
       if (err instanceof ApiError && (err.status === 400 || err.status === 403 || err.status === 404 || err.status === 409)) {
         if (err.status === 409 && err.message === ITEM_INACTIVE) itemArchived.value = true
-        replayError.value = err.message
+        replayError.value = scheduleError(err.message)
         unknownOutcome.value = true
         await nextTick()
         if (!stalePost(gen)) formAlert.value?.focus()
@@ -784,14 +770,14 @@ async function submitCreate(resend = false) {
     itemError.value = ITEM_INACTIVE
     if (!firstBad) firstBad = itemSelect.value
   }
-  const fromParsed = scheduled.value ? parseDateTimeLocal(fromRaw) : null
+  const fromParsed = scheduled.value ? parseRateTime(fromRaw) : null
   if (scheduled.value && !fromParsed) {
-    fromError.value = fromRaw === '' ? 'Tanggal mulai wajib diisi' : 'Tanggal mulai (UTC) tidak valid — gunakan tanggal dan jam menit yang benar'
+    fromError.value = fromRaw === '' ? 'Tanggal mulai wajib diisi' : 'Tanggal mulai tidak valid. Pilih tanggal, jam, dan menit dalam WIB.'
     if (!firstBad) firstBad = fromInput.value
   }
-  const toParsed = scheduled.value ? parseDateTimeLocal(toRaw) : null
+  const toParsed = scheduled.value ? parseRateTime(toRaw) : null
   if (scheduled.value && !toParsed) {
-    toError.value = toRaw === '' ? 'Tanggal berakhir wajib diisi' : 'Tanggal berakhir (UTC) tidak valid — gunakan tanggal dan jam menit yang benar'
+    toError.value = toRaw === '' ? 'Tanggal berakhir wajib diisi' : 'Tanggal berakhir tidak valid. Pilih tanggal, jam, dan menit dalam WIB.'
     if (!firstBad) firstBad = toInput.value
   } else if (fromParsed && toParsed && toParsed.micros <= fromParsed.micros) {
     toError.value = 'Tanggal berakhir harus sesudah tanggal mulai'
@@ -869,12 +855,12 @@ async function submitCreate(resend = false) {
     if (err instanceof ApiError && err.status === 400) {
       attempt.value = null
       const msg = err.message
-      if (msg.includes('valid_from')) {
-        fromError.value = msg
+      if (msg.includes('valid_from') && !msg.includes('valid_to')) {
+        fromError.value = scheduleError(msg)
         await nextTick()
         if (!stalePost(gen)) fromInput.value?.focus()
       } else if (msg.includes('valid_to')) {
-        toError.value = msg
+        toError.value = scheduleError(msg)
         await nextTick()
         if (!stalePost(gen)) toInput.value?.focus()
       } else if (msg.includes('amount_minor')) {
@@ -951,9 +937,9 @@ async function finishChange() {
   changedNotice.value = removing.value ? 'Tarif dihapus.' : 'Perubahan tarif tersimpan.'
   await refreshPrices('Gagal memperbarui daftar tarif. Silakan muat ulang.')
 }
-const tableHeaders = ['Barang', 'Harga', 'Periode', 'Berlaku sejak (UTC)', 'Berakhir (UTC)']
+const tableHeaders = ['Barang', 'Harga', 'Periode', 'Berlaku sejak (WIB)', 'Berakhir (WIB)']
 function exportCells(row: PriceRow): string[] {
-  return [row.item_label || catalogLabel(row.catalog_item_id), formatRateAmount(row.amount_minor, row.currency), periodLabels[row.billing_period], row.valid_from, row.valid_to ?? 'Sampai diganti']
+  return [row.item_label || catalogLabel(row.catalog_item_id), formatRateAmount(row.amount_minor, row.currency), periodLabels[row.billing_period], formatRateTime(row.valid_from), row.valid_to ? formatRateTime(row.valid_to) : 'Sampai diganti']
 }
 </script>
 
@@ -983,11 +969,47 @@ function exportCells(row: PriceRow): string[] {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <section class="card" aria-labelledby="list-heading">
+          <div class="directory-heading">
+            <h2 id="list-heading">Riwayat tarif</h2>
+            <a class="btn btn-secondary" href="#add-heading">Atur tarif</a>
+          </div>
+          <p v-if="!selectedItemId" class="muted">Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.</p>
+          <p v-if="changedNotice" role="status">{{ changedNotice }}</p>
+          <template v-if="itemNotFound">
+            <p class="alert" role="alert">Barang tidak ditemukan di workspace ini.</p>
+          </template>
+          <template v-else>
+            <p v-if="reloadError" class="alert" role="alert">
+              {{ reloadError }}
+              <button type="button" class="btn btn-secondary" @click="refreshPrices(reloadError)">Muat ulang daftar</button>
+            </p>
+            <p v-if="refreshing" role="status">Memuat daftar…</p>
+            <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
+            <WorkspaceDataTable directory v-else caption="Riwayat tarif" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
+            <template #tools><TableExcelButton :path="listPath" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
+            <tr v-for="row in items" :key="row.id">
+                <td data-label="Barang" class="record-name">{{ row.item_label || catalogLabel(row.catalog_item_id) }}</td>
+                <td data-label="Harga" class="amount">{{ formatRateAmount(row.amount_minor, row.currency) }}</td>
+                <td data-label="Periode">{{ periodLabels[row.billing_period] }}</td>
+                <td data-label="Mulai berlaku">{{ formatRateTime(row.valid_from) }}</td>
+                <td data-label="Berakhir">{{ row.valid_to ? formatRateTime(row.valid_to) : 'Sampai diganti' }}</td>
+                <td data-label="Tindakan" v-if="canManage"><div class="record-actions">
+                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, false)">Edit</button>
+                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button></div>
+                </td>
+            </tr>
+          </WorkspaceDataTable>
+            <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
+            <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
+          </template>
+        </section>
+
         <section class="card" aria-labelledby="add-heading">
-          <h2 id="add-heading">Atur tarif</h2>
+          <h2 id="add-heading" tabindex="-1">Atur tarif</h2>
           <p class="small muted">
             Pilih barang, periode sewa, dan harga untuk satu periode.
           </p>
@@ -1006,7 +1028,7 @@ function exportCells(row: PriceRow): string[] {
             </p>
             <p v-if="attempt">
               Permintaan yang belum pasti: {{ attempt.itemLabel }} · {{ periodLabels[attempt.period] }} · {{ formatRateAmount(attempt.amount, attempt.currency) }}.
-              <span v-if="attempt.schedule">Berlaku {{ attempt.schedule.from.iso }} sampai sebelum {{ attempt.schedule.to.iso }} (UTC).</span>
+              <span v-if="attempt.schedule">Berlaku {{ formatRateTime(attempt.schedule.from.iso) }} sampai sebelum {{ formatRateTime(attempt.schedule.to.iso) }}.</span>
               <span v-else>Berlaku sejak disimpan.</span>
             </p>
             <p>
@@ -1023,7 +1045,7 @@ function exportCells(row: PriceRow): string[] {
             </p>
             <p v-if="attempt">
               Permintaan yang belum pasti: {{ attempt.itemLabel }} · {{ periodLabels[attempt.period] }} · {{ formatRateAmount(attempt.amount, attempt.currency) }}.
-              <span v-if="attempt.schedule">Berlaku {{ attempt.schedule.from.iso }} sampai sebelum {{ attempt.schedule.to.iso }} (UTC).</span>
+              <span v-if="attempt.schedule">Berlaku {{ formatRateTime(attempt.schedule.from.iso) }} sampai sebelum {{ formatRateTime(attempt.schedule.to.iso) }}.</span>
               <span v-else>Berlaku sejak disimpan.</span>
             </p>
             <p v-if="replayError" class="field-error">Kirim ulang ditolak: {{ replayError }}</p>
@@ -1129,11 +1151,11 @@ function exportCells(row: PriceRow): string[] {
             </div>
             <div class="schedule-field">
               <label><input v-model="scheduled" type="checkbox" :disabled="fieldsLocked"> Jadwalkan perubahan harga</label>
-              <p v-if="!scheduled" class="hint">Harga berlaku sejak disimpan sampai diganti. Selama jadwal khusus berlaku, penawaran menggunakan harga terjadwal.</p>
+              <p v-if="!scheduled" class="hint">Harga berlaku sejak disimpan sampai diganti. Centang untuk memakai harga khusus pada tanggal tertentu, misalnya selama libur sekolah.</p>
             </div>
             <template v-if="scheduled">
               <div class="field">
-                <label for="price-from">Mulai (UTC)</label>
+                <label for="price-from">Mulai (WIB)</label>
                 <input
                   id="price-from"
                   ref="fromInput"
@@ -1141,13 +1163,13 @@ function exportCells(row: PriceRow): string[] {
                   type="datetime-local"
                   :disabled="fieldsLocked"
                   :aria-invalid="fromError !== null"
-                  :aria-describedby="fromError ? 'price-from-error' : undefined"
+                  :aria-describedby="fromError ? 'price-from-error price-from-hint' : 'price-from-hint'"
                 >
                 <p v-if="fromError" id="price-from-error" class="field-error">{{ fromError }}</p>
-                <p v-else class="hint">Tanggal dan jam saat harga ini mulai berlaku (UTC). Penawaran memakai harga yang berlaku saat sewa dimulai.</p>
+                <p id="price-from-hint" class="hint" aria-live="polite">{{ rateTimePreview(validFrom) || 'Pilih tanggal dan jam mulai menurut Waktu Indonesia Barat (WIB).' }}</p>
               </div>
               <div class="field">
-                <label for="price-to">Berakhir (UTC)</label>
+                <label for="price-to">Berakhir (WIB)</label>
                 <input
                   id="price-to"
                   ref="toInput"
@@ -1155,10 +1177,10 @@ function exportCells(row: PriceRow): string[] {
                   type="datetime-local"
                   :disabled="fieldsLocked"
                   :aria-invalid="toError !== null"
-                  :aria-describedby="toError ? 'price-to-error' : undefined"
+                  :aria-describedby="toError ? 'price-to-error price-to-hint' : 'price-to-hint'"
                 >
                 <p v-if="toError" id="price-to-error" class="field-error">{{ toError }}</p>
-                <p v-else class="hint">Tanggal dan jam saat harga ini berhenti berlaku (UTC). Masa berlaku harga terpisah dari durasi sewa pelanggan.</p>
+                <p id="price-to-hint" class="hint" aria-live="polite">{{ rateTimePreview(validTo) || 'Pilih tanggal dan jam saat harga khusus selesai.' }}</p>
               </div>
             </template>
             <button type="submit" class="btn" :disabled="busy || submitBlocked">
@@ -1171,42 +1193,9 @@ function exportCells(row: PriceRow): string[] {
             <h3 id="saved-heading" ref="savedHeading" tabindex="-1">Tarif tersimpan</h3>
             <p>
               <strong>{{ formatRateAmount(saved.amount_minor, saved.currency) }}</strong> · {{ periodLabels[saved.billing_period] }} · {{ savedLabel }}.<br>
-              Berlaku {{ saved.valid_from }} <template v-if="saved.valid_to">sampai sebelum {{ saved.valid_to }}</template><template v-else>sampai diganti</template> (UTC).
+              Berlaku {{ formatRateTime(saved.valid_from) }} <template v-if="saved.valid_to">sampai sebelum {{ formatRateTime(saved.valid_to) }}</template><template v-else>sampai diganti</template>.
             </p>
           </div>
-        </section>
-
-        <section class="card" aria-labelledby="list-heading">
-          <h2 id="list-heading">Riwayat tarif</h2>
-          <p v-if="!selectedItemId" class="muted">Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.</p>
-          <p v-if="changedNotice" role="status">{{ changedNotice }}</p>
-          <template v-if="itemNotFound">
-            <p class="alert" role="alert">Barang tidak ditemukan di workspace ini.</p>
-          </template>
-          <template v-else>
-            <p v-if="reloadError" class="alert" role="alert">
-              {{ reloadError }}
-              <button type="button" class="btn btn-secondary" @click="refreshPrices(reloadError)">Muat ulang daftar</button>
-            </p>
-            <p v-if="refreshing" role="status">Memuat daftar…</p>
-            <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
-            <WorkspaceDataTable v-else caption="Riwayat tarif" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
-            <template #tools><TableExcelButton :path="listPath" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
-            <tr v-for="row in items" :key="row.id">
-                <td>{{ row.item_label || catalogLabel(row.catalog_item_id) }}</td>
-                <td>{{ formatRateAmount(row.amount_minor, row.currency) }}</td>
-                <td>{{ periodLabels[row.billing_period] }}</td>
-                <td>{{ row.valid_from }}</td>
-                <td>{{ row.valid_to ?? 'Sampai diganti' }}</td>
-                <td v-if="canManage">
-                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, false)">Edit</button>
-                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button>
-                </td>
-            </tr>
-          </WorkspaceDataTable>
-            <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
-            <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
-          </template>
         </section>
       </template>
     </template>

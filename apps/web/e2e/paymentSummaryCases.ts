@@ -82,7 +82,7 @@ async function joinWorkspace(h: PaymentSummaryHelpers, page: Page, seed: Workspa
 }
 async function enterSession(h: PaymentSummaryHelpers, page: Page, email: string) {
   await h.uiLogin(page, email)
-  await expect(page.getByRole('heading', { name: 'Workspace saya' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Usaha saya' })).toBeVisible()
   return mountedReader(page)
 }
 async function seedUsdPayment(h: PaymentSummaryHelpers, page: Page, seed: PaymentSeed, manager: string): Promise<void> {
@@ -142,7 +142,7 @@ function registerLive(h: PaymentSummaryHelpers): void {
     const seed = await h.r1Setup(page, 's8-entry'), cashier = await joinWorkspace(h, page, seed, 'cashier')
     const rentals = `/workspaces/${seed.ws}/rentals`
     await h.gotoAuthed(page, `/workspaces/${seed.ws}/modules`, cashier.email)
-    const nav = page.getByRole('navigation', { name: 'Navigasi workspace', exact: true })
+    const nav = page.getByRole('navigation', { name: 'Menu usaha', exact: true })
     await nav.getByRole('link', { name: 'Draf sewa', exact: true }).click()
     await expect(page.getByText('Belum ada draf.', { exact: true })).toBeVisible()
     const link = page.getByRole('link', { name: 'Ringkasan pembayaran', exact: true })

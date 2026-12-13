@@ -3,7 +3,7 @@
 // /workspaces/{id}/members (bukan /workspaces/{id} — halaman itu tidak ada).
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
-useHead({ title: 'Buat workspace — UMNIA' })
+useHead({ title: 'Tambah usaha — UMNIA' })
 
 const route = useRoute()
 const session = useNuxtApp().$session ?? null
@@ -35,7 +35,7 @@ async function submit() {
   formError.value = null
   nameError.value = null
   if (!name.value.trim()) {
-    nameError.value = 'Nama workspace wajib diisi.'
+    nameError.value = 'Nama usaha wajib diisi.'
     await showError('Ada masalah pada isian Anda.')
     return
   }
@@ -61,10 +61,9 @@ async function submit() {
 
 <template>
   <main id="konten" class="page">
-    <h1>Buat workspace</h1>
+    <h1>Tambah usaha</h1>
     <p class="tagline">
-      Workspace adalah tempat usaha Anda: anggota, undangan, dan fitur
-      dikelola per workspace.
+      Masukkan nama usaha Anda. Setelah itu, Anda dapat mengundang pegawai untuk membantu mengelolanya.
     </p>
     <p v-if="checking">Memeriksa sesi masuk…</p>
     <template v-else>
@@ -74,7 +73,7 @@ async function submit() {
       </div>
       <form @submit.prevent="submit" novalidate>
         <div class="field">
-          <label for="ws-name">Nama workspace</label>
+          <label for="ws-name">Nama usaha</label>
           <input
             id="ws-name"
             v-model="name"
@@ -87,12 +86,11 @@ async function submit() {
           <p class="hint">Contoh: Toko Kopi Sore, Bengkel Jaya.</p>
         </div>
         <button type="submit" class="btn" :disabled="busy">
-          {{ busy ? 'Memproses…' : 'Buat workspace' }}
+          {{ busy ? 'Memproses…' : 'Tambah usaha' }}
         </button>
       </form>
       <p class="small muted">
-        Sesudah dibuat, Anda diarahkan ke halaman anggota workspace ini.
-        Anda juga dapat membukanya kembali melalui Workspace saya.
+        Setelah usaha tersimpan, halaman Anggota akan terbuka. Untuk kembali ke usaha ini setelah masuk lagi, pilih Usaha saya.
       </p>
     </template>
   </main>

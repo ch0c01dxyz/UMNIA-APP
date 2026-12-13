@@ -137,7 +137,7 @@ export const trainingLessons = [
   {
     id: 'member', title: 'Mengundang anggota usaha', goal: 'Undang staf ke workspace dan tetapkan peran yang sesuai.',
     steps: [
-      open('Anggota', 'Buka Anggota workspace dengan akun yang memiliki izin mengundang staf.'),
+      open('Anggota', 'Buka Anggota usaha dengan akun yang memiliki izin mengundang staf.'),
       { title: 'Undang staf', hint: 'Masukkan email akun staf, lalu pilih perannya. Contoh ini mengundang Kasir untuk kegiatan operasional.', fields: [['Email staf', 'kasir@example.invalid', 'Ketik alamat email akun staf. Contoh latihan ini memakai kasir@example.invalid.'], ['Peran', 'Kasir', 'Pilih Kasir sebagai peran staf untuk undangan contoh ini.']], action: 'Buat undangan' },
       { title: 'Undangan dibuat', hint: 'Salin tautan untuk membuka halaman penerimaan undangan di workspace yang benar.', action: 'Salin tautan' },
       { title: 'Kode undangan', hint: 'Salin kode secara terpisah sebelum kartu ditutup dan berikan secara pribadi kepada staf yang diundang.', fields: [['Kode undangan (tersembunyi)', '••••••••']], action: 'Salin kode' },

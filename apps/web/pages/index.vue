@@ -38,13 +38,13 @@ onMounted(async () => {
     <section class="card">
       <h2>Mulai</h2>
       <p v-if="authed">
-        Pilih workspace untuk melanjutkan.
+        Pilih usaha untuk melanjutkan.
       </p>
       <p v-else>
-        Buat akun, masuk, lalu buat workspace usaha Anda.
+        Masuk untuk membuka usaha Anda. Jika belum memiliki akun, pilih Daftar.
       </p>
       <p>
-        <NuxtLink v-if="authed" class="btn" to="/workspaces">Pilih workspace</NuxtLink>
+        <NuxtLink v-if="authed" class="btn" to="/workspaces">Pilih usaha</NuxtLink>
         <NuxtLink v-else class="btn" to="/login">Masuk / Daftar</NuxtLink>
       </p>
     </section>

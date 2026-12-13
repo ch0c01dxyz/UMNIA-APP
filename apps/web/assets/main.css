@@ -264,3 +264,7 @@ main > .page-nav { margin: 0 0 1rem; }
   .drawer-open #business-menu a { justify-content: flex-start; padding-inline: 1rem; }
   .drawer-open #business-menu a span { display: inline; }
 }
+
+.directory-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.directory-heading h2, .directory-heading .btn { margin: 0; }
+section[aria-labelledby="add-heading"] #add-heading { scroll-margin-block-start: 6rem; }

@@ -136,7 +136,7 @@ func agreedSnapshot(t *testing.T, boot *sql.DB) map[string]string {
 	queries := map[string]string{
 		"facts":       `SELECT coalesce(string_agg(id::text || '|' || workspace_id::text || '|' || rental_contract_id::text || '|' || price_version_id::text || '|' || pricing_rule_version_id || '|' || catalog_item_id::text || '|' || customer_id::text || '|' || client_request_id || '|' || amount_minor::text || '|' || currency || '|' || units::text || '|' || total_minor::text || '|' || starts_at::text || '|' || ends_at::text || '|' || accepted_at::text || '|' || accepted_by::text, chr(10) ORDER BY id), '') FROM rental_agreed_prices`,
 		"policies":    `SELECT coalesce(string_agg(tablename || ':' || policyname || ':' || cmd || ':' || coalesce(qual,'') || ':' || coalesce(with_check,''), chr(10) ORDER BY tablename, policyname), '') FROM pg_policies WHERE tablename IN ('rental_agreed_prices')`,
-		"acl":         `SELECT coalesce(string_agg(relname || ':' || coalesce(relacl::text,''), chr(10) ORDER BY relname), '') FROM pg_class WHERE relname IN ('rental_agreed_prices')`,
+		"acl":         `SELECT coalesce(string_agg(relname || ':' || coalesce((SELECT string_agg(entry::text, ',' ORDER BY entry::text) FROM unnest(relacl) entry),''), chr(10) ORDER BY relname), '') FROM pg_class WHERE relname IN ('rental_agreed_prices')`,
 		"markers":     `SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations`,
 		"constraints": `SELECT coalesce(string_agg(conrelid::regclass::text || ':' || conname || ':' || contype::text, chr(10) ORDER BY conrelid::regclass::text, conname), '') FROM pg_constraint WHERE conrelid IN ('rental_agreed_prices'::regclass)`,
 	}

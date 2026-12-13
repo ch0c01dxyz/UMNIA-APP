@@ -47,5 +47,24 @@
   "events": [
     "rental.contract.created",
     "rental.contract.returned"
-  ]
+  ],
+  "backup": {
+    "scope": "workspace",
+    "tables": [
+      "physical_assets",
+      "price_versions",
+      "rental_contracts",
+      "rental_agreed_prices",
+      "rental_holds",
+      "rental_late_fee_settings",
+      "asset_component_rosters",
+      "rental_custody",
+      "rental_custody_sets",
+      "rental_fixed_fee_snapshots",
+      "rental_component_receipts",
+      "rental_component_receipt_items",
+      "rental_damage_assessments",
+      "rental_exchanges"
+    ]
+  }
 }

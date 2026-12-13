@@ -6,6 +6,7 @@ No backend code is run. Reports structural compliance only.
 """
 from __future__ import annotations
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -22,6 +23,26 @@ def read_json(path: Path) -> object:
     return json.loads(path.read_text(encoding='utf-8'))
 
 
+def validate_backup_tables(owners: dict[str, str]) -> None:
+    # Workspace archives do not own host identity, licensing, or audit records.
+    # The core business archive owns parties and catalog items.
+    protected = set("identity_subjects workspaces workspace_memberships roles role_permissions "
+                    "membership_roles sessions staff_invites audit_events module_entitlements "
+                    "module_installations module_registry operator_audit_events schema_migrations".split())
+    core = {"parties", "catalog_items"}
+    declared = set(owners)
+    physical = set()
+    create = re.compile(r'^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?([a-z]\w*)\s*\(', re.I | re.M)
+    for migration in (ROOT / 'services/business-api/migrations').glob('*.sql'):
+        physical.update(create.findall(migration.read_text(encoding='utf-8')))
+    if invalid := declared & (protected | core):
+        raise ValueError(f'Protected/core tables cannot belong to modules: {sorted(invalid)}')
+    if missing := physical - protected - core - declared:
+        raise ValueError(f'Business tables missing a backup owner: {sorted(missing)}')
+    if unknown := declared - physical:
+        raise ValueError(f'Backup policy refers to unknown tables: {sorted(unknown)}')
+
+
 def validate(schema_file: str, glob: str, id_key: str) -> int:
     schema = read_json(ROOT / schema_file)
     jsonschema.Draft202012Validator.check_schema(schema)
@@ -30,6 +51,7 @@ def validate(schema_file: str, glob: str, id_key: str) -> int:
     if not files:
         raise RuntimeError(f'No examples for {glob}')
     seen = set()
+    owners: dict[str, str] = {}
     for item in files:
         data = read_json(item)
         validator.validate(data)
@@ -39,9 +61,16 @@ def validate(schema_file: str, glob: str, id_key: str) -> int:
         seen.add(ident)
         if glob.startswith('examples/') and not data['simulation_dataset']['required']:
             raise RuntimeError(f'Missing mandatory simulation dataset in {item}')
+        if schema_file == 'schemas/module-manifest.schema.json':
+            for table in data['backup']['tables']:
+                if table in owners:
+                    raise ValueError(f'Backup table {table} claimed by {owners[table]} and {ident}')
+                owners[table] = ident
         if glob.startswith('tasks/') and not data['status'] == 'PLANNED':
             raise RuntimeError(f'Blueprint ticket falsely claims non-PLANNED status: {item}')
         print(f'PASS {item.relative_to(ROOT)}')
+    if schema_file == 'schemas/module-manifest.schema.json':
+        validate_backup_tables(owners)
     return len(files)
 
 

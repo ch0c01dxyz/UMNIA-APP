@@ -176,7 +176,8 @@ jobs:
             -f services/business-api/migrations/026_customer_deposit_adjustments.sql \
             -f services/business-api/migrations/027_master_data_maintenance.sql \
             -f services/business-api/migrations/028_price_retirement.sql \
-            -f services/business-api/migrations/029_workspace_staff.sql
+            -f services/business-api/migrations/029_workspace_staff.sql \
+            -f services/business-api/migrations/030_workspace_backup.sql
           # Fixture DB bisnis (F1-OPERATOR-ENTITLEMENT-CI-FIX): skema
           # penuh 001-019, seperti deployment (configure-postgres.sh
           # selalu menerapkan 001-019 ke umnia_business). Preflight
@@ -214,7 +215,8 @@ jobs:
             -f services/business-api/migrations/026_customer_deposit_adjustments.sql \
             -f services/business-api/migrations/027_master_data_maintenance.sql \
             -f services/business-api/migrations/028_price_retirement.sql \
-            -f services/business-api/migrations/029_workspace_staff.sql
+            -f services/business-api/migrations/029_workspace_staff.sql \
+            -f services/business-api/migrations/030_workspace_backup.sql
           # Fixture negatif readiness: database yang berhenti di 002
           # (tanpa registry 003) harus dilaporkan belum siap.
           PGPASSWORD=ci-bootstrap-only psql -h localhost -U postgres -d umnia_partial \
@@ -324,6 +326,7 @@ jobs:
             -f services/business-api/migrations/027_master_data_maintenance.sql \
             -f services/business-api/migrations/028_price_retirement.sql \
             -f services/business-api/migrations/029_workspace_staff.sql \
+            -f services/business-api/migrations/030_workspace_backup.sql \
             -c "INSERT INTO schema_migrations (version) VALUES ('999_future') ON CONFLICT (version) DO NOTHING;"
       # Bukti klaster tunggal: jalur TCP (yang dipakai tes/snapshot) dan
       # jalur peer lokal (yang dipakai configure-postgres.sh via
@@ -344,7 +347,12 @@ jobs:
       - name: Build operator CLI
         run: go build -o /tmp/grant-entitlement ./cmd/grant-entitlement
         working-directory: services/business-api
+      - name: Enable the dedicated login in the disposable archive test database
+        run: |
+          psql "$BUSINESS_BOOTSTRAP_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE umnia_workspace_archive LOGIN PASSWORD 'ci-test-archive'"
       - name: Test (integration gate)
+        env:
+          UMNIA_WORKSPACE_BACKUP_DATABASE_URL: postgres://umnia_workspace_archive:ci-test-archive@localhost:5432/umnia_test?sslmode=disable
         run: |
           test -n "$BUSINESS_DATABASE_URL" || { echo "BUSINESS_DATABASE_URL wajib di gate integrasi"; exit 1; }
           go test -v ./... 2>&1 | tee test.log
@@ -473,7 +481,8 @@ jobs:
             -f services/business-api/migrations/026_customer_deposit_adjustments.sql \
             -f services/business-api/migrations/027_master_data_maintenance.sql \
             -f services/business-api/migrations/028_price_retirement.sql \
-            -f services/business-api/migrations/029_workspace_staff.sql
+            -f services/business-api/migrations/029_workspace_staff.sql \
+            -f services/business-api/migrations/030_workspace_backup.sql
       - name: Build + start business-api
         run: |
           go build -o /tmp/umnia-business-api .

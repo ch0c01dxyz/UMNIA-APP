@@ -169,10 +169,14 @@ func TestMasterDataFreshSchema(t *testing.T) {
 		{"parties", "parties_insert", "INSERT", "public"},
 		{"parties", "master_edit", "UPDATE", "umnia_master_editor"},
 		{"parties", "master_delete", "DELETE", "umnia_master_editor"},
+		{"parties", "archive_owner", "ALL", "umnia_workspace_archive"},
+		{"parties", "archive_only_owner", "ALL", "umnia_workspace_archive"},
 		{"catalog_items", "catalog_items_select", "SELECT", "public"},
 		{"catalog_items", "catalog_items_insert", "INSERT", "public"},
 		{"catalog_items", "master_edit", "UPDATE", "umnia_master_editor"},
 		{"catalog_items", "master_delete", "DELETE", "umnia_master_editor"},
+		{"catalog_items", "archive_owner", "ALL", "umnia_workspace_archive"},
+		{"catalog_items", "archive_only_owner", "ALL", "umnia_workspace_archive"},
 	}
 	for _, want := range expectedPolicies {
 		var n int

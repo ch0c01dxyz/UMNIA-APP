@@ -1,0 +1,374 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type archiveSchema struct {
+	columns, keys []string
+	hash          string
+}
+
+func archiveColumns(ctx context.Context, tx *sql.Tx, table string) (archiveSchema, error) {
+	var s archiveSchema
+	rows, err := tx.QueryContext(ctx, `SELECT a.attname,format_type(a.atttypid,a.atttypmod),a.attgenerated<>'',a.attnum=ANY(i.indkey)
+  FROM pg_attribute a JOIN pg_index i ON i.indrelid=a.attrelid AND i.indisprimary
+  WHERE a.attrelid=to_regclass('public.'||$1) AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum`, table)
+	if err != nil {
+		return s, err
+	}
+	defer rows.Close()
+	h := sha256.New()
+	for rows.Next() {
+		var name, typ string
+		var generated, key bool
+		if err = rows.Scan(&name, &typ, &generated, &key); err != nil {
+			return s, err
+		}
+		fmt.Fprintf(h, "%s:%s:%t:%t\n", name, typ, generated, key)
+		if !generated {
+			s.columns = append(s.columns, name)
+		}
+		if key {
+			s.keys = append(s.keys, name)
+		}
+	}
+	s.hash = hex.EncodeToString(h.Sum(nil))
+	if len(s.keys) == 0 {
+		return s, errArchiveSchema
+	}
+	return s, rows.Err()
+}
+
+type archiveBudget struct{ bytes, rows int }
+
+func archiveRead(ctx context.Context, tx *sql.Tx, ws, table string, s archiveSchema, b *archiveBudget) (archiveTable, error) {
+	t := archiveTable{Name: table, Schema: s.hash, Rows: []json.RawMessage{}}
+	order := strings.Join(s.keys, ",")
+	if table == "inventory_movements" {
+		order = "recorded_at,id"
+	}
+	query := "SELECT CASE WHEN octet_length(to_jsonb(t)::text)<=$2 THEN to_jsonb(t) END FROM public." + table + " t WHERE workspace_id=$1 ORDER BY " + order + " LIMIT $3"
+	rows, err := tx.QueryContext(ctx, query, ws, archiveMaxData, archiveMaxRows-b.rows+1)
+	if err != nil {
+		return t, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw json.RawMessage
+		if err = rows.Scan(&raw); err != nil {
+			return t, err
+		}
+		b.rows++
+		b.bytes += len(raw)
+		if len(raw) == 0 || b.rows > archiveMaxRows || b.bytes > archiveMaxData {
+			return t, errArchiveSize
+		}
+		canonical, err := json.Marshal(raw)
+		if err != nil {
+			return t, err
+		}
+		t.Rows = append(t.Rows, canonical)
+	}
+	return t, rows.Err()
+}
+func archiveExport(ctx context.Context, tx *sql.Tx, ws string, tables []string) ([]byte, error) {
+	result := []archiveTable{}
+	var budget archiveBudget
+	for _, name := range tables {
+		schema, err := archiveColumns(ctx, tx, name)
+		if err != nil {
+			return nil, err
+		}
+		table, err := archiveRead(ctx, tx, ws, name, schema, &budget)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, table)
+	}
+	blob, err := json.Marshal(result)
+	if len(blob) > archiveMaxData {
+		return nil, errArchiveSize
+	}
+	return blob, err
+}
+
+type archiveDataRow struct {
+	raw  json.RawMessage
+	data map[string]json.RawMessage
+	key  string
+}
+
+func archiveRows(raw []json.RawMessage, schema archiveSchema, ws string) ([]archiveDataRow, error) {
+	result := make([]archiveDataRow, 0, len(raw))
+	seen := map[string]bool{}
+	for _, r := range raw {
+		row := archiveDataRow{raw: r}
+		if json.Unmarshal(r, &row.data) != nil || row.text("workspace_id") != ws {
+			return nil, errArchiveSchema
+		}
+		keys := []json.RawMessage{}
+		for _, k := range schema.keys {
+			v := row.data[k]
+			if len(v) == 0 {
+				return nil, errArchiveSchema
+			}
+			keys = append(keys, v)
+		}
+		key, _ := json.Marshal(keys)
+		row.key = string(key)
+		if seen[row.key] {
+			return nil, errArchiveSchema
+		}
+		seen[row.key] = true
+		result = append(result, row)
+	}
+	return result, nil
+}
+func (r archiveDataRow) text(field string) string {
+	var s string
+	_ = json.Unmarshal(r.data[field], &s)
+	return s
+}
+
+// A missing historical operation cannot be interleaved with additional operations on
+// the same customer, unit or rental from another timeline. Independent new activity stays.
+type archiveRefs struct{ contractCustomer, assetItem map[string]string }
+
+func (refs archiveRefs) learn(name string, r archiveDataRow) {
+	if name == "rental_contracts" {
+		refs.contractCustomer[r.text("id")] = r.text("customer_id")
+	}
+	if name == "physical_assets" {
+		refs.assetItem[r.text("id")] = r.text("catalog_item_id")
+	}
+}
+func (refs archiveRefs) identifiers(name string, r archiveDataRow) []string {
+	ids := []string{}
+	add := func(value string) {
+		if value != "" {
+			ids = append(ids, value)
+		}
+	}
+	for _, key := range []string{"id", "customer_id", "asset_id", "catalog_item_id", "rental_contract_id", "draft_id", "original_draft", "replacement_draft", "payment_id", "proposal_id", "rental_agreed_price_id", "reverses_id"} {
+		v := r.text(key)
+		if v == "" {
+			continue
+		}
+		add(v)
+		add(refs.contractCustomer[v])
+		add(refs.assetItem[v])
+	}
+	if name == "rental_late_fee_settings" {
+		add("rental-settings")
+	}
+	return ids
+}
+
+type archivePlanned struct {
+	table          int
+	row            archiveDataRow
+	status, reason string
+}
+
+func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, blob []byte) (archiveReport, error) {
+	report := archiveReport{Details: []archiveDetail{}, Records: []archiveRecord{}}
+	var archived []archiveTable
+	if json.Unmarshal(blob, &archived) != nil || len(archived) != len(tables) {
+		return report, errArchiveSchema
+	}
+	var budget archiveBudget
+	schemas := make([]archiveSchema, len(tables))
+	var planned []archivePlanned
+	type extra struct {
+		name string
+		r    archiveDataRow
+	}
+	var additions []extra
+	refs := archiveRefs{map[string]string{}, map[string]string{}}
+	total := 0
+	for n, name := range tables {
+		src := archived[n]
+		if src.Name != name {
+			return report, errArchiveSchema
+		}
+		total += len(src.Rows)
+		if total > archiveMaxRows {
+			return report, errArchiveSize
+		}
+		sc, err := archiveColumns(ctx, tx, name)
+		if err != nil {
+			return report, err
+		}
+		schemas[n] = sc
+		if sc.hash != src.Schema {
+			return report, errArchiveSchema
+		}
+		live, err := archiveRead(ctx, tx, ws, name, sc, &budget)
+		if err != nil {
+			return report, err
+		}
+		now, err := archiveRows(live.Rows, sc, ws)
+		if err != nil {
+			return report, err
+		}
+		before, err := archiveRows(src.Rows, sc, ws)
+		if err != nil {
+			return report, err
+		}
+		current := map[string]archiveDataRow{}
+		for _, r := range now {
+			current[r.key] = r
+			refs.learn(name, r)
+		}
+		report.Details = append(report.Details, archiveDetail{Table: name})
+		for _, r := range before {
+			refs.learn(name, r)
+			p := archivePlanned{table: n, row: r, status: "missing", reason: "Belum ada di workspace"}
+			if existing, ok := current[r.key]; ok {
+				delete(current, r.key)
+				if bytes.Equal(existing.raw, r.raw) {
+					p.status = "unchanged"
+					p.reason = "Data sama"
+				} else {
+					p.status = "conflict"
+					p.reason = "Isi data saat ini berbeda"
+				}
+			}
+			planned = append(planned, p)
+		}
+		if name != "parties" && name != "catalog_items" {
+			for _, r := range current {
+				additions = append(additions, extra{name, r})
+			}
+		}
+	}
+	touched := map[string]bool{}
+	for _, a := range additions {
+		for _, id := range refs.identifiers(a.name, a.r) {
+			touched[id] = true
+		}
+	}
+	conflict := false
+	for i := range planned {
+		p := &planned[i]
+		name := tables[p.table]
+		if p.status == "missing" && name != "parties" && name != "catalog_items" {
+			for _, id := range refs.identifiers(name, p.row) {
+				if touched[id] {
+					p.status = "conflict"
+					p.reason = "Ada aktivitas tambahan pada pelanggan, barang, atau sewa terkait"
+					break
+				}
+			}
+		}
+		// Rental backups omit the finance timeline. Existing customer payments or
+		// adjustments can depend on the exchange offset or the customer's deposit.
+		if p.status == "missing" && name == "rental_exchanges" && !slices.Contains(tables, "rental_payment_proposals") {
+			customer := refs.contractCustomer[p.row.text("replacement_draft")]
+			var activity bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT FROM rental_payment_proposals p JOIN rental_contracts c
+					ON c.workspace_id=p.workspace_id AND c.id=p.rental_contract_id
+				WHERE p.workspace_id=$1 AND c.customer_id=$2
+			) OR EXISTS (SELECT FROM customer_deposit_adjustments WHERE workspace_id=$1 AND customer_id=$2)`, ws, customer).Scan(&activity)
+			if err != nil {
+				return report, err
+			}
+			if activity {
+				p.status = "conflict"
+				p.reason = "Pembayaran atau deposit pelanggan terkait perlu ditinjau sebelum memulihkan penukaran"
+			}
+		}
+		if p.status == "conflict" {
+			conflict = true
+		}
+	}
+	if !conflict {
+		// Preview runs this identical append in its own transaction and rolls it back.
+		// A savepoint preserves precise row references on FK, key or business conflicts.
+		for i := range planned {
+			p := &planned[i]
+			if p.status != "missing" {
+				continue
+			}
+			name := tables[p.table]
+			sc := schemas[p.table]
+			columns := strings.Join(sc.columns, ",")
+			if _, err := tx.ExecContext(ctx, "SAVEPOINT archive_row"); err != nil {
+				return report, err
+			}
+			query := "INSERT INTO public." + name + "(" + columns + ") SELECT " + columns + " FROM jsonb_populate_record(NULL::public." + name + ",$1::jsonb) RETURNING to_jsonb(" + name + ")"
+			var inserted json.RawMessage
+			err := tx.QueryRowContext(ctx, query, string(p.row.raw)).Scan(&inserted)
+			if err != nil {
+				var pg *pgconn.PgError
+				if !errors.As(err, &pg) || (!strings.HasPrefix(pg.Code, "23") && pg.Code != "42501") {
+					return report, err
+				}
+				if _, err = tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT archive_row"); err != nil {
+					return report, err
+				}
+				p.status = "conflict"
+				p.reason = "Referensi, kunci unik, atau ketentuan data tidak sesuai"
+				if pg.ConstraintName == "inventory_tracking_exclusive" {
+					p.reason = "Barang ini sudah menggunakan cara pencatatan stok yang berbeda di workspace"
+				}
+			} else {
+				normalized, err := json.Marshal(inserted)
+				if err != nil {
+					return report, err
+				}
+				if !bytes.Equal(normalized, p.row.raw) {
+					p.status = "conflict"
+					p.reason = "Data hasil pemulihan berbeda dari cadangan"
+				}
+			}
+			if _, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT archive_row"); err != nil {
+				return report, err
+			}
+		}
+	}
+	// Cover all rows, including those beyond the display sample.
+	digest := sha256.New()
+	for _, row := range planned {
+		fmt.Fprintf(digest, "%d:%s:%s\n", row.table, row.row.key, row.status)
+	}
+	report.Plan = hex.EncodeToString(digest.Sum(nil))
+	// Summarize every row, returning conflicts before examples of matching rows.
+	for _, status := range []string{"conflict", "missing", "unchanged"} {
+		for _, p := range planned {
+			if p.status != status {
+				continue
+			}
+			d := &report.Details[p.table]
+			switch status {
+			case "missing":
+				report.Missing++
+				d.Missing++
+			case "conflict":
+				report.Conflicts++
+				d.Conflicts++
+			default:
+				report.Unchanged++
+				d.Unchanged++
+			}
+			if len(report.Records) < 100 {
+				report.Records = append(report.Records, archiveRecord{tables[p.table], p.row.key, status, p.reason})
+			}
+		}
+	}
+	report.CanRestore = report.Conflicts == 0
+	return report, nil
+}

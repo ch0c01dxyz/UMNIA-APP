@@ -275,6 +275,7 @@ async function activate(id: ActivationModule) {
                 </template>
               </section>
             </div>
+            <ModuleBackup v-if="owner" :key="wsId" :workspace="wsId" />
             <details v-if="otherModules.length" class="other-modules">
               <summary>Fitur lain</summary>
               <ul class="plain">

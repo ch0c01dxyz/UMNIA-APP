@@ -73,7 +73,7 @@ async function submit() {
     <h1>{{ mode === 'login' ? 'Masuk' : 'Daftar' }}</h1>
     <p class="tagline">
       <template v-if="mode === 'login'">
-        Masuk untuk mengelola workspace usaha Anda.
+        Masuk untuk melihat data dan mengelola usaha Anda.
       </template>
       <template v-else>
         Buat akun untuk mulai memakai UMNIA.

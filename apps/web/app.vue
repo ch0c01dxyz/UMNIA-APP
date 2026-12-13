@@ -95,8 +95,8 @@ function logout() {
       <NuxtLink :to="authed ? home : '/'" class="brand"><span class="brand-mark" aria-hidden="true">U</span>UMNIA</NuxtLink>
       <nav class="site-nav" aria-label="Navigasi utama">
         <template v-if="authed">
-          <NuxtLink to="/workspaces">Workspace saya</NuxtLink>
-          <NuxtLink to="/workspaces/new">Buat workspace</NuxtLink>
+          <NuxtLink to="/workspaces">Usaha saya</NuxtLink>
+          <NuxtLink to="/workspaces/new">Tambah usaha</NuxtLink>
           <button type="button" class="link-button" @click="logout">Keluar</button>
         </template>
         <NuxtLink v-else to="/login">Masuk</NuxtLink>
@@ -106,7 +106,7 @@ function logout() {
       </nav>
     </header>
     <button v-if="menuOpen" type="button" class="menu-shade" aria-label="Tutup navigasi" @click="closeMenu" />
-    <nav id="business-menu" :aria-label="workspaceBase ? 'Navigasi workspace' : 'Menu aplikasi'">
+    <nav id="business-menu" :aria-label="workspaceBase ? 'Menu usaha' : 'Menu aplikasi'">
       <NuxtLink v-for="link in navigation" :key="link.to" :to="link.to" :title="link.label" :aria-label="link.label" @click="menuOpen = false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="link.icon"/></svg><span>{{ link.label }}</span>
       </NuxtLink>

@@ -140,7 +140,7 @@ async function gotoAuthed(page: Page, url: string, email: string) {
 
 async function uiCreateWorkspace(page: Page, name: string, email: string): Promise<string> {
   await gotoAuthed(page, '/workspaces/new', email)
-  await page.getByLabel('Nama workspace').fill(name)
+  await page.getByLabel('Nama usaha').fill(name)
   await page.locator('form button[type="submit"]').click()
   await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}\/members/)
   const m = page.url().match(/\/workspaces\/([0-9a-f-]{36})\/members/)
@@ -673,7 +673,7 @@ test.describe.serial('alur pemilik', () => {
     await page.locator('form button[type="submit"]').click()
     await expect(page).toHaveURL(`/workspaces/${wsA}/members`)
     await expect(page.getByRole('alert')).toContainText('tidak punya izin melihat anggota')
-    await page.getByRole('link', { name: 'Lihat fitur workspace' }).click()
+    await page.getByRole('link', { name: 'Lihat fitur usaha' }).click()
     await expect(page).toHaveURL(`/workspaces/${wsA}/modules`)
     await expect(page.getByRole('heading', { name: 'Persewaan Sederhana' })).toBeVisible()
     await expect(page.getByText('Belum aktif.')).toBeVisible()
@@ -827,7 +827,7 @@ test.describe.serial('alur pemilik', () => {
       await page.screenshot({ path: path.join(SHOTS, `01-login-${size.width}.png`) })
       await uiLogin(page, owner2Email)
       await gotoAuthed(page, '/workspaces/new', owner2Email)
-      await expect(page.getByLabel('Nama workspace')).toBeVisible()
+      await expect(page.getByLabel('Nama usaha')).toBeVisible()
       await page.screenshot({ path: path.join(SHOTS, `02-workspace-new-${size.width}.png`) })
       await gotoAuthed(page, `/workspaces/${wsShot}/members`, owner2Email)
       await expect(page.getByRole('heading', { name: 'Anggota', exact: true })).toBeVisible()
@@ -1057,7 +1057,7 @@ test.describe.serial('alur pemilik', () => {
     await page.setViewportSize({ width: 360, height: 640 })
     await uiLogin(page, ownerEmail)
     await gotoAuthed(page, `/workspaces/${wsA}/customers`, ownerEmail)
-    await expect(page.getByRole('navigation', { name: 'Navigasi workspace' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Menu usaha' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
     await page.getByRole('link', { name: 'Barang' }).click()
     await expect(page).toHaveURL(`/workspaces/${wsA}/catalog`)
@@ -1339,13 +1339,13 @@ test.describe.serial('alur pemilik', () => {
     await page.getByLabel('Nama pelanggan').fill('POST Basi R1')
     await page.getByRole('button', { name: 'Simpan pelanggan' }).click()
     // Pindah halaman selagi POST ditahan; POST dilepas sebagai 401 sesudahnya.
-    await page.getByRole('link', { name: 'Buat workspace' }).click()
+    await page.getByRole('link', { name: 'Tambah usaha' }).click()
     await expect(page).toHaveURL('/workspaces/new')
     await page.waitForTimeout(3000)
     // Halaman baru tidak boleh dilempar ke login dan sesi harus tetap hidup.
     await expect(page).toHaveURL('/workspaces/new')
     await expect(page.getByRole('button', { name: 'Keluar' })).toBeVisible()
-    await page.getByLabel('Nama workspace').fill(`Toko Basi ${RUN}`)
+    await page.getByLabel('Nama usaha').fill(`Toko Basi ${RUN}`)
     await page.locator('form button[type="submit"]').click()
     await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}\/members/)
     await page.unrouteAll({ behavior: 'wait' })
@@ -1560,7 +1560,7 @@ test.describe.serial('alur pemilik', () => {
       await page.setViewportSize({ width, height: 900 })
       for (const url of [`/workspaces/${wsA}/customers`, `/workspaces/${wsA}/catalog`, `/workspaces/${wsA}/members`, `/workspaces/${wsA}/modules`, `/workspaces/${wsA}/assets`, `/workspaces/${wsA}/prices`]) {
         await gotoAuthed(page, url, ownerEmail)
-        const nav = page.getByRole('navigation', { name: 'Navigasi workspace' })
+        const nav = page.getByRole('navigation', { name: 'Menu usaha' })
         await expect(nav).toBeVisible()
         for (const name of ['Anggota', 'Fitur', 'Pelanggan', 'Barang', 'Unit', 'Tarif']) {
           const box = await nav.getByRole('link', { name, exact: true }).boundingBox()
@@ -1575,7 +1575,7 @@ test.describe.serial('alur pemilik', () => {
     // Tabbing from the theme control enters the workspace navigation.
     await page.setViewportSize({ width: 360, height: 640 })
     await gotoAuthed(page, `/workspaces/${wsA}/customers`, ownerEmail)
-    const workspaceNav = page.getByRole('navigation', { name: 'Navigasi workspace' })
+    const workspaceNav = page.getByRole('navigation', { name: 'Menu usaha' })
     await expect(workspaceNav).toBeVisible()
     const firstLink = workspaceNav.getByRole('link', { name: 'Fitur', exact: true })
     await expect(firstLink).toBeVisible()
@@ -1678,10 +1678,10 @@ test.describe.serial('alur pemilik', () => {
     await expect(listItems(page).first()).toBeVisible()
     // Navigasi baru di members/modules 360.
     await gotoAuthed(page, `/workspaces/${wsA}/members`, ownerEmail)
-    await expect(page.getByRole('navigation', { name: 'Navigasi workspace' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Menu usaha' })).toBeVisible()
     await shot('11-members-nav', 'nav-live', 'live', 360)
     await gotoAuthed(page, `/workspaces/${wsA}/modules`, ownerEmail)
-    await expect(page.getByRole('navigation', { name: 'Navigasi workspace' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Menu usaha' })).toBeVisible()
     await shot('12-modules-nav', 'nav-live', 'live', 360)
     const withSums = manifest.map(m => ({ ...m, sha256: sha(m.file) }))
     writeFileSync(path.join(SHOTS_UI01, 'manifest.json'), JSON.stringify({ generated_by: 'owner-flow.spec.ts f2-ui-01', files: withSums }, null, 2) + '\n')
@@ -2090,12 +2090,12 @@ test.describe.serial('alur pemilik', () => {
     )
     await page.getByLabel('Serial').fill('Basi Satu')
     await page.getByRole('button', { name: 'Simpan unit' }).click()
-    await page.getByRole('link', { name: 'Buat workspace' }).click()
+    await page.getByRole('link', { name: 'Tambah usaha' }).click()
     await expect(page).toHaveURL('/workspaces/new')
     await page.waitForTimeout(3000)
     await expect(page).toHaveURL('/workspaces/new')
     await expect(page.getByRole('button', { name: 'Keluar' })).toBeVisible()
-    await page.getByLabel('Nama workspace').fill(`Toko Basi ${RUN}`)
+    await page.getByLabel('Nama usaha').fill(`Toko Basi ${RUN}`)
     await page.locator('form button[type="submit"]').click()
     await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}\/members/)
     await page.unrouteAll({ behavior: 'wait' })
@@ -2283,7 +2283,7 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
     await expect(page.getByText('Memuat…')).toBeVisible()
     // Navigasi SPA selagi GET awal ditahan (header selalu tampil).
-    await page.getByRole('link', { name: 'Buat workspace' }).click()
+    await page.getByRole('link', { name: 'Tambah usaha' }).click()
     await expect(page).toHaveURL('/workspaces/new')
     releaseAssets()
     await page.waitForTimeout(1000)
@@ -4617,7 +4617,7 @@ test.describe.serial('alur pemilik', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await gotoAuthed(page, `/workspaces/${ws}/rentals`, email)
     // Tabbing from the theme control enters the workspace navigation.
-    const workspaceNav = page.getByRole('navigation', { name: 'Navigasi workspace' })
+    const workspaceNav = page.getByRole('navigation', { name: 'Menu usaha' })
     await expect(workspaceNav).toBeVisible()
     const firstLink = workspaceNav.getByRole('link', { name: 'Fitur', exact: true })
     await expect(firstLink).toBeVisible()
@@ -5309,7 +5309,7 @@ test.describe.serial('alur pemilik', () => {
       await page.getByLabel('Kata sandi').fill(PASSWORD)
       await page.locator('form button[type="submit"]').click()
       await expect(page).toHaveURL(/\/workspaces\/new/)
-      await expect(page.getByRole('heading', { name: 'Buat workspace' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Tambah usaha' })).toBeVisible()
     }
   })
 
@@ -8086,7 +8086,7 @@ test('chat follows the selected workspace and keeps only user questions in follo
     await expect(chat.getByRole('log')).toContainText('Jawaban ' + (i + 1))
   }
   expect(requests[1].history).toEqual(['Ringkas stok'])
-  await page.getByRole('link', { name: 'Workspace saya', exact: true }).click()
+  await page.getByRole('link', { name: 'Usaha saya', exact: true }).click()
   await page.getByRole('link', { name: second.name }).click()
   await page.getByRole('link', { name: /Buka Asisten AI/ }).click()
   await expect(chat).toContainText(second.name)

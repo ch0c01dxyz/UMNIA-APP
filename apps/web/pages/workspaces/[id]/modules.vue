@@ -189,7 +189,7 @@ async function activate(id: ActivationModule) {
   <main id="konten" class="page dashboard">
     <div class="dashboard-heading">
       <div><p class="context">Beranda usaha</p><h1>{{ workspace?.name || 'Beranda' }}</h1></div>
-      <NuxtLink v-if="workspace" to="/workspaces" class="switch">Ganti workspace</NuxtLink>
+      <NuxtLink v-if="workspace" to="/workspaces" class="switch">Ganti usaha</NuxtLink>
     </div>
     <p v-if="checking">Memeriksa sesi masuk…</p>
     <template v-else>
@@ -198,7 +198,7 @@ async function activate(id: ActivationModule) {
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/members`">Kembali ke anggota workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/members`">Kembali ke daftar anggota</NuxtLink>
         </p>
       </div>
       <div v-else-if="pageError" class="alert" role="alert">
@@ -259,7 +259,7 @@ async function activate(id: ActivationModule) {
                       <h3 :id="`confirm-${id}`" tabindex="-1">Periksa sebelum mengaktifkan</h3>
                       <p>
                         Mengaktifkan <strong>{{ manifest.display.name_id }}</strong>
-                        versi {{ manifest.version }} untuk workspace ini.
+                        versi {{ manifest.version }} untuk usaha ini.
                       </p>
                       <p v-if="id === 'finance.basic'">Staf yang berwenang dapat mengusulkan pembayaran untuk disetujui pemilik.</p>
                       <p>

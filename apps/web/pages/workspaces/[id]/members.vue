@@ -4,7 +4,7 @@
 // (input password, tersembunyi) dan tautan accept disalin terpisah.
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
-useHead({ title: 'Anggota workspace — UMNIA' })
+useHead({ title: 'Anggota usaha — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
 interface MemberRow { subject_id: string, email: string, display_name: string, status: string, role: string, revision: number }
@@ -17,7 +17,7 @@ const RIGHTS: Record<string, string> = {
   manager: 'Mengelola data usaha dan sewa, mengundang staf, melihat anggota dan riwayat aktivitas. Konfirmasi pembayaran memerlukan Pemilik.',
   operations: 'Mengelola pelanggan, barang, dan transaksi pada fitur yang aktif. Konfirmasi pembayaran memerlukan Pemilik.',
   cashier: 'Melihat data usaha pada fitur yang aktif. Pencatatan dan perubahan transaksi memerlukan peran operasional.',
-  auditor: 'Melihat data usaha, daftar anggota, dan riwayat aktivitas workspace.'
+  auditor: 'Melihat data usaha, daftar anggota, dan riwayat aktivitas usaha.'
 }
 const statusLabel = (status: string) => (({ active: 'Aktif', suspended: 'Nonaktif', pending: 'Menunggu' } as Record<string, string>)[status] ?? status)
 
@@ -246,7 +246,7 @@ function closeInvite() {
 
 <template>
   <main id="konten" class="page">
-    <h1>Anggota workspace</h1>
+    <h1>Anggota usaha</h1>
     <p v-if="checking">Memeriksa sesi masuk…</p>
     <template v-else>
       <p v-if="loading" role="status">Memuat…</p>
@@ -254,7 +254,7 @@ function closeInvite() {
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="pageError" class="alert" role="alert">
@@ -263,19 +263,19 @@ function closeInvite() {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
         <section class="card" aria-labelledby="members-heading">
           <h2 id="members-heading">Anggota</h2>
-          <WorkspaceDataTable v-if="members.length" caption="Anggota workspace" :headers="canEdit ? [...memberHeaders, 'Tindakan'] : memberHeaders">
+          <WorkspaceDataTable v-if="members.length" caption="Anggota usaha" :headers="canEdit ? [...memberHeaders, 'Tindakan'] : memberHeaders">
             <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/members`" filename="anggota" :headers="memberHeaders" :cells="memberCells" collection="members" /></template>
             <tr v-for="m in members" :key="m.subject_id">
               <td>{{ m.email }}</td><td>{{ m.display_name || 'Belum diisi' }}</td>
               <td>{{ ROLE_LABEL[m.role] ?? m.role }}</td><td>{{ statusLabel(m.status) }}</td>
               <td v-if="canEdit">
                 <button v-if="m.subject_id !== workspace.owner_subject_id" class="btn btn-secondary" type="button" :disabled="saving || paging" @click="editMember(m, $event)">Edit pegawai<span class="sr-only"> {{ m.email }}</span></button>
-                <span v-else>Pemilik workspace</span>
+                <span v-else>Pemilik usaha</span>
               </td>
             </tr>
           </WorkspaceDataTable>
@@ -284,7 +284,7 @@ function closeInvite() {
           <form v-if="editing" aria-labelledby="edit-heading" class="card" @submit.prevent="saveMember">
             <h3 id="edit-heading">Edit pegawai</h3>
             <p>{{ editing.email }}</p>
-            <div class="field"><label for="staff-name">Nama pegawai di workspace ini</label>
+            <div class="field"><label for="staff-name">Nama pegawai di usaha ini</label>
               <input id="staff-name" ref="nameInput" v-model="editing.display_name" maxlength="120" :disabled="saving">
             </div>
             <div class="field"><label for="staff-role">Hak akses</label>
@@ -295,7 +295,7 @@ function closeInvite() {
             <div class="field"><label for="staff-status">Status pegawai</label>
               <select id="staff-status" v-model="editing.status" aria-describedby="staff-status-impact" :disabled="saving">
                 <option value="active">Aktif</option><option value="suspended">Nonaktif</option>
-              </select><p id="staff-status-impact" class="hint">{{ editing.status === 'suspended' ? 'Setelah disimpan, pegawai ini kehilangan akses ke workspace ini. Riwayat transaksi tersimpan dan Pemilik dapat mengaktifkannya lagi.' : 'Pegawai dapat membuka workspace sesuai hak akses yang dipilih.' }}</p>
+              </select><p id="staff-status-impact" class="hint">{{ editing.status === 'suspended' ? 'Setelah disimpan, pegawai ini kehilangan akses ke usaha ini. Riwayat transaksi tersimpan dan Pemilik dapat mengaktifkannya lagi.' : 'Pegawai dapat membuka data usaha sesuai hak akses yang dipilih.' }}</p>
             </div>
             <p v-if="editorError" role="alert">{{ editorError }}</p>
             <button type="submit" class="btn" :disabled="saving">{{ saving ? 'Menyimpan…' : 'Simpan perubahan' }}</button>
@@ -362,7 +362,7 @@ function closeInvite() {
               <button type="button" class="btn btn-secondary" @click="closeInvite">Tutup</button>
             </p>
             <p class="small muted">
-              Tautan berisi alamat halaman terima dan workspace saja — tanpa kode.
+              Tautan membuka halaman untuk menerima undangan.
               Kode disalin terpisah. Menutup kartu ini menghapus kode dari layar.
             </p>
           </div>

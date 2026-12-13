@@ -268,13 +268,15 @@ function closeInvite() {
 
         <section class="card" aria-labelledby="members-heading">
           <h2 id="members-heading">Anggota</h2>
-          <WorkspaceDataTable v-if="members.length" caption="Anggota usaha" :headers="canEdit ? [...memberHeaders, 'Tindakan'] : memberHeaders">
+          <WorkspaceDataTable directory v-if="members.length" caption="Anggota usaha" :headers="canEdit ? [...memberHeaders, 'Tindakan'] : memberHeaders">
             <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/members`" filename="anggota" :headers="memberHeaders" :cells="memberCells" collection="members" /></template>
             <tr v-for="m in members" :key="m.subject_id">
-              <td>{{ m.email }}</td><td>{{ m.display_name || 'Belum diisi' }}</td>
-              <td>{{ ROLE_LABEL[m.role] ?? m.role }}</td><td>{{ statusLabel(m.status) }}</td>
-              <td v-if="canEdit">
-                <button v-if="m.subject_id !== workspace.owner_subject_id" class="btn btn-secondary" type="button" :disabled="saving || paging" @click="editMember(m, $event)">Edit pegawai<span class="sr-only"> {{ m.email }}</span></button>
+              <td data-label="Email">{{ m.email }}</td>
+              <td data-label="Nama pegawai" class="record-name">{{ m.display_name || 'Belum diisi' }}</td>
+              <td data-label="Peran">{{ ROLE_LABEL[m.role] ?? m.role }}</td>
+              <td data-label="Status">{{ statusLabel(m.status) }}</td>
+              <td v-if="canEdit" data-label="Tindakan">
+                <button v-if="m.subject_id !== workspace.owner_subject_id" class="btn btn-secondary" type="button" :disabled="saving || paging" :aria-label="`Edit pegawai ${m.email}`" @click="editMember(m, $event)">Edit</button>
                 <span v-else>Pemilik usaha</span>
               </td>
             </tr>
@@ -298,8 +300,10 @@ function closeInvite() {
               </select><p id="staff-status-impact" class="hint">{{ editing.status === 'suspended' ? 'Setelah disimpan, pegawai ini kehilangan akses ke usaha ini. Riwayat transaksi tersimpan dan Pemilik dapat mengaktifkannya lagi.' : 'Pegawai dapat membuka data usaha sesuai hak akses yang dipilih.' }}</p>
             </div>
             <p v-if="editorError" role="alert">{{ editorError }}</p>
-            <button type="submit" class="btn" :disabled="saving">{{ saving ? 'Menyimpan…' : 'Simpan perubahan' }}</button>
-            <button type="button" class="btn btn-secondary" :disabled="saving" @click="closeEditor">Batal</button>
+            <div class="member-actions">
+              <button type="submit" class="btn" :disabled="saving">{{ saving ? 'Menyimpan…' : 'Simpan perubahan' }}</button>
+              <button type="button" class="btn btn-secondary" :disabled="saving" @click="closeEditor">Batal</button>
+            </div>
           </form>
           <details><summary>Pelajari hak akses tiap peran</summary>
             <dl><template v-for="(description, role) in RIGHTS" :key="role"><dt>{{ ROLE_LABEL[role] }}</dt><dd>{{ description }}</dd></template></dl>
@@ -352,7 +356,7 @@ function closeInvite() {
               <label for="invite-code">Kode undangan (tersembunyi)</label>
               <input id="invite-code" type="password" readonly :value="inviteResult.token" autocomplete="off">
             </div>
-            <p>
+            <p class="member-actions">
               <button type="button" class="btn btn-secondary" @click="copyText(acceptLink(), 'link')">
                 {{ copiedLink ? 'Tautan disalin' : 'Salin tautan' }}
               </button>
@@ -371,3 +375,8 @@ function closeInvite() {
     </template>
   </main>
 </template>
+
+<style scoped>
+.member-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.member-actions .btn { margin: 0; }
+</style>

@@ -528,13 +528,17 @@ async function resendCreate() {
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave(reloadOffset)">Muat ulang daftar</button>
           </p>
-          <WorkspaceDataTable caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canManage || canAdjust ? [...exportHeaders, 'Tindakan'] : exportHeaders">
+          <WorkspaceDataTable caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canManage ? [...exportHeaders, 'Tindakan'] : exportHeaders">
             <template #tools>
               <button type="button" class="btn btn-secondary" :disabled="exporting || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
             </template>
             <tr v-for="c in items" :key="c.id">
-              <td>{{ c.display_name }}</td><td class="deposit-value">{{ formatDeposit(c.deposit_minor) }}</td>
-              <td v-if="canAdjust || canManage"><MasterRecordActions v-if="canManage" :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /><button v-if="canAdjust" class="btn btn-secondary" type="button" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo<span class="sr-only"> {{ c.display_name }}</span></button></td>
+              <td>{{ c.display_name }}</td>
+              <td class="deposit-value">
+                {{ formatDeposit(c.deposit_minor) }}
+                <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button>
+              </td>
+              <td v-if="canManage"><MasterRecordActions :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /></td>
             </tr>
           </WorkspaceDataTable>
           <p v-if="!items.length && !reloadError" class="muted">Belum ada pelanggan.</p>

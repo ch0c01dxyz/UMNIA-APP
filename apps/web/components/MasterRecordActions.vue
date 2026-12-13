@@ -59,8 +59,10 @@ async function save() {
 </script>
 
 <template>
-  <button class="btn btn-secondary" type="button" :disabled="disabled" @click="open('edit')">Ubah<span class="sr-only"> {{ title }}</span></button>
-  <button class="btn btn-secondary" type="button" :disabled="disabled" @click="open('delete')">Hapus<span class="sr-only"> {{ title }}</span></button>
+  <div class="row-actions">
+    <button class="btn btn-secondary" type="button" :disabled="disabled" :aria-label="`Edit ${label} ${title}`" @click="open('edit')">Edit</button>
+    <button class="btn btn-secondary" type="button" :disabled="disabled" :aria-label="`Hapus ${label} ${title}`" @click="open('delete')">Hapus</button>
+  </div>
   <dialog v-if="mode" ref="dialog" class="master-dialog card" :aria-label="`${mode === 'edit' ? 'Ubah' : 'Hapus'} ${label}`" @cancel="busy && $event.preventDefault()" @close="mode = null">
     <form @submit.prevent="save">
       <h3>{{ mode === 'edit' ? 'Ubah' : 'Hapus' }} {{ label }}</h3>
@@ -82,6 +84,7 @@ async function save() {
 </template>
 
 <style scoped>
+.row-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .master-dialog { margin: auto; width: min(28rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); color: inherit; white-space: normal; }
 .master-dialog::backdrop { background: rgb(0 0 0 / 48%); }
 .master-buttons { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; margin-top: 1rem; }

@@ -5,12 +5,12 @@ Snapshot: 2026-12-14. This record reflects the current `origin/main` tree and ho
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
-- Current `main` commit `c627a7d022fef7c157aa01ef0a4f31cfed59b502`.
+- Current `main` commit `cea0b9eb76b22e9699b98c004bc2e4e898afc6f0`.
 - F2-UI-05 per-draft price review and recording is present through commit `108bbd23dc4f982d19bf1846a00885ab48e1ce58` and its merged history.
 - F2-UI-06 rental custody UI and recovery guards are present through the merged custody history.
 - Simulation lessons are grouped by active modules and include menu paths and owner or staff access rules.
 - Encrypted online business backup, local Admin retention, and the verified recovery workflow are present.
-- PR #78 delivered Tailwind v4, orange light/dark themes, responsive business navigation, Usaha terminology, and the redesigned local Admin panel. Its final commit passed Business API, Smoke, Web, and both owner-flow Playwright jobs before merge.
+- PR #78 delivered Tailwind v4, orange light/dark themes, responsive business navigation, Usaha terminology, and the redesigned local Admin panel. Its final commit passed Business API, Smoke, Web, and both owner-flow Playwright jobs before merge. PR #79 refreshed this checkpoint on the current main tree.
 
 ## Local verification evidence
 

@@ -252,7 +252,7 @@ onMounted(() => {
 }
 .refresh:enabled:hover { background: var(--report-muted); }
 .refresh:enabled:active { background: var(--report-ink); box-shadow: inset 0 0 0 var(--report-ring) var(--report-muted); }
-.refresh:disabled { color: var(--report-muted); background: var(--report-tint); border-color: var(--report-line); cursor: not-allowed; }
+.refresh:disabled { color: var(--report-ink); background: var(--report-tint); border-color: var(--report-line); cursor: not-allowed; }
 
 .message, .currency, .guide { margin-top: var(--report-section); }
 .message, .guide { padding: var(--report-inset); background: var(--report-tint); }
@@ -291,3 +291,4 @@ onMounted(() => {
   .action { transition: none; }
 }
 </style>
+

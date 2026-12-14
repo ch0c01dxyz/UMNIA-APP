@@ -1,97 +1,32 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-02. The integration branch includes per-business rental late-fee settings, per-draft payments and reversals, the workspace payment summary, Finance Basic activation, the Inventory Basic pilot, and the Admin API health and readiness endpoints.
+Snapshot: 2026-12-14. This record reflects the current `origin/main` tree and hosted checks. It does not certify production readiness or completion of every planned F2 slice.
 
-## Remaining release work
+## Published and accepted
 
-The [fast-track plan](../../FAST_TRACK.md) defines the release sequence. [PR 30](https://github.com/ch0c01dxyz/UMNIA-APP/pull/30) is integrated on `f1-03-identity`. It demonstrated the permanent Admin hostname with two virtual authenticators. A named enrollment operator can register a pending staff member. A physical-console administrator can issue a ten-minute first-enrollment code for that pending identity. On the normal host, a local browser can exchange the code once for a restricted enrollment session. The account remains pending. The local browser can register and prove the primary and spare keys for a pending identity. Once both proofs succeed, the staff member can activate the pending account from the same tab. Activation ends enrollment. Active staff can use either verified credential to sign in on the normal local host, view their own identity and sign out. The recovery path supports restore lockout, access invalidation, independent approval and local-console code issuance. A redeemed code creates a case-bound recovery session. The local browser can register and prove possession of two fresh replacement credentials. The principal stays disabled until a named recovery operator activates the proven pair. A physical-console administrator can then reopen the local gate after the database confirms readiness for the current host case. [PR 31](https://github.com/ch0c01dxyz/UMNIA-APP/pull/31)
+- Repository `ch0c01dxyz/UMNIA-APP`.
+- Current `main` commit `c627a7d022fef7c157aa01ef0a4f31cfed59b502`.
+- F2-UI-05 per-draft price review and recording is present through commit `108bbd23dc4f982d19bf1846a00885ab48e1ce58` and its merged history.
+- F2-UI-06 rental custody UI and recovery guards are present through the merged custody history.
+- Simulation lessons are grouped by active modules and include menu paths and owner or staff access rules.
+- Encrypted online business backup, local Admin retention, and the verified recovery workflow are present.
+- PR #78 delivered Tailwind v4, orange light/dark themes, responsive business navigation, Usaha terminology, and the redesigned local Admin panel. Its final commit passed Business API, Smoke, Web, and both owner-flow Playwright jobs before merge.
 
-| Milestone | Work and acceptance still outstanding |
-| --- | --- |
-| Local Admin | A signed-in Admin can revoke one lost key by verifying the key used for that session again. Revocation ends every previous session for that Admin. After revocation, the Admin can verify the kept key again, then register a replacement key and prove possession of it; verification ends every session for that Admin. Browser tests exercise this with virtual authenticators. [PR 43](https://github.com/ch0c01dxyz/UMNIA-APP/pull/43) The [Windows Compose recovery ceremony](../operations/admin-recovery-acceptance.md) passed on 2026-12-10 against `8597fc3` with virtual authenticators; the [Linux VM results](../operations/admin-recovery-acceptance.md#linux-vm-results-2026-12-10) cover automated restore, locked startup, browser flows and host-to-guest probes. The [VM-to-Windows probe](../operations/admin-recovery-acceptance.md#windows-reverse-probe-2026-12-10) confirmed isolation of the running Windows Admin API (8081) and test database port (15433) over IPv4 and IPv6. The [deployment-port probes](../operations/admin-recovery-acceptance.md#windows-deployment-ports-2026-12-11) passed for Windows Admin sign-in (8443) and PostgreSQL (5433) from the Ubuntu VM over both IP families. The [Linux VM console recovery](../operations/admin-recovery-acceptance.md#linux-vm-console-recovery-2026-12-11) passed with a VM-only PIN and two virtual keys. After reopening, both keys signed in separately and cross-database access was denied in both directions. Exercise the complete recovery ceremony on both operating systems. Complete operator acceptance for session revocation, one-key and two-key loss, and failed-attempt audit and throttling across deployed instances. Complete the runbooks with a full restore, interruption, second restore, Business-only restore and denial from the public site and a second host. The [physical YubiKey 4 walkthrough](../operations/admin-recovery-acceptance.md#physical-yubikey-4-compatibility-2026-12-11) passed through enrollment, password-plus-key sign-in and logout at the Admin origin. Targeted recovery also passed with a fresh credential on the same physical device. A separate Hyper-V VMConnect trial confirmed physical guest-console issuance and its case-bound audit events. The console-issued grant was retired unused. |
-| F1 and F2 release evidence | Carry forward the existing workspace, invitation, module, isolation and rental walkthrough evidence. Close gaps for the release candidate across Windows Compose and native Linux. Demonstrate concurrent stock and asset operations, effective prices, partial/damaged/lost returns, reconciled payments and refunds, reports, and audited corrections with separate approval. Verify the applicable tax rule and save the transaction rule snapshot before using real pilot charges. |
-| Limited business pilot | Run the accepted Rental, Customer, Inventory Basic and Finance Basic flow with pilot operators. Record issues, verify corrections and obtain acceptance before broadening use. |
-| F3 data and recovery | The [encrypted online business restore](../operations/business-online-recovery.md) replaces a second physical machine for the business backup drill. The native Ubuntu QA drill restored the encrypted snapshot and verified a named WAL cutoff between two committed markers. A separate drill recovered the base backup and WAL from an encrypted private GitHub release. Continuous production WAL uploads, retention and release-scale recovery measurements remain open. Demonstrate isolated simulation without production writes, payments or outbound notifications. |
-| F3 AI and portability | Implement and verify managed AI via the router and direct-provider BYOK, input/output validation, authorized tools and tenant/file isolation. Complete user-format import/export and migration previews for module editions. Preserve history across downgrade and enable Finance Advanced when its data requirements are met. |
-| F4 release operations | Reconcile metering, subscriptions, per-module pricing, promotions, quotas and access. Complete mobile PWA, white-label and capability-aware APIs. Validate monitoring, restore procedures, rollback, load and incident handling for production rollout. |
-| F4 module expansion | Build reusable Booking, then Karaoke, Spa, Billiard, Cinema, Restaurant, Supplier and HR. Validate each module's domain rules, integration and acceptance tests. Payroll deductions require reviewed applicable rules. |
+## Local verification evidence
 
-The existing checkpoints below identify completed portions of these milestones. A release date and production acceptance remain open.
+- Nuxt production build passed on the PR #78 source.
+- Admin Tailwind stylesheet build passed.
+- Focused Playwright tests for simulation and rental chat passed.
+- Admin API Go tests passed in the Go 1.26 container.
+- Hosted PR #78 checks passed on the exact merge source.
 
-## Current integration
+## Current task state
 
-- Staff can record a full or partial return against the component roster saved at handover. The set stays out until staff resolve every component. The business chooses which courier date counts for lateness. Recording a receipt leaves payments unchanged. [PR #21](https://github.com/ch0c01dxyz/UMNIA-APP/pull/21)
-- On integration commit [53021e9](https://github.com/ch0c01dxyz/UMNIA-APP/commit/53021e9a39d8e0b0bcdccc33208de415b42165d2), the Business API checks, web build, 268 Playwright tests and Admin API smoke test passed. [Application CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46841391692) | [Admin API smoke](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46841392310)
-- Repository: `ch0c01dxyz/UMNIA-APP`.
-- [PR #19](https://github.com/ch0c01dxyz/UMNIA-APP/pull/19) added owner-managed daily late-fee settings and simulated previews. [PR #20](https://github.com/ch0c01dxyz/UMNIA-APP/pull/20) made the partial-set option readable on a 360 px screen. [Integration CI at `22ccb6e`](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46549362579) passed 203 top-level Go tests with zero skips, the web build and 266 browser tests.
-- [PR #15](https://github.com/ch0c01dxyz/UMNIA-APP/pull/15) added the operational Admin API to `f1-03-identity` at [`3422ea9`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/3422ea92eddb889a7e4abb233a740bc60a4fded1). The [post-merge Admin API smoke test](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46251304239) passed both Compose database outage/recovery and native systemd startup/restart. During the outage, liveness remained available and readiness returned HTTP 503. The systemd test used a containerized PostgreSQL instance.
-- The [post-merge application CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46251304234) passed Business API integration, the web build, and all 227 Playwright tests.
-- Integration branch `f1-03-identity` reached [`07de7d5`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/07de7d5cf820260c837c6f6578c7bedd3fd4224e) with [Inventory Basic PR #13](https://github.com/ch0c01dxyz/UMNIA-APP/pull/13). The published module provides `inventory.stock.read`, counted receipts and issues, per-workspace stock balances, and owner-only full reversals. Posting a movement and its audit event is atomic.
-- The [post-merge workflow](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46203942446) passed Business API integration, the web build, and all 227 Playwright tests. PostgreSQL regression tests covered ledger posting, asset classification isolation, and preservation of asset data and grants across migration reruns.
+- No open pull request is currently listed in GitHub.
+- The next implementation should be selected from the remaining F2 contract and review documents after checking actual `origin/main` history. Historical transition packets under `.local/archive` are evidence and context, not pending work when their commits are already ancestors of `main`.
+- Keep technical API route names such as `/workspaces` stable. User-facing labels use `Usaha`.
 
-## UI09 acceptance
+## Verification limits
 
-- [PR #10](https://github.com/ch0c01dxyz/UMNIA-APP/pull/10) merged at `e4b71cd64200cd5bbd33de7105dca2ae5e350aa3`.
-- In **Fitur**, an owner can confirm activation of **Keuangan Sederhana**. The API checks module-management permission and entitlement. The page reads back the installation state and uses a status read to recover after a missing response. Keyboard focus follows the result or returns to the retry button if reading fails again. Operator entitlement provisioning stays separate.
-- Before merge, the [UI09 push](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46123462360/attempts/2) and [PR run](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46123465171/attempts/2) each passed 252 Go tests including subtests, the Nuxt build, and 226/226 Playwright tests (197 owner-flow, 29 proxy/session). The merge tree matches the tested head.
-- [Integration push 46131279358](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46131279358) records the Go, Nuxt, and Playwright gates for the merge commit. The Go integration gate passed 252 tests including subtests, with zero failures or skips, and Nuxt built successfully.
-- A Windows Compose walkthrough using the merge tree passed in Chromium on a fresh workspace. It covered registration and invitation, activation of Rental and Finance Basic with synthetic operator grants, customer and rental setup, agreed price, handover, return, and payment approved by a separate manager. The IDR row showed one posted payment and the expected stored amounts: 100000 paid, 200000 outstanding, and 300000 agreed.
-- The same fresh-workspace walkthrough passed on Ubuntu 24.04.5 in WSL2 using the exact integration source. PostgreSQL 16 was installed via APT, the repository's Linux database script provisioned the database roles and migrations, and systemd ran PostgreSQL and the Business API. Nuxt and Chromium ran directly on Linux without Docker.
-
-## UI08 acceptance
-
-- [PR #8](https://github.com/ch0c01dxyz/UMNIA-APP/pull/8) merged at [`4d88460f9cabf7dd0e1eac70d3f1559ad54e801e`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/4d88460f9cabf7dd0e1eac70d3f1559ad54e801e) after the documentation checkpoint in [PR #7](https://github.com/ch0c01dxyz/UMNIA-APP/pull/7).
-- UI08 adds **Ringkasan pembayaran** from **Draf sewa**. It shows workspace payment totals and counts per currency for authorized readers using the existing summary GET.
-- Before merge, the [UI08 push](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/45105242622) and [PR run](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/45105248023) each passed 252 Go tests including subtests, the Nuxt build, and 225/225 Playwright tests (196 owner-flow, 29 proxy/session). The merged tree differs from that tested feature tree only by the two documentation files from PR #7. All 20 UI08 files match the tested head byte for byte.
-- GitHub Actions blocked [UI08 integration push #97](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46113288506) at startup because of billing. The UI09 integration suite includes the UI08 regression cases.
-
-## UI07 acceptance
-
-- UI07 integrated on `f1-03-identity` at [`dba278e0b21e8e8cccd08f1942f07a57e34058db`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/dba278e0b21e8e8cccd08f1942f07a57e34058db) (M, merge of PR #6).
-- [PR #5](https://github.com/ch0c01dxyz/UMNIA-APP/pull/5) merged two documents at `3e98dda0201bb06b34b620cf21f20d97315db9f6`: the previous checkpoint and the [UI07 payment proposal](../reviews/f2-ui-07-payment-ui-proposal.md). Its [earlier integration push](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/44978742159) passed 167/167 Playwright tests before PR #6 merged UI07 into `f1-03-identity`.
-- [PR #6](https://github.com/ch0c01dxyz/UMNIA-APP/pull/6) merged the final R1 head [`5991d6c982ba30ae12285c957bb7d81eb4da3027`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/5991d6c982ba30ae12285c957bb7d81eb4da3027) at M. With Finance active and entitled, an owner or manager can propose a payment or full reversal from a rental draft; approval requires a different authorized actor. R1 checks the posted record against the proposal: a conflict or contradictory history is not proof of approval.
-- **Exact-M verification:** [push #89, run 44986090887, attempt 6](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/44986090887/attempts/6) succeeded. All three jobs checked out M: `business-api` passed 252 Go tests including subtests (199 top-level); `web` built Nuxt; `owner-flow-e2e` passed 202/202 Playwright tests (175 owner-flow, 27 proxy/session). This is the integration push, not a synthetic PR merge run.
-
-`main` is still the initial blueprint at `a107924cc7050f101865bce54c7b715669d56a49`, not the implementation branch.
-
-## Earlier checkpoints
-
-- Checkpoint merged via [PR #3](https://github.com/ch0c01dxyz/UMNIA-APP/pull/3): `docs/f2-checkpoint-next-slice` (`f452643e33c1b46059529724ad94e06e66e93d23`) into `f1-03-identity`, merge commit `12c24e0edf85a113f713e62276731b639b16254f`. 2 files (+97/-10).
-- Rental custody UI merged via [PR #4](https://github.com/ch0c01dxyz/UMNIA-APP/pull/4): `feat/f2-ui-06-custody` (`6a5de4e41dc50a06a7254c0b118531f97ae08f60`) into `f1-03-identity`, merge commit `bd1d35b0de82314b4e5970d41aaf231ea01e7256`. Exactly 15 paths (6 source, 8 images, 1 manifest; +3792/-8).
-- [PR #4 integration push 44867779294](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/44867779294) verified `bd1d35b`: 199 top-level Go tests (252 with subtests), web checks and 167/167 Playwright tests (142 owner, 25 proxy), including UI06 custody and recovery. The [previous checkpoint](https://github.com/ch0c01dxyz/UMNIA-APP/blob/3e98dda0201bb06b34b620cf21f20d97315db9f6/docs/development/current-status.md?plain=1#L9-L14) retains the intermediate CI receipts.
-- Earlier integration (2026-11-19): PR #1 (cleanup) and PR #2 (F2-UI-05 draft prices) merged into `f1-03-identity` at `13bfa099cbb2a2cfbd71869d9db287c01e6c8c29`, verified by [push 44540362581](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/44540362581).
-
-## Evidence limits
-
-The [UI07 screenshot manifest](../../design/screenshots/f2-ui-07/manifest.json) distinguishes live states from injected responses. Controlled browser responses and races test UI behavior, not database isolation; backend evidence comes from the Go integration suite. This checkpoint records no deployment, release, pilot or final F2 certification and does not establish production readiness.
-
-## Remaining F2 scope
-
-The Windows and Linux rental walkthroughs used temporary business services and synthetic data. [PR #14](https://github.com/ch0c01dxyz/UMNIA-APP/pull/14) and [PR #11](https://github.com/ch0c01dxyz/UMNIA-APP/pull/11) merged in that order. The resulting [integration commit](https://github.com/ch0c01dxyz/UMNIA-APP/commit/dd2fbb7a9698a9745597d8f39e840817215e948a) includes the migration 015 provisioning checks, Business/Admin database connection checks, and loopback bindings for the RustFS S3 and console listeners. The [post-merge workflow](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46226957569) records the Business API, web, and owner-flow checks for this commit.
-
-- **Admin scope.** The [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/tree/3422ea92eddb889a7e4abb233a740bc60a4fded1/services/admin-api) exposes operational probes. Independent Admin user authentication and control-plane operations remain outside this implementation. A follow-up [Ubuntu smoke test](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/46267695888) provisioned PostgreSQL 16 through the Linux installer, started and restarted the Admin service with systemd, and verified HTTP liveness, readiness failure during a database outage, and readiness recovery. [PR #16](https://github.com/ch0c01dxyz/UMNIA-APP/pull/16) contains the workflow change. This test covers the Admin service and database pair on a disposable host.
-
-- **Tax pilot.** The [Surabaya cosplay rental fixture](../../examples/fixtures/surabaya-cosplay-rentals.json) uses a fictional PKP supplier and starts on 29 November 2026. Daily rental rates span IDR 50,000–200,000 per costume set. Each physical item in a set has its own identifier and acquisition cost of IDR 200,000–800,000. The two sets contain ten individually costed items. Their combined acquisition cost uses the full IDR 5,000,000 mock inventory budget. The mock transactions add a user-specified 11% PPN to the rental fee. Outstanding balances include that simulated PPN and deduct recorded payments. Customers can collect the costume in person (COD) or use a courier such as JNE or J&T Express. Courier charges are outside the example totals.
-- **Rule review.** Check the national VAT treatment against the supplier's status and the transaction date. Check local PBJT applicability against the service actually supplied. The costume's theme alone does not establish that the supplier sold admission to an entertainment event. Review the [national VAT regulation](https://jdih.kemenkeu.go.id/dok/pmk-131-tahun-2024/overview), the [Surabaya regional regulation](https://jdih.surabaya.go.id/peraturan/4432), and its [2026 amendment](https://jdih.surabaya.go.id/peraturan/4837) for the relevant period. The [tax specification](../07-pricing-tax-operations.md#adaptive-tax-engine) calls for review and a transaction-level rule snapshot before implementing a tax calculation.
-
-Keep the [F2 gate](../../FAST_TRACK.md#empat-fase-langsung-implementasi) open while these requirements are outstanding.
-
-## Business pilot evidence, 2026-12-11
-
-The payment pilot used two disposable rentals with IDR 600,000 in agreed prices. Four posted payments totaled IDR 520,000. Two reversals removed IDR 150,000, leaving IDR 370,000 paid and IDR 230,000 outstanding. Chrome verified the report after login and refresh. The operator requested Indonesian rupiah formatting. The revised view displayed `600.000,00`, `370.000,00` and `230.000,00` at phone, tablet and desktop widths. Acceptance of the full operator workflow remains open. [PR 57](https://github.com/ch0c01dxyz/UMNIA-APP/pull/57)
-
-On 2026-12-12 the pilot operator confirmed the tested workflow and requested an approval change. The workspace owner can approve their own payment or full reversal. A manager can submit either proposal for the owner to approve. The original proposer and approver remain visible in posted history.
-
-When a customer pays more than the outstanding rental amount, the operator chooses cash change or a customer deposit for the difference. A transfer excess becomes a customer deposit. Owner approval posts the rental allocation and the excess together. A full approved reversal removes both effects. Deposit balances are specific to the customer, workspace and currency.
-
-The recovery exercises below used disposable Business data on a Windows host and its Ubuntu VM.
-
-| Exercise | Verified outcome |
-| --- | --- |
-| Logical restore | All 33 user tables and 118 rows matched the source on Windows Compose and native Linux, including four posted payments and two reversals. |
-| Native PostgreSQL 16 point-in-time recovery | The verified base backup and archived WAL recovered the commit before the target and excluded the commit after it. All 33 Business tables matched the source. |
-| Backup integrity | PostgreSQL detected both a one-byte change and a missing relation file. Restoring the original bytes made verification pass again. |
-| Archive-tail loss | In a 165 MB synthetic database, all 1,000 archived workload transactions survived. The ten acknowledged test writes after the archive cutoff were lost. Shutdown request through verified write took 1.723 seconds. |
-| Application recovery | Fetching the 241,985-byte archive from the VM, verifying it and restoring to a preprovisioned Windows database took 1.88 seconds. At 10.09 seconds two distinct browser users had proposed and approved an IDR 1,200 payment, the report showed IDR 371,200 paid and IDR 228,800 outstanding, and database checks confirmed the payment appeared only in the restored copy. |
-
-Loss of the physical host remains untested because the pilot has one machine. Production recovery targets and representative pilot volumes still need agreement.
+- Full manual visual review at every page and viewport after PR #78 was not repeated.
+- Production deployment was not performed by this checkpoint.

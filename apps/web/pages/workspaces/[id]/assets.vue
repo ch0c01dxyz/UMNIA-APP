@@ -611,14 +611,14 @@ function exportCells(row: AssetRow): string[] {
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="readDenied" class="alert" role="alert">
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="pageError" class="alert" role="alert">

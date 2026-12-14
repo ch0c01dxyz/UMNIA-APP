@@ -7,7 +7,7 @@ import type { SessionState } from '~/plugins/session.client'
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
-    super(message)
+    super(message.replace(/\bworkspace\b/gi, 'usaha'))
     this.status = status
   }
 }

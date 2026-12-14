@@ -69,7 +69,7 @@ async function submit() {
 </script>
 
 <template>
-  <main id="konten" class="page">
+  <main id="konten" class="page auth-page">
     <h1>{{ mode === 'login' ? 'Masuk' : 'Daftar' }}</h1>
     <p class="tagline">
       <template v-if="mode === 'login'">

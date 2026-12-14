@@ -85,14 +85,14 @@ function logout() {
 </script>
 
 <template>
-  <div class="workspace-shell" :class="{ compact: collapsed, 'drawer-open': menuOpen }" @keydown.esc="menuOpen && closeMenu()">
+  <div class="workspace-shell antialiased" :class="{ compact: collapsed, 'drawer-open': menuOpen }" @keydown.esc="menuOpen && closeMenu()">
     <div v-if="!ready || navigating" class="load-track" role="status" aria-label="Memuat halaman"><span /></div>
     <a class="skip-link" href="#konten">Lewat ke konten utama</a>
     <header class="site-header">
       <button ref="toggleButton" type="button" class="menu-toggle" aria-label="Menu navigasi" aria-controls="business-menu" :aria-expanded="mobile ? menuOpen : !collapsed" @click="toggleMenu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18 M3 12h12 M3 18h18"/></svg>
       </button>
-      <NuxtLink :to="authed ? home : '/'" class="brand"><span class="brand-mark" aria-hidden="true">U</span>UMNIA</NuxtLink>
+      <NuxtLink :to="authed ? home : '/'" class="brand"><span class="brand-mark shadow-sm" aria-hidden="true">U</span>UMNIA</NuxtLink>
       <nav class="site-nav" aria-label="Navigasi utama">
         <template v-if="authed">
           <NuxtLink to="/workspaces">Usaha saya</NuxtLink>

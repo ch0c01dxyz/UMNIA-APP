@@ -784,7 +784,7 @@ async function load() {
   noPermission.value = false
   readDenied.value = false
   if (!UUID_RE.test(wsId.value) || !UUID_RE.test(draftId.value)) {
-    pageError.value = 'id workspace atau id draf tidak valid'
+    pageError.value = 'id usaha atau id draf tidak valid'
     if (!stale(gen)) loading.value = false
     return
   }
@@ -1940,14 +1940,14 @@ async function resendRet() {
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="readDenied" class="alert" role="alert">
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="pageError" class="alert" role="alert">
@@ -1956,7 +1956,7 @@ async function resendRet() {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
         <p>
           <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rentals`">Kembali ke Draf sewa</NuxtLink>

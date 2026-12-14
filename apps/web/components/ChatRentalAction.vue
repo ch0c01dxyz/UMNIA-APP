@@ -48,7 +48,7 @@ function errorText(e:unknown) {
 async function page(key:Pick, v:number) {
   const {data}=await apiFetch<{items:Row[]}>(session,base.value+'/'+paths[key]+'?limit=100&offset='+rows[key].length)
   if(!current(v)) return
-  if(!Array.isArray(data?.items) || data.items.some(r=>!r || typeof r.id!=='string' || r.workspace_id!==props.workspace)) throw new Error('Daftar workspace tidak dapat diverifikasi.')
+  if(!Array.isArray(data?.items) || data.items.some(r=>!r || typeof r.id!=='string' || r.workspace_id!==props.workspace)) throw new Error('Daftar usaha tidak dapat diverifikasi.')
   rows[key].push(...data.items)
   more[key]=data.items.length===100
   const candidate=props.proposal.fields[key]

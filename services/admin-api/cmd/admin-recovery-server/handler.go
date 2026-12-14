@@ -101,7 +101,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers.Set("Cache-Control", "no-store")
 	headers.Set("Referrer-Policy", "no-referrer")
 	headers.Set("X-Content-Type-Options", "nosniff")
-	headers.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+	headers.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
 	peer, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || !net.ParseIP(peer).IsLoopback() || r.TLS == nil || r.Host != host || r.URL.RawQuery != "" || r.URL.ForceQuery {
 		http.Error(w, "Forbidden", http.StatusForbidden)
@@ -121,6 +121,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c, err := h.current()
 	if err != nil {
 		http.Error(w, "Recovery unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method == "GET" && r.URL.Path == "/admin-theme.js" {
+		headers.Set("Content-Type", "text/javascript; charset=utf-8")
+		io.WriteString(w, adminTheme)
 		return
 	}
 	if h.signin != nil {
@@ -146,6 +151,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			io.WriteString(w, page)
 		}
+	case r.Method == "GET" && r.URL.Path == "/signin.css":
+		headers.Set("Content-Type", "text/css; charset=utf-8")
+		io.WriteString(w, signinStyle)
 	case r.Method == "GET" && r.URL.Path == "/key-ceremony.js":
 		headers.Set("Content-Type", "text/javascript; charset=utf-8")
 		io.WriteString(w, keyCeremonyScript)
@@ -305,3 +313,6 @@ var keyCeremonyScript string
 
 //go:embed account_recovery.html
 var accountRecoveryPage string
+
+//go:embed admin-theme.js
+var adminTheme string

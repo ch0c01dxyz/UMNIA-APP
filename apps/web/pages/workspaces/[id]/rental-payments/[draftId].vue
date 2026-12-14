@@ -82,8 +82,8 @@ const KEY_MISMATCH = 'kunci idempotency sudah dipakai untuk permintaan yang berb
 const ALREADY_APPROVED = 'proposal sudah disetujui'
 const ALREADY_REVERSED = 'pembayaran sudah dibatalkan'
 const OVER_CAP = 'pembayaran melebihi sisa'
-const FINANCE_INACTIVE = 'finance belum aktif di workspace ini'
-const FINANCE_NO_ENTITLEMENT = 'finance belum menjadi hak workspace ini'
+const FINANCE_INACTIVE = 'finance belum aktif di usaha ini'
+const FINANCE_NO_ENTITLEMENT = 'finance belum menjadi hak usaha ini'
 const FINANCE_GUIDANCE = 'Minta operator memberikan entitlement finance.basic dan owner mengaktifkan modul Finance Basic.'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MONEY_RE = /^(0|[1-9][0-9]*)$/
@@ -951,7 +951,7 @@ async function load() {
   noPermission.value = false
   readDenied.value = false
   if (!UUID_RE.test(wsId.value) || !UUID_RE.test(draftId.value)) {
-    pageError.value = 'id workspace atau id draf tidak valid'
+    pageError.value = 'id usaha atau id draf tidak valid'
     if (!stale(gen)) loading.value = false
     return
   }
@@ -1947,14 +1947,14 @@ async function resendRevAppr() {
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="readDenied" class="alert" role="alert">
         <h2>Tidak ada izin</h2>
         <p>{{ pageError }}</p>
         <p>
-          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur workspace</NuxtLink>
+          <NuxtLink :to="`/workspaces/${wsId}/modules`">Lihat fitur usaha</NuxtLink>
         </p>
       </div>
       <div v-else-if="pageError" class="alert" role="alert">
@@ -1963,7 +1963,7 @@ async function resendRevAppr() {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else-if="workspace">
-        <p class="tagline">Workspace: <strong>{{ workspace.name }}</strong></p>
+        <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
         <p>
           <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rentals`">Kembali ke Draf sewa</NuxtLink>

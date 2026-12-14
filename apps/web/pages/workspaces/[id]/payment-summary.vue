@@ -34,13 +34,14 @@ const countGroups = [
   ] }
 ] as const
 const issues = {
-  invalid: ['Tautan workspace tidak valid', 'Buka ringkasan dari halaman Draf sewa di workspace Anda.'],
-  denied: ['Tidak ada izin', 'Akun Anda tidak dapat melihat ringkasan pembayaran di workspace ini.'],
+  invalid: ['Tautan usaha tidak valid', 'Buka ringkasan dari halaman Draf sewa di usaha Anda.'],
+  denied: ['Tidak ada izin', 'Akun Anda tidak dapat melihat ringkasan pembayaran di usaha ini.'],
   failed: ['Ringkasan tidak dapat ditampilkan', 'Pilih Muat ulang untuk mencoba membaca data kembali.']
 } as const
 const pageStyle = Object.fromEntries(Object.entries(tokens).map(([name, { $value }]) => [
   `--report-${name}`, 'colorSpace' in $value
-    ? `var(--${name})` : `${$value.value}${$value.unit}`
+    ? `rgb(${($value.components as number[]).map(component => Math.round(component * 255)).join(', ')})`
+    : `${$value.value}${$value.unit}`
 ] as const))
 const utcFormat = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'long', timeStyle: 'medium', timeZone: 'UTC', hourCycle: 'h23'
@@ -167,9 +168,9 @@ onMounted(() => {
   <main id="konten" ref="reportMain" tabindex="-1" lang="id" class="page report" :style="pageStyle" @blur="pendingReloadFocus = null">
     <header class="intro">
       <div>
-        <p class="kicker">Laporan workspace</p>
+        <p class="kicker">Laporan usaha</p>
         <h1>Ringkasan pembayaran</h1>
-        <p class="description">Harga dan pembayaran dari draf sewa di workspace ini, dipisahkan per mata uang.</p>
+        <p class="description">Harga dan pembayaran dari draf sewa di usaha ini, dipisahkan per mata uang.</p>
       </div>
       <div class="actions">
         <NuxtLink v-if="workspaceId" class="action back" :to="`/workspaces/${workspaceId.toLowerCase()}/rentals`" no-prefetch>Kembali ke Draf sewa</NuxtLink>
@@ -184,7 +185,7 @@ onMounted(() => {
     <div v-else class="message" role="status" aria-atomic="true">
       <template v-if="report">
         <div class="stamp"><span>Waktu pembacaan (UTC)</span> <time :datetime="report.observed_at">{{ observation }}</time></div>
-        <p v-if="report.currencies.length === 0" class="empty">Belum ada harga yang disepakati di workspace ini.</p>
+        <p v-if="report.currencies.length === 0" class="empty">Belum ada harga yang disepakati di usaha ini.</p>
       </template>
       <p v-else>{{ busy ? 'Memuat ringkasan...' : 'Memeriksa sesi masuk…' }}</p>
     </div>
@@ -243,7 +244,7 @@ onMounted(() => {
   transition: color var(--report-feedback) ease-out, background-color var(--report-feedback) ease-out;
 }
 .action:focus-visible { outline: var(--report-ring) solid var(--report-ink); outline-offset: var(--report-ring); }
-.back { color: var(--report-accent); text-underline-offset: 0.2em; }
+.back { color: var(--report-ink); text-underline-offset: 0.2em; }
 .back:hover { color: var(--report-ink); text-decoration-thickness: var(--report-ring); }
 .back:active { color: var(--report-ink); background: var(--report-tint); }
 .refresh {
@@ -252,7 +253,7 @@ onMounted(() => {
 }
 .refresh:enabled:hover { background: var(--report-muted); }
 .refresh:enabled:active { background: var(--report-ink); box-shadow: inset 0 0 0 var(--report-ring) var(--report-muted); }
-.refresh:disabled { color: var(--report-muted); background: var(--report-tint); border-color: var(--report-line); cursor: not-allowed; }
+.refresh:disabled { color: var(--report-ink); background: var(--report-tint); border-color: var(--report-line); cursor: not-allowed; }
 
 .message, .currency, .guide { margin-top: var(--report-section); }
 .message, .guide { padding: var(--report-inset); background: var(--report-tint); }
@@ -291,3 +292,5 @@ onMounted(() => {
   .action { transition: none; }
 }
 </style>
+
+

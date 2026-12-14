@@ -40,7 +40,8 @@ const issues = {
 } as const
 const pageStyle = Object.fromEntries(Object.entries(tokens).map(([name, { $value }]) => [
   `--report-${name}`, 'colorSpace' in $value
-    ? `var(--${name})` : `${$value.value}${$value.unit}`
+    ? `rgb(${($value.components as number[]).map(component => Math.round(component * 255)).join(', ')})`
+    : `${$value.value}${$value.unit}`
 ] as const))
 const utcFormat = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'long', timeStyle: 'medium', timeZone: 'UTC', hourCycle: 'h23'

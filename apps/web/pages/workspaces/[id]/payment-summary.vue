@@ -243,7 +243,7 @@ onMounted(() => {
   transition: color var(--report-feedback) ease-out, background-color var(--report-feedback) ease-out;
 }
 .action:focus-visible { outline: var(--report-ring) solid var(--report-ink); outline-offset: var(--report-ring); }
-.back { color: var(--report-accent); text-underline-offset: 0.2em; }
+.back { color: var(--report-ink); text-underline-offset: 0.2em; }
 .back:hover { color: var(--report-ink); text-decoration-thickness: var(--report-ring); }
 .back:active { color: var(--report-ink); background: var(--report-tint); }
 .refresh {
@@ -291,4 +291,5 @@ onMounted(() => {
   .action { transition: none; }
 }
 </style>
+
 

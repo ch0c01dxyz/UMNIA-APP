@@ -22,6 +22,7 @@ func run() error {
 	label := flag.String("label", "", "staff display label")
 	reason := flag.String("reason", "", "case reference (no secrets)")
 	login := flag.String("local-login", "", "login name for a new password and single U2F key account")
+	fromRequest := flag.Bool("from-request", false, "require the exact pending local console request")
 	flag.Parse()
 	if *checkConsole {
 		if flag.NArg() != 0 || flag.NFlag() != 1 {
@@ -66,7 +67,12 @@ func run() error {
 	defer conn.Close(context.Background())
 	var handle [32]byte
 	rand.Read(handle[:])
-	if *login == "" {
+	if *fromRequest {
+		if *login == "" {
+			return errors.New("a local login is required for a console request")
+		}
+		_, err = conn.Exec(ctx, "SELECT admin_provision.accept_request($1::text::uuid,$2,$3,$4,$5)", *principal, *label, handle[:], *reason, *login)
+	} else if *login == "" {
 		_, err = conn.Exec(ctx, "SELECT admin_provision.register_pending($1::text::uuid,$2,$3,$4)", *principal, *label, handle[:], *reason)
 	} else {
 		_, err = conn.Exec(ctx, "SELECT admin_provision.register_pending_u2f($1::text::uuid,$2,$3,$4,$5)", *principal, *label, handle[:], *reason, *login)
@@ -75,7 +81,7 @@ func run() error {
 		return errors.New("registration was not confirmed; verify the operator and pending principal before retrying")
 	}
 	if _, err = console.Write([]byte("Pending registration confirmed. No grant issued.\n")); err != nil {
-		return errors.New("registration committed but display failed; retry using the same principal UUID")
+		return errors.New("registration committed but display failed; verify the pending principal before continuing")
 	}
 	return nil
 }

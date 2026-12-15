@@ -15,6 +15,8 @@ SELECT gen_random_uuid()::text AS fixture_password
 \setenv PGPASSWORD :fixture_password
 SET password_encryption='scram-sha-256';
 ALTER ROLE umnia_admin_signin LOGIN PASSWORD :'fixture_password';
+CREATE ROLE umnia_enroll_request_ci LOGIN PASSWORD :'fixture_password';
+GRANT umnia_admin_enrollment TO umnia_enroll_request_ci;
 CREATE ROLE umnia_recover_signin_ci LOGIN PASSWORD :'fixture_password';
 GRANT umnia_admin_recovery TO umnia_recover_signin_ci;
 CREATE FUNCTION public.signin_assert(ok boolean,msg text) RETURNS void LANGUAGE plpgsql AS $$
@@ -106,6 +108,62 @@ INSERT INTO admin_signin.session_keys(session_digest,credential_id,csrf_digest)
 \connect umnia_admin umnia_admin_signin :issuer_host
 SELECT public.signin_assert((SELECT principal_id=:staff AND display_label='Platform Staff' AND platform_role='PLATFORM_OWNER'
     FROM admin_signin.whoami(sha256('racing session'))),'Session identity mismatch');
+SELECT public.signin_assert(NOT has_schema_privilege(current_user,'admin_provision','USAGE')
+    AND NOT admin_signin.change_enrollment_request(sha256('racing session'),sha256('invalid'),
+    '{"action":"create","login":"new.admin","label":"New Admin"}'),'Request authorization failed');
+SELECT public.signin_assert(admin_signin.change_enrollment_request(sha256('racing session'),sha256('racing session csrf'),
+    '{"action":"create","login":"new.admin","label":"New Admin"}'),'Create failed');
+SELECT admin_signin.enrollment_requests(sha256('racing session'))->0->>'id' AS old_id
+\gset
+SELECT public.signin_assert(NOT admin_signin.change_enrollment_request(sha256('second live'),sha256('second csrf'),
+    jsonb_build_object('action','cancel','id',:'old_id')),'Other Admin cancelled request');
+SELECT public.signin_assert(admin_signin.change_enrollment_request(sha256('racing session'),sha256('racing session csrf'),
+    jsonb_build_object('action','edit','id',:'old_id','login','new.admin','label','Edited Admin')),'Edit failed');
+SELECT admin_signin.enrollment_requests(sha256('racing session'))->0->>'id' AS new_id
+\gset
+SELECT public.signin_assert(:'new_id'<>:'old_id' AND NOT admin_signin.change_enrollment_request(
+    sha256('racing session'),sha256('racing session csrf'),jsonb_build_object('action','cancel','id',:'old_id')),
+    'Stale request reused');
+SELECT public.signin_assert(admin_signin.change_enrollment_request(sha256('racing session'),sha256('racing session csrf'),
+    '{"action":"create","login":"cancel.me","label":"Cancel Me"}'),'Create for cancellation failed');
+SELECT public.signin_assert(admin_signin.change_enrollment_request(sha256('racing session'),sha256('racing session csrf'),
+    jsonb_build_object('action','cancel','id',entry->>'id')),'Cancel failed')
+    FROM jsonb_array_elements(admin_signin.enrollment_requests(sha256('racing session'))) entry WHERE entry->>'login'='cancel.me';
+\connect umnia_admin :bootstrap_user :bootstrap_host
+CREATE FUNCTION public.expect_unavailable(target uuid,expected_label text,expected_login text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    BEGIN
+        PERFORM admin_provision.accept_request(target,expected_label,sha256('bad handle'),'fixture',expected_login);
+    EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM='Enrollment request unavailable' THEN RETURN; END IF;
+        RAISE;
+    END;
+    RAISE EXCEPTION 'Invalid enrollment accepted';
+END $$;
+INSERT INTO admin_signin.enrollment_requests(requester,requester_version,label,login,expires_at)
+    VALUES (:staff,2,'Expired','expired.admin',now()-interval '1 minute'),
+           (:staff,1,'Old version','old.admin',now()+interval '1 hour');
+SELECT id AS expired_id FROM admin_signin.enrollment_requests WHERE login='expired.admin'
+\gset
+SELECT id AS stale_id FROM admin_signin.enrollment_requests WHERE login='old.admin'
+\gset
+\connect umnia_admin umnia_enroll_request_ci :issuer_host
+SELECT public.expect_unavailable(:'old_id','New Admin','new.admin');
+SELECT public.expect_unavailable(:'new_id','Incorrect','new.admin');
+SELECT public.expect_unavailable(:'expired_id','Expired','expired.admin');
+SELECT public.expect_unavailable(:'stale_id','Old version','old.admin');
+SELECT admin_provision.accept_request(:'new_id','Edited Admin',sha256('new handle'),'fixture','new.admin');
+\connect umnia_admin :bootstrap_user :bootstrap_host
+DROP FUNCTION public.expect_unavailable(uuid,text,text);
+DELETE FROM admin_signin.enrollment_requests WHERE id IN (:'expired_id',:'stale_id');
+SELECT public.signin_assert((SELECT status='pending' FROM admin_auth.principals WHERE id=:'new_id')
+    AND NOT EXISTS (SELECT FROM admin_signin.enrollment_requests)
+    AND NOT EXISTS (SELECT FROM admin_auth.enrollment_grants WHERE principal_id=:'new_id'),'Unexpected grant or stale request');
+DELETE FROM admin_auth.audit_events WHERE target_principal_id=:'new_id' OR action LIKE 'enrollment_request_%';
+DELETE FROM admin_signin.password_profiles WHERE principal_id=:'new_id';
+DELETE FROM admin_auth.principals WHERE id=:'new_id';
+DROP ROLE umnia_enroll_request_ci;
+\connect umnia_admin umnia_admin_signin :issuer_host
 BEGIN;
 SELECT public.options('other','other browser');
 SELECT public.signin_assert(public.finish('other','other browser','other session',3,2),'Second session failed');

@@ -201,6 +201,88 @@ async function checkSessions(revoke) {
 $("refresh-sessions").onclick = () => checkSessions(false);
 $("end-sessions").onclick = () => checkSessions(true);
 
+const enrollment = $("enrollment-form");
+let editing;
+function editRequest(item) {
+  editing = item?.id;
+  $("enrollment-label").value = item?.label || "";
+  $("enrollment-login").value = item?.login || "";
+  $("enrollment-submit").textContent = editing
+    ? "Simpan perubahan"
+    : "Ajukan Admin";
+  $("enrollment-reset").hidden = !editing;
+  if (editing) $("enrollment-label").focus();
+}
+$("enrollment-reset").onclick = () => editRequest();
+function enrollmentList(items) {
+  if (!Array.isArray(items)) return;
+  $("enrollment-submit").disabled = false;
+  $("enrollment-list").replaceChildren();
+  if (!items.length)
+    row("enrollment-list", "Belum ada pengajuan.").cells[0].colSpan = 4;
+  for (const item of items) {
+    const actions = document.createElement("div");
+    if (item.mine) {
+      for (const title of ["Edit", "Batalkan"]) {
+        const button = document.createElement("button");
+        button.className = "secondary";
+        button.textContent = title;
+        button.onclick = () => {
+          if (title === "Edit") editRequest(item);
+          else if (confirm("Batalkan pengajuan untuk " + item.login + "?"))
+            changeRequest({ action: "cancel", id: item.id });
+        };
+        actions.append(button);
+      }
+    } else actions.textContent = "Diajukan Admin lain";
+    row(
+      "enrollment-list",
+      item.label + " (" + item.login + ")",
+      item.id,
+      date(item.expires_at),
+      actions,
+    );
+  }
+}
+async function changeRequest(value) {
+  const panel = $("enrollment-panel");
+  const status = $("enrollment-status");
+  if (panel.inert) return;
+  panel.inert = true;
+  status.textContent = "Memproses pengajuan…";
+  try {
+    await save("enrollment_request", value);
+    editRequest();
+    $("enrollment-submit").disabled = true;
+    $("enrollment-list").replaceChildren();
+    enrollmentList((await request("console/settings")).requests);
+    status.textContent =
+      value.action === "cancel"
+        ? "Pengajuan dibatalkan."
+        : "Pengajuan tersimpan. Gunakan nomor terbaru pada tabel.";
+    await audit();
+  } catch {
+    status.textContent =
+      "Perubahan belum terkonfirmasi. Muat ulang dan periksa apakah nama akun sudah digunakan atau pengajuan sudah berakhir.";
+  } finally {
+    panel.inert = false;
+  }
+}
+enrollment.onsubmit = (event) => {
+  event.preventDefault();
+  const label = $("enrollment-label").value.trim();
+  if (!label) {
+    $("enrollment-label").focus();
+    return;
+  }
+  changeRequest({
+    action: editing ? "edit" : "create",
+    id: editing,
+    label,
+    login: $("enrollment-login").value,
+  });
+};
+
 async function settings() {
   const data = await request("console/settings");
   $("host-state").textContent = "Terbuka";
@@ -225,6 +307,7 @@ async function settings() {
       String(a.credentials),
       date(a.created_at),
     );
+  enrollmentList(data.requests);
   directory(data.operators || []);
   policy(data.ai_router);
   $("ai-enabled").checked = !!savedPolicy?.enabled;

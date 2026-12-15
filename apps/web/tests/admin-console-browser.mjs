@@ -10,6 +10,7 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ colorScheme: "light" });
   let revocations = 0;
+  let requests = [];
   const errors = [],
     changes = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -24,7 +25,24 @@ try {
           revocations++;
           return route.fulfill({ json: { count: 2 } });
         }
-        changes.push(req.postDataJSON());
+        const payload = req.postDataJSON();
+        if (payload.key === "enrollment_request") {
+          const { action, id, label, login } = payload.value;
+          if (action !== "create") assert.equal(id, requests[0].id);
+          requests =
+            action === "cancel"
+              ? []
+              : [
+                  {
+                    id: action + "-id",
+                    label,
+                    login,
+                    mine: true,
+                    expires_at: "2026-12-20",
+                  },
+                ];
+        }
+        changes.push(payload);
         return route.fulfill({ json: req.postDataJSON() });
       }
       const data = {
@@ -34,6 +52,7 @@ try {
         },
         "/auth/console/other-sessions": { count: revocations ? 0 : 2 },
         "/auth/console/settings": {
+          requests,
           admins: [
             {
               display_label: "Ayu Pratama",
@@ -109,7 +128,10 @@ try {
           width,
           id + " " + width,
         );
-        if (process.env.CAPTURE && ["overview", "access", "operators", "ai", "host"].includes(id)) {
+        if (
+          process.env.CAPTURE &&
+          ["overview", "access", "operators", "ai", "host"].includes(id)
+        ) {
           await page.waitForTimeout(230);
           await page.screenshot({
             path: ".local/" + id + width + theme + ".png",
@@ -144,6 +166,21 @@ try {
   assert.deepEqual(
     changes.map((c) => c.key || c.days),
     ["ai_router", 30, "operator_label"],
+  );
+  await page.fill("#enrollment-label", "Indah");
+  await page.fill("#enrollment-login", "indah.qa");
+  await page.click("#enrollment-submit");
+  await page.getByText("create-id").waitFor({ timeout: 3000 });
+  await page.locator("#enrollment-list").getByText("Edit").click();
+  await page.fill("#enrollment-label", "Indah QA");
+  await page.click("#enrollment-submit");
+  await page.getByText("edit-id").waitFor({ timeout: 3000 });
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#enrollment-list").getByText("Batalkan").click();
+  await page.getByText("Pengajuan dibatalkan.").waitFor({ timeout: 3000 });
+  assert.deepEqual(
+    changes.slice(3).map((c) => c.value.action),
+    ["create", "edit", "cancel"],
   );
   await page.click('nav a[href="#access"]');
   await page.waitForSelector("#end-sessions:enabled", { timeout: 3000 });

@@ -6,6 +6,10 @@ The host panel shows the latest restore case, recorded activations for that case
 
 Under **Akses & kunci**, select **Periksa lagi** to count other live sessions of the same account. Confirm **Akhiri semua sesi lain** to revoke all such sessions at execution time. The current session remains valid. Tabs sharing its cookie stay signed in. Other accounts are unaffected. A successful revocation appears in the host audit.
 
+## Enrollment requests
+
+The **Admin dan operator** form prepares a request for an Admin with a local password and a single YubiKey. Follow the [Windows](../operations/admin-recovery-windows.md#review-a-local-admin-request) or [Linux](../operations/admin-recovery-linux.md#review-a-local-admin-request) operator procedure. Editing, cancellation and acceptance are limited to live requests. A restore or a change to the requester's authorization version invalidates outstanding requests. The browser cannot issue a grant.
+
 ## Managed AI policy
 
 1. Choose the router port and model in **AI Sandbox & router**. Save and download the policy. The download contains only enabled, base_url and model.

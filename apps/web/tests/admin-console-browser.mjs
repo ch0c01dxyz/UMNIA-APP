@@ -9,6 +9,7 @@ const assets = new URL(
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ colorScheme: "light" });
+  let revocations = 0;
   const errors = [],
     changes = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -18,6 +19,11 @@ try {
     if (path.startsWith("/auth/")) {
       if (req.method() === "POST") {
         assert.equal(req.headers()["x-csrf-token"], "fixture");
+        if (path === "/auth/console/other-sessions") {
+          assert.equal(req.postData(), null);
+          revocations++;
+          return route.fulfill({ json: { count: 2 } });
+        }
         changes.push(req.postDataJSON());
         return route.fulfill({ json: req.postDataJSON() });
       }
@@ -26,6 +32,7 @@ try {
           display_label: "Ayu Pratama",
           expires_at: new Date(Date.now() + 900000).toISOString(),
         },
+        "/auth/console/other-sessions": { count: revocations ? 0 : 2 },
         "/auth/console/settings": {
           admins: [
             {
@@ -102,10 +109,7 @@ try {
           width,
           id + " " + width,
         );
-        if (
-          process.env.CAPTURE &&
-          ["overview", "operators", "ai", "host"].includes(id)
-        ) {
+        if (process.env.CAPTURE && ["overview", "access", "operators", "ai", "host"].includes(id)) {
           await page.waitForTimeout(230);
           await page.screenshot({
             path: ".local/" + id + width + theme + ".png",
@@ -141,6 +145,20 @@ try {
     changes.map((c) => c.key || c.days),
     ["ai_router", 30, "operator_label"],
   );
+  await page.click('nav a[href="#access"]');
+  await page.waitForSelector("#end-sessions:enabled", { timeout: 3000 });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.click("#end-sessions");
+  assert.equal(revocations, 0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.click("#end-sessions");
+  await page.getByText("2 sesi lain diakhiri.").waitFor({ timeout: 3000 });
+  assert.equal(revocations, 1);
+  await page.click("#refresh-sessions");
+  await page
+    .getByText("Tidak ada sesi lain yang aktif.")
+    .waitFor({ timeout: 3000 });
+  assert.ok(await page.isDisabled("#end-sessions"));
   await page.route(base + "/", (route) =>
     route.fulfill({ contentType: "text/html", body: "Signed out" }),
   );

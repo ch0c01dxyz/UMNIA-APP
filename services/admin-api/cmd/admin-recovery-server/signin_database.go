@@ -40,6 +40,12 @@ type signinStore interface {
 }
 type signinDatabase struct{ pool *pgxpool.Pool }
 
+func (db signinDatabase) otherSessions(ctx context.Context, session [32]byte, proof []byte) (*int, error) {
+	var count *int
+	err := db.pool.QueryRow(ctx, "SELECT admin_signin.other_sessions($1,$2)", session[:], proof).Scan(&count)
+	return count, err
+}
+
 func (db signinDatabase) consoleRead(ctx context.Context, session [32]byte, audit bool) (json.RawMessage, error) {
 	query := "SELECT admin_signin.console_settings($1)"
 	if audit {

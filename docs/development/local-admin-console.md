@@ -4,6 +4,8 @@ Open https://rootumnia.localhost:8443/ in normal sign-in mode and choose **Buka 
 
 The host panel shows the latest restore case, recorded activations for that case, pending account recoveries and the last 100 audit events. It does not monitor backup jobs. Administrator enrollment, database role membership and physical approval remain separate. Directory names only label existing recovery logins. Removing a label does not revoke that login.
 
+Under **Akses & kunci**, select **Periksa lagi** to count other live sessions of the same account. Confirm **Akhiri semua sesi lain** to revoke all such sessions at execution time. The current session remains valid. Tabs sharing its cookie stay signed in. Other accounts are unaffected. A successful revocation appears in the host audit.
+
 ## Managed AI policy
 
 1. Choose the router port and model in **AI Sandbox & router**. Save and download the policy. The download contains only enabled, base_url and model.

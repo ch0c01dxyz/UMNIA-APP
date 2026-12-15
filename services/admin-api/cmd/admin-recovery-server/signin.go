@@ -34,10 +34,12 @@ var passwordWork = make(chan struct{}, 2)
 var accountNamePattern = regexp.MustCompile(`^[a-z][a-z0-9._-]{2,63}$`)
 
 type signinService struct {
-	db       signinStore
-	mu       sync.Mutex
-	window   time.Time
-	attempts int
+	policyDir string
+	policyMu  sync.Mutex
+	db        signinStore
+	mu        sync.Mutex
+	window    time.Time
+	attempts  int
 }
 
 // Bound unauthenticated work per listener. PostgreSQL enforces the shared limit.

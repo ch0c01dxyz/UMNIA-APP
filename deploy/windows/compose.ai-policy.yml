@@ -1,0 +1,12 @@
+# Optional overlay. Mount the directory so replacements are visible without a restart.
+services:
+  business-api:
+    environment:
+      UMNIA_AI_POLICY_FILE: /run/umnia-ai/umnia-ai-policy.json
+    volumes:
+      - type: bind
+        source: ${UMNIA_AI_POLICY_DIR:?Set the dedicated host policy directory}
+        target: /run/umnia-ai
+        read_only: true
+        bind:
+          create_host_path: false

@@ -75,6 +75,13 @@ try {
           operators[0].paused = payload.value.paused;
         }
         changes.push(payload);
+        if (payload.key === "ai_router")
+          return route.fulfill({
+            json: {
+              saved: true,
+              ai_sync: payload.value.enabled ? "synced" : "pending",
+            },
+          });
         return route.fulfill({ json: req.postDataJSON() });
       }
       const data = {
@@ -201,9 +208,17 @@ try {
     "ID 48f6ae3b",
   );
   await page.click('nav a[href="#ai"]');
+  assert.match(
+    await page.locator("#ai-sync").textContent(),
+    /Pemasangan manual/,
+  );
   await page.check("#ai-enabled");
   await page.click("#ai-form button");
   await page.waitForSelector("#download:enabled", { timeout: 2500 });
+  assert.match(
+    await page.locator("#ai-sync").textContent(),
+    /Berkas layanan sesuai/,
+  );
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.click("#download"),
@@ -331,6 +346,13 @@ try {
     .getByText("Tidak ada sesi lain yang aktif.")
     .waitFor({ timeout: 3000 });
   assert.ok(await page.isDisabled("#end-sessions"));
+  await page.click('nav a[href="#ai"]');
+  await page.uncheck("#ai-enabled");
+  await page.click("#ai-form button");
+  await page
+    .getByText(/Pengaturan lama mungkin masih digunakan/)
+    .waitFor({ timeout: 3000 });
+  assert.equal(await page.locator("#ai-state").textContent(), "Belum sinkron");
   await page.route(base + "/", (route) =>
     route.fulfill({ contentType: "text/html", body: "Signed out" }),
   );

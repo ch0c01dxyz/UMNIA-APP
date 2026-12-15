@@ -24,10 +24,18 @@ The **Admin dan operator** form prepares a request for an Admin with a local pas
 
 ## Managed AI policy
 
-1. Choose the router port and model in **AI Sandbox & router**. Save and download the policy. The download contains only enabled, base_url and model.
-2. Review the file and install it atomically in a host-controlled directory readable but not writable by Business API. For Compose mount the directory read-only and use the container path. Set UMNIA_AI_POLICY_FILE to the absolute file path in the service environment. Restart the service when changing its environment.
-3. Keep UMNIA_AI_ROUTER_KEY and UMNIA_AI_ROUTER_HOST in the existing service configuration. The host remains 127.0.0.1 or host.docker.internal. The file selects port 20127 or 20128. No connection to Admin DB is needed.
-4. Check a managed Sandbox request in an authorized test business. A disabled, missing or malformed configured policy prevents managed calls. Without the variable the existing environment settings apply. To roll back, replace the policy with the prior approved file.
+Business API reads `umnia-ai-policy.json` for each managed chat and simulation request. The Admin listener writes only the enabled flag, local URL and model. Keep the router key and host in Business API configuration. This does not change BYOK.
+
+### One-time host configuration
+
+1. Create a dedicated absolute local directory outside all application, secret, backup and recovery directories. Use one sign-in listener as the sole writer. Never mount the Admin state directory. Business API needs read-only access.
+2. **Windows Compose** — for example use `C:\ProgramData\UMNIA\ManagedAI`. Give the sign-in service account Modify and the Docker host reader Read with inherited permissions. Set `UMNIA_AI_POLICY_DIR` in both the sign-in listener and Compose environments. Include `-f deploy/windows/compose.ai-policy.yml` after the existing Compose files. The overlay mounts the directory read-only at `/run/umnia-ai` and sets the consumer path.
+3. **Linux native** — set `UMNIA_AI_POLICY_DIR=/var/lib/umnia/managed-ai` for the sign-in listener. Make that directory owned by its service user with a dedicated reader group shared with Business API and mode `2750`. Files are created with mode `0640`. Allow writes only there if the unit uses ProtectSystem. Set `UMNIA_AI_POLICY_FILE=/var/lib/umnia/managed-ai/umnia-ai-policy.json` for Business API.
+4. Restart the listener after environment changes. In **AI Sandbox & router**, review and save the policy before enabling the consumer path. Restart or recreate Business API once to pick up its environment. Test a managed request in a QA business. Subsequent policy saves require no restart.
+
+### Status and recovery
+
+**Belum sinkron** means the file is missing, unreadable or different. An older enabled policy can still be in effect after a failed write or database restore. Check directory permissions, review the saved model and save again. A matching file confirms publication only. It cannot verify the consumer mount, API key or inference. Missing or invalid configured files disable managed calls. Removing the consumer variable reverts to environment settings. Without a publisher directory, use the manual download and install it in the protected directory.
 
 ## Verification
 

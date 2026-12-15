@@ -6,6 +6,12 @@ The host panel shows the latest restore case, recorded activations for that case
 
 Under **Akses & kunci**, select **Periksa lagi** to count other live sessions of the same account. Confirm **Akhiri semua sesi lain** to revoke all such sessions at execution time. The current session remains valid. Tabs sharing its cookie stay signed in. Other accounts are unaffected. A successful revocation appears in the host audit.
 
+## Recovery operator permissions
+
+Under **Admin dan operator → Izin operator pemulihan**, an authenticated Admin can pause or resume new single-account lost-key approvals by an existing recovery login. The console does not create PostgreSQL roles, change host-wide restore rights, cancel prior approvals or issue codes. Pause does not replace offboarding a database login.
+
+Before pausing, independently verify that the alternate operator can sign in from the host. The database checks membership, effective privileges, login validity and configured connection limits. It cannot verify staff availability, credentials or host authentication rules. The last eligible operator cannot be paused in the console. The audit identifies both the acting Admin and the operator login. A renamed or recreated paused role requires host administrator reconciliation before resuming.
+
 ## Temporary Admin suspension
 
 Open **Admin dan operator → Akun Admin → Kelola**. Verify the permanent ID before editing a display name or blocking access. Only another active Admin can be managed. The account name used for sign-in is unchanged. The audit shows current display names and stable actor and target IDs.

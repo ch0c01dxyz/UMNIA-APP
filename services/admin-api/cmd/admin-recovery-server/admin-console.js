@@ -64,8 +64,10 @@ const date = (value) =>
   }) + " WIB";
 function row(parent, ...values) {
   const tr = $(parent).insertRow();
-  values.forEach((value) => {
+  const headings = tr.closest("table").tHead.rows[0].cells;
+  values.forEach((value, index) => {
     const td = tr.insertCell();
+    td.dataset.heading = headings[index].textContent;
     td.append(value);
   });
   return tr;
@@ -91,12 +93,14 @@ async function audit() {
         "audit-body",
         date(e.recorded_at),
         identifiedName(e.actor, e.actor_principal_id),
-        e.target_principal_id || "—",
+        e.target_principal_id || e.operator_login || "—",
         {
           other_sessions_revoked: "Mengakhiri sesi lain",
           admin_account_block: "Memblokir akses Admin",
           admin_account_unblock: "Membuka blokir Admin",
           admin_account_rename: "Mengubah nama Admin",
+          loss_approval_paused: "Menjeda izin persetujuan kunci hilang",
+          loss_approval_resumed: "Mengaktifkan izin persetujuan kunci hilang",
         }[e.action] ?? e.action.replaceAll("_", " "),
         e.outcome === "success" ? "Berhasil" : "Gagal",
         e.correlation_id,
@@ -115,13 +119,66 @@ $("audit-refresh").onclick = audit;
 function save(key, value) {
   return request("console/settings", { key, value });
 }
+function permissionControl(op) {
+  const cell = document.createElement("div");
+  if (!op.eligible) {
+    cell.textContent = "Perlu pemeriksaan administrator sistem";
+    return cell;
+  }
+  const state = document.createElement("strong");
+  state.textContent = op.paused ? "Dijeda" : "Diizinkan";
+  cell.append(state);
+  if (!op.paused && !op.can_pause) {
+    const note = document.createElement("p");
+    note.textContent = "Satu petugas harus tetap memiliki izin.";
+    cell.append(note);
+    return cell;
+  }
+  const button = document.createElement("button");
+  button.className = "secondary";
+  button.textContent = op.paused ? "Aktifkan izin" : "Jeda izin";
+  button.setAttribute("aria-label", button.textContent + " " + op.login);
+  button.onclick = async () => {
+    if (
+      !confirm(
+        button.textContent +
+          " persetujuan kunci hilang untuk " +
+          op.login +
+          "? Persetujuan sebelumnya tetap berlaku.",
+      )
+    )
+      return;
+    const status = $("operator-status");
+    $("operators-body").inert = true;
+    status.textContent = "Menyimpan izin…";
+    try {
+      await save("loss_permission", {
+        login: op.login,
+        role_id: op.role_id,
+        paused: !op.paused,
+      });
+      directory((await request("console/settings")).operators || []);
+      status.textContent = op.paused
+        ? "Izin persetujuan diaktifkan kembali."
+        : "Izin persetujuan dijeda.";
+      await audit();
+    } catch {
+      status.textContent =
+        "Perubahan belum terkonfirmasi. Muat ulang dan periksa akun petugas serta ketersediaan petugas pengganti.";
+    } finally {
+      $("operators-body").inert = false;
+    }
+  };
+  cell.append(button);
+  return cell;
+}
 function directory(operators) {
   $("operators-body").replaceChildren();
   if (!operators.length)
     row(
       "operators-body",
       "Belum ada akun operator pemulihan.",
-    ).cells[0].colSpan = 4;
+    ).cells[0].colSpan = 5;
   for (const op of operators) {
     const actions = document.createElement("div");
     const name = document.createElement("input");
@@ -167,6 +224,7 @@ function directory(operators) {
       "operators-body",
       op.login,
       op.enabled ? "Diizinkan" : "Nonaktif",
+      permissionControl(op),
       name,
       actions,
     );

@@ -79,7 +79,9 @@ async function audit() {
         "audit-body",
         date(e.recorded_at),
         e.actor,
-        e.action.replaceAll("_", " "),
+        e.action === "other_sessions_revoked"
+          ? "Mengakhiri sesi lain"
+          : e.action.replaceAll("_", " "),
         e.outcome === "success" ? "Berhasil" : "Gagal",
         e.correlation_id,
       );
@@ -164,6 +166,41 @@ function policy(value) {
     : "Belum diatur";
   $("ai-summary").textContent = value?.model || "Kebijakan lokal";
 }
+async function checkSessions(revoke) {
+  const end = $("end-sessions");
+  const refresh = $("refresh-sessions");
+  const status = $("session-count");
+  if (
+    revoke &&
+    !confirm("Akhiri semua sesi lain pada akun Anda? Anda tetap masuk di sini.")
+  )
+    return;
+  end.disabled = refresh.disabled = true;
+  status.textContent = revoke
+    ? "Mengakhiri sesi lain…"
+    : "Memeriksa sesi lain…";
+  try {
+    const { count } = await request(
+      "console/other-sessions",
+      revoke ? null : undefined,
+    );
+    status.textContent = revoke
+      ? count + " sesi lain diakhiri."
+      : count
+        ? count + " sesi lain masih aktif."
+        : "Tidak ada sesi lain yang aktif.";
+    end.disabled = revoke || !count;
+    if (revoke) await audit();
+  } catch {
+    status.textContent =
+      "Status sesi belum dapat dipastikan. Pilih Periksa lagi.";
+  } finally {
+    refresh.disabled = false;
+  }
+}
+$("refresh-sessions").onclick = () => checkSessions(false);
+$("end-sessions").onclick = () => checkSessions(true);
+
 async function settings() {
   const data = await request("console/settings");
   $("host-state").textContent = "Terbuka";
@@ -259,7 +296,10 @@ let expiryTimer;
 function scheduleExpiry(info) {
   clearTimeout(expiryTimer);
   $("access-expiry").textContent = date(info.expires_at);
-  expiryTimer = setTimeout(leave, Math.max(0, Date.parse(info.expires_at) - Date.now()));
+  expiryTimer = setTimeout(
+    leave,
+    Math.max(0, Date.parse(info.expires_at) - Date.now()),
+  );
 }
 function leave() {
   document.body.hidden = true;
@@ -300,6 +340,7 @@ try {
   scheduleExpiry(info);
   await Promise.all([
     settings(),
+    checkSessions(false),
     audit(),
     request("backup-retention").then((v) => retention(v.days)),
   ]);

@@ -14,6 +14,7 @@ import (
 var consoleFiles embed.FS
 
 type consoleStore interface {
+	otherSessions(context.Context, [32]byte, []byte) (*int, error)
 	consoleRead(context.Context, [32]byte, bool) (json.RawMessage, error)
 	setConsoleSetting(context.Context, [32]byte, []byte, string, json.RawMessage) (bool, error)
 }
@@ -70,13 +71,32 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		w.Write(raw)
 		return
 	}
-	if r.Method != "POST" || r.URL.Path != "/auth/console/settings" {
+	sessions := r.URL.Path == "/auth/console/other-sessions"
+	if !(sessions && (r.Method == "GET" || r.Method == "POST")) && !(r.Method == "POST" && r.URL.Path == "/auth/console/settings") {
 		http.NotFound(w, r)
 		return
 	}
-	csrf := r.Header.Get(csrfHeader)
-	if len(r.Header.Values(csrfHeader)) != 1 || !canonicalToken(csrf) || subtle.ConstantTimeCompare([]byte(csrf), []byte(csrfToken(token))) != 1 {
-		denied(w)
+	var proof []byte
+	if r.Method == "POST" {
+		csrf := r.Header.Get(csrfHeader)
+		if len(r.Header.Values(csrfHeader)) != 1 || !canonicalToken(csrf) || subtle.ConstantTimeCompare([]byte(csrf), []byte(csrfToken(token))) != 1 {
+			denied(w)
+			return
+		}
+		hashed := sha256.Sum256([]byte(csrf))
+		proof = hashed[:]
+	}
+	if sessions {
+		count, err := store.otherSessions(r.Context(), digest, proof)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		if count == nil {
+			http.Error(w, "Unauthorized", 401)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]int{"count": *count})
 		return
 	}
 	var body struct {
@@ -89,8 +109,7 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		http.Error(w, "Invalid setting", 400)
 		return
 	}
-	csrfDigest := sha256.Sum256([]byte(csrf))
-	saved, err := store.setConsoleSetting(r.Context(), digest, csrfDigest[:], body.Key, body.Value)
+	saved, err := store.setConsoleSetting(r.Context(), digest, proof, body.Key, body.Value)
 	if err != nil {
 		unavailable(w)
 		return

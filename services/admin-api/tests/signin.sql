@@ -91,10 +91,36 @@ SELECT public.signin_assert((SELECT count(*)=1 FROM admin_auth.sessions WHERE id
     AND (SELECT count(*)=3 FROM admin_auth.audit_events WHERE action='admin_signin' AND outcome='failure')
     AND (SELECT sign_count=2 FROM admin_auth.credentials WHERE credential_id=sha256('primary id')),
     'Concurrent sign-in changed counters or issued unexpected sessions/audits');
+SELECT gen_random_uuid() AS second_admin
+\gset
+INSERT INTO admin_auth.principals(id,user_handle,display_label,platform_role,status)
+    VALUES (:'second_admin',sha256('second handle'),'Second Admin','PLATFORM_OWNER','active');
+INSERT INTO admin_auth.credentials(credential_id,principal_id,public_key_cose,verified_at)
+    VALUES (sha256('second key'),:'second_admin',sha256('second public'),now());
+INSERT INTO admin_auth.sessions(session_digest,principal_id,authorization_version,issued_at,idle_expires_at,expires_at)
+    VALUES (sha256('second live'),:'second_admin',1,now(),now()+interval '15 minutes',now()+interval '8 hours'),
+           (sha256('idle'),:staff,2,now()-interval '16 minutes',now()-interval '1 minute',now()+interval '7 hours');
+INSERT INTO admin_signin.session_keys(session_digest,credential_id,csrf_digest)
+    VALUES (sha256('second live'),sha256('second key'),sha256('second csrf')),
+           (sha256('idle'),sha256('primary id'),sha256('idle csrf'));
 \connect umnia_admin umnia_admin_signin :issuer_host
 SELECT public.signin_assert((SELECT principal_id=:staff AND display_label='Platform Staff' AND platform_role='PLATFORM_OWNER'
     FROM admin_signin.whoami(sha256('racing session'))),'Session identity mismatch');
 BEGIN;
+SELECT public.options('other','other browser');
+SELECT public.signin_assert(public.finish('other','other browser','other session',3,2),'Second session failed');
+SELECT public.signin_assert(admin_signin.other_sessions(sha256('unknown'),NULL) IS NULL
+    AND admin_signin.other_sessions(sha256('racing session'),sha256('wrong')) IS NULL
+    AND admin_signin.other_sessions(sha256('racing session'),NULL)=1,'Unexpected session access');
+SELECT public.signin_assert(admin_signin.other_sessions(sha256('racing session'),sha256('racing session csrf'))=1,
+    'Failed to revoke the other session');
+SELECT public.signin_assert(admin_signin.other_sessions(sha256('other session'),NULL) IS NULL
+    AND admin_signin.other_sessions(sha256('racing session'),NULL)=0
+    AND admin_signin.other_sessions(sha256('racing session'),sha256('racing session csrf'))=0
+    AND admin_signin.console_audit(sha256('racing session')) @> '[{"action":"other_sessions_revoked"}]',
+    'Revocation was not isolated, audited or idempotent');
+SELECT public.signin_assert(admin_signin.other_sessions(sha256('second live'),NULL)=0,
+    'Another Admin lost access');
 SELECT public.signin_assert(admin_signin.console_settings(sha256('unknown')) IS NULL
     AND admin_signin.console_audit(sha256('unknown')) IS NULL
     AND NOT admin_signin.set_console_setting(sha256('racing session'),sha256('wrong'),'operator_label',
@@ -111,6 +137,13 @@ SELECT public.signin_assert(NOT admin_signin.set_console_setting(sha256('racing 
     AND admin_signin.console_audit(sha256('racing session')) @> '[{"action":"console_setting_changed"}]',
     'Invalid policy, missing directory or audit');
 ROLLBACK;
+\connect umnia_admin :bootstrap_user :bootstrap_host
+SELECT public.signin_assert((SELECT count(*)=2 FROM admin_auth.sessions
+    WHERE session_digest IN (sha256('idle'),sha256('second live')) AND revoked_at IS NULL),'Control session changed');
+DELETE FROM admin_auth.sessions WHERE session_digest IN (sha256('idle'),sha256('second live'));
+DELETE FROM admin_auth.credentials WHERE principal_id=:'second_admin';
+DELETE FROM admin_auth.principals WHERE id=:'second_admin';
+\connect umnia_admin umnia_admin_signin :issuer_host
 SELECT public.options('counter','counter cookie');
 SELECT public.signin_assert(NOT public.finish('counter','counter cookie','new',2,2),'Counter anomaly accepted');
 SELECT public.options('rotate','rotate cookie');

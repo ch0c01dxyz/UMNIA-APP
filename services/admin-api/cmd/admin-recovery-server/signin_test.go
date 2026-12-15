@@ -393,6 +393,41 @@ type consoleFixture struct {
 	writes int
 }
 
+func (f *consoleFixture) otherSessions(_ context.Context, session [32]byte, proof []byte) (*int, error) {
+	if session != f.session {
+		return nil, nil
+	}
+	if proof != nil {
+		if !bytes.Equal(proof, f.csrf[:]) {
+			return nil, nil
+		}
+		f.writes++
+	}
+	count := 1
+	return &count, nil
+}
+func TestOtherSessions(t *testing.T) {
+	token := randomToken()
+	proof := csrfToken(token)
+	db := &consoleFixture{signinFixture: &signinFixture{session: sha256.Sum256([]byte(token)), csrf: sha256.Sum256([]byte(proof))}}
+	h := &handler{current: func() (string, error) { return "", nil }, signin: &signinService{db: db}}
+	for _, tc := range []struct {
+		method, token, csrf, body string
+		status                    int
+	}{
+		{"GET", randomToken(), "", "", 401}, {"GET", token, "", "", 200}, {"POST", token, "", "", 403}, {"POST", token, randomToken(), "", 403}, {"POST", token, proof, "{}", 400}, {"POST", token, proof, "", 200},
+	} {
+		r := signinRequest(tc.method, "/auth/console/other-sessions", []byte(tc.body), &http.Cookie{Name: sessionCookie, Value: tc.token})
+		r.Header.Set(csrfHeader, tc.csrf)
+		if w := call(h, r); w.Code != tc.status {
+			t.Fatalf("expected %d got %d", tc.status, w.Code)
+		}
+	}
+	if db.writes != 1 {
+		t.Fatal("unexpected revocation")
+	}
+}
+
 func (f *consoleFixture) consoleRead(_ context.Context, session [32]byte, _ bool) (json.RawMessage, error) {
 	if f.session != session {
 		return nil, nil

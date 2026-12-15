@@ -230,14 +230,29 @@ function directory(operators) {
     );
   }
 }
-function policy(value) {
+function policy(value, sync) {
+  $("ai-sync").textContent =
+    {
+      unset:
+        "Pembaruan otomatis tersedia. Simpan pengaturan pertama untuk membuat berkas layanan.",
+      synced:
+        "Berkas layanan sesuai dengan pengaturan tersimpan. Sambungan ke model belum diuji.",
+      pending:
+        "Berkas layanan belum sesuai dengan pengaturan Admin. Pengaturan lama mungkin masih digunakan. Periksa folder layanan lalu simpan kembali.",
+    }[sync] ||
+    "Pemasangan manual. Unduh pengaturan tersimpan dan pasang di komputer layanan bisnis.";
   savedPolicy = value;
   $("download").disabled = !value;
-  $("ai-state").textContent = value
-    ? value.enabled
-      ? "Diizinkan"
-      : "Nonaktif"
-    : "Belum diatur";
+  $("ai-state").textContent =
+    sync === "pending"
+      ? "Belum sinkron"
+      : !value
+        ? "Belum diatur"
+        : sync !== "synced"
+          ? "Perlu pemasangan"
+          : value.enabled
+            ? "Diizinkan"
+            : "Nonaktif";
   $("ai-summary").textContent = value?.model || "Kebijakan lokal";
 }
 async function checkSessions(revoke) {
@@ -479,7 +494,7 @@ async function settings() {
   renderAdmins(data.admins);
   enrollmentList(data.requests);
   directory(data.operators || []);
-  policy(data.ai_router);
+  policy(data.ai_router, data.ai_sync);
   $("ai-enabled").checked = !!savedPolicy?.enabled;
   $("ai-base-url").value = savedPolicy?.base_url || "http://localhost:20127/v1";
   $("ai-model").value = savedPolicy?.model || "bansosmontera/glm-5.3-flash";
@@ -505,10 +520,9 @@ for (const id of ["ai", "backup"]) {
           model: $("ai-model").value.trim(),
           base_url: $("ai-base-url").value,
         };
-        await save("ai_router", value);
-        policy(value);
-        status.textContent =
-          "Kebijakan tersimpan. Unduh dan pasang berkas untuk menerapkannya.";
+        const result = await save("ai_router", value);
+        policy(value, result.ai_sync);
+        status.textContent = "Pengaturan disimpan di Admin lokal.";
       } else {
         retention(
           (

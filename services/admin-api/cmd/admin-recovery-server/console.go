@@ -68,6 +68,16 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 			http.Error(w, "Unauthorized", 401)
 			return
 		}
+		if !audit {
+			var settings map[string]json.RawMessage
+			if json.Unmarshal(raw, &settings) != nil || settings == nil {
+				unavailable(w)
+				return
+			}
+			settings["ai_sync"], _ = json.Marshal(s.policyStatus(settings["ai_router"]))
+			json.NewEncoder(w).Encode(settings)
+			return
+		}
 		w.Write(raw)
 		return
 	}
@@ -109,6 +119,14 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		http.Error(w, "Invalid setting", 400)
 		return
 	}
+	if body.Key == "ai_router" && s.policyDir != "" {
+		s.policyMu.Lock()
+		defer s.policyMu.Unlock()
+		if r.Context().Err() != nil {
+			unavailable(w)
+			return
+		}
+	}
 	saved, err := store.setConsoleSetting(r.Context(), digest, proof, body.Key, body.Value)
 	if err != nil {
 		unavailable(w)
@@ -118,5 +136,9 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		denied(w)
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]bool{"saved": true})
+	result := map[string]any{"saved": true}
+	if body.Key == "ai_router" {
+		result["ai_sync"] = s.publishPolicy(r.Context(), store, digest)
+	}
+	json.NewEncoder(w).Encode(result)
 }

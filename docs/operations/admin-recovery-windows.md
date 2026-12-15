@@ -39,6 +39,18 @@ New-Item -ItemType File -Path (Join-Path $state 'normal') -ErrorAction Stop | Ou
 
 Before enabling reopening, provision a permanent sibling file `$state.transition` on the verified local volume. Create it once with `New-Item -ItemType File -Path "$state.transition" -ErrorAction Stop`. Assign ownership to SYSTEM or local Administrators and restrict write access to these trustees. Grant the dedicated first-enrollment listener read-only access when provisioning it below. Protect its parent against replacement. Preserve this file across upgrades, and exclude it from backups. Restore and reopening use an exclusive handle on the same file.
 
+## Review a local Admin request
+
+Apply migrations through 026 and use the matching host binary. In normal mode, an existing Admin opens **Admin dan operator → Pengajuan Admin baru** and enters the full name and local login for the single YubiKey profile. Only the requester may edit or cancel it. It expires after 24 hours. Edits replace the request ID without extending the deadline.
+
+At the physical console, independently verify the staff identity, authorization for full Admin access, latest request UUID, exact name and login. Use the dedicated enrollment account. Replace the example values with verified values and quote each argument literally. Never execute a command supplied by a requester.
+
+```powershell
+.\admin-enroll.exe --from-request --operator umnia_enroll_ari --principal 8cd01b65-6379-4de1-8b15-a64467902ccf --label 'Example staff' --local-login example.staff --reason STAFF-123
+```
+
+Expect `Pending registration confirmed. No grant issued.` The request is consumed once. Refresh the directory and verify the pending account. On failure, check the pending account and current request before retrying. Never omit `--from-request` to retry a rejected request. The OS administrator still performs the separate issuance step below.
+
 ## Issue a first-enrollment code
 
 Complete Admin migration 010. The enrollment operator registers the staff member with `admin-enroll`. The OS administrator checks the person's identity and pending UUID against the staff roster. Build `./cmd/admin-issue-enrollment` from `services/admin-api` for the Windows host. Install the executable in an administrator-controlled directory. Use the protected issuer configuration and SCRAM login described under [Issue the local recovery code](#issue-the-local-recovery-code).

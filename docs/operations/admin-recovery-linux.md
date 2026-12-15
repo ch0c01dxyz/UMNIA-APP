@@ -16,6 +16,18 @@ Keep `/etc/umnia/admin-state` on persistent host storage outside database backup
 sudo mkdir -m 0755 /etc/umnia/admin-state && sudo install -m 0644 /dev/null /etc/umnia/admin-state/normal
 ~~~
 
+## Review a local Admin request
+
+Apply migrations through 026 and use the matching host binary. In normal mode, an existing Admin opens **Admin dan operator → Pengajuan Admin baru** and enters the full name and local login for the single YubiKey profile. Only the requester may edit or cancel it. It expires after 24 hours. Edits replace the request ID without extending the deadline.
+
+At the physical console, independently verify the staff identity, authorization for full Admin access, latest request UUID, exact name and login. Use the dedicated enrollment account. Replace the example values with verified values and quote each argument literally. Never execute a command supplied by a requester.
+
+```bash
+/usr/local/sbin/admin-enroll --from-request --operator umnia_enroll_ari --principal 8cd01b65-6379-4de1-8b15-a64467902ccf --label 'Example staff' --local-login example.staff --reason STAFF-123
+```
+
+Expect `Pending registration confirmed. No grant issued.` The request is consumed once. Refresh the directory and verify the pending account. On failure, check the pending account and current request before retrying. Never omit `--from-request` to retry a rejected request. The OS administrator still performs the separate issuance step below.
+
 ## Issue a first-enrollment code
 
 Complete Admin migration 010. The enrollment operator registers the staff member with `admin-enroll`. The OS administrator checks the person's identity and pending UUID against the staff roster. Build `./cmd/admin-issue-enrollment` from `services/admin-api` and install it root-owned under `/usr/local/sbin`. Configure the root peer mapping described under [Issue the local recovery code](#issue-the-local-recovery-code). Provision the permanent transition file described under [Close Admin for a restore](#close-admin-for-a-restore) before first issuance.

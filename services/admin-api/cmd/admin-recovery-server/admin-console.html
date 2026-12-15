@@ -134,12 +134,17 @@
           <article class="panel">
             <h3>Sesi lain pada akun Anda</h3>
             <p>
-              Keluar dari semua sesi lain jika Anda lupa keluar dari browser lain.
-              Sesi ini dan akun Admin lain tetap aktif.
+              Keluar dari semua sesi lain jika Anda lupa keluar dari browser
+              lain. Sesi ini dan akun Admin lain tetap aktif.
             </p>
             <p role="status" id="session-count">Memeriksa sesi lain…</p>
             <div class="panel-heading">
-              <button type="button" class="secondary" id="refresh-sessions" disabled>
+              <button
+                type="button"
+                class="secondary"
+                id="refresh-sessions"
+                disabled
+              >
                 Periksa lagi
               </button>
               <button type="button" class="button" id="end-sessions" disabled>
@@ -296,9 +301,8 @@
           <div class="eyebrow">Manajemen akses</div>
           <h2 id="operators-title">Admin dan operator pemulihan</h2>
           <p class="lead">
-            Pendaftaran Admin dan pemberian akses operator dilakukan secara
-            lokal oleh administrator sistem. Di sini Anda dapat mengatur nama
-            petugas tanpa mengubah izin mereka.
+            Ajukan pendaftaran Admin utama atau kelola nama operator pemulihan.
+            Hanya petugas di konsol fisik yang dapat melanjutkan pendaftaran.
           </p>
           <div class="panel table-wrap">
             <table>
@@ -316,6 +320,71 @@
               <tbody id="admins"></tbody>
             </table>
           </div>
+          <article class="panel" id="enrollment-panel">
+            <h3>Pengajuan Admin baru</h3>
+            <p>
+              Untuk akun dengan kata sandi dan satu YubiKey. Pengajuan berlaku
+              24 jam. Jangan masukkan kata sandi atau kode pemulihan.
+            </p>
+            <form class="form-grid" id="enrollment-form" autocomplete="off">
+              <label
+                >Nama lengkap<input
+                  id="enrollment-label"
+                  required
+                  maxlength="128"
+              /></label>
+              <label
+                >Nama akun<input
+                  id="enrollment-login"
+                  required
+                  minlength="3"
+                  maxlength="64"
+                  pattern="[a-z][a-z0-9._\-]{2,63}"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="misalnya ayu.putri"
+                />
+                <small
+                  >Awali dengan huruf kecil. Gunakan 3–64 huruf kecil, angka,
+                  titik, garis bawah atau tanda hubung.</small
+                >
+              </label>
+              <button class="button" disabled id="enrollment-submit">
+                Ajukan Admin
+              </button>
+              <button
+                type="button"
+                class="secondary"
+                id="enrollment-reset"
+                hidden
+              >
+                Batal edit
+              </button>
+            </form>
+            <p id="enrollment-status" role="status"></p>
+            <div class="table-wrap">
+              <table>
+                <caption>
+                  Menunggu pemeriksaan petugas
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Nama dan akun</th>
+                    <th>Nomor pengajuan</th>
+                    <th>Berlaku sampai</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="enrollment-list"></tbody>
+              </table>
+            </div>
+            <p>
+              Berikan nomor pengajuan terbaru, nama lengkap, dan nama akun
+              kepada petugas pendaftaran. Setiap perubahan mengganti nomor
+              pengajuan. Setelah petugas memprosesnya, muat ulang halaman untuk
+              melihat status akun.
+            </p>
+          </article>
           <div class="panel table-wrap">
             <table>
               <caption>

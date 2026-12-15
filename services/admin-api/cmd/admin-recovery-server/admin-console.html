@@ -45,7 +45,7 @@
             >Ringkasan</a
           >
           <a href="#access" data-section="access">Akses &amp; kunci</a>
-          <a href="#backup" data-section="backup">Backup &amp; restore</a>
+          <a href="#backup" data-section="backup">Cadangan &amp; pemulihan</a>
           <a href="#ai" data-section="ai">AI Sandbox &amp; router</a>
           <a href="#host" data-section="host">Audit host</a>
           <a href="#operators" data-section="operators">Admin dan operator</a>
@@ -74,7 +74,7 @@
               ><small>Akses lokal</small>
             </article>
             <article class="metric">
-              <span>Backup</span><strong id="backup-state">Memuat…</strong
+              <span>Cadangan terakhir</span><strong id="backup-state">Memuat…</strong
               ><small id="backup-summary">Masa simpan</small>
             </article>
             <article class="metric">
@@ -84,8 +84,8 @@
           </div>
           <div class="quick-grid">
             <a class="quick" href="#backup" data-section="backup"
-              ><b>Cadangan &amp; restore</b
-              ><span>Atur masa simpan cadangan online.</span></a
+              ><b>Cadangan &amp; pemulihan</b
+              ><span>Lihat jadwal, hasil, dan masa simpan.</span></a
             ><a class="quick" href="#ai" data-section="ai"
               ><b>Konfigurasi AI</b
               ><span>Atur router lokal dan model UMNIA.</span></a
@@ -155,11 +155,42 @@
         </section>
         <section id="backup" class="section" aria-labelledby="backup-title">
           <div class="eyebrow">Perlindungan data</div>
-          <h2 id="backup-title">Backup dan restore</h2>
+          <h2 id="backup-title">Cadangan dan pemulihan</h2>
           <p class="lead">
             Atur berapa lama cadangan terenkripsi dipertahankan di GitHub
             privat. Tujuan dan kunci enkripsi dikelola di komputer lokal.
           </p>
+          <div class="metric-grid">
+            <article class="metric">
+              <span>Cadangan terakhir</span>
+              <strong id="last-backup">Memuat…</strong>
+              <small id="last-backup-time"></small>
+            </article>
+            <article class="metric">
+              <span>Jadwal berikutnya</span>
+              <strong id="next-backup">Memuat…</strong>
+              <small id="schedule-note"></small>
+            </article>
+            <article class="metric">
+              <span>Pemulihan terakhir</span>
+              <strong id="last-restore">Memuat…</strong>
+              <small id="last-restore-time"></small>
+            </article>
+          </div>
+          <div class="panel">
+            <div class="panel-heading">
+              <h3>Riwayat cadangan usaha</h3>
+              <button id="backup-refresh" class="button secondary" type="button">Muat ulang</button>
+            </div>
+            <p class="status" role="status" id="history-note">Memeriksa laporan…</p>
+            <div class="table-wrap" id="history-table" hidden>
+              <table>
+                <caption>Hingga 20 kegiatan terakhir berdasarkan waktu selesai</caption>
+                <thead><tr><th>Waktu selesai</th><th>Kegiatan</th><th>Hasil</th><th>Arsip</th></tr></thead>
+                <tbody id="history-body"></tbody>
+              </table>
+            </div>
+          </div>
           <div class="panel">
             <h3>Masa simpan cadangan online</h3>
             <form id="backup-form" class="form-grid">
@@ -187,9 +218,9 @@
             <p id="backup-status" class="status" role="status"></p>
           </div>
           <div class="panel">
-            <h3>Restore data</h3>
+            <h3>Pemulihan data</h3>
             <p>
-              Restore per modul dijalankan dari aplikasi Usaha. Konsol ini
+              Pemulihan per modul dijalankan dari aplikasi Usaha. Konsol ini
               menampilkan status host dan audit pemulihan untuk operator.
             </p>
             <a class="button secondary" href="#host" data-section="host"

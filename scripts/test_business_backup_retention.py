@@ -93,3 +93,55 @@ class RetentionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             backup.prune(self.args, self.repo, self.vault, self.source, anchor)
         self.assertFalse(self.deleted)
+
+
+class HistoryTests(unittest.TestCase):
+    def test_history_bounds_and_schedule(self):
+        with tempfile.TemporaryDirectory() as root:
+            args = SimpleNamespace(status_dir=root, action="backup", next_run="2030-02-01T03:00:00Z",
+                                   tag="business-20261215T190005Z-0123456789ab")
+            for _ in range(21):
+                backup.record_result(args, "verified")
+            args.next_run = None
+            backup.record_result(args, "success")
+            args.action = "restore"
+            backup.record_result(args, "success")
+            data = json.loads((Path(root) / "history.json").read_text())
+            self.assertEqual(len(data["events"]), 20)
+            self.assertEqual(data["next"], "2030-02-01T03:00:00Z")
+            self.assertEqual(data["events"][0]["action"], "restore")
+            self.assertEqual(set(data["events"][0]), {"action", "result", "at", "tag"})
+
+    def test_failure_reporting(self):
+        with tempfile.TemporaryDirectory() as root:
+            identity = Path(root) / "identity"
+            identity.touch()
+            argv = ["backup", "backup", "--repo", "qa/example", "--database", "qa",
+                    "--identity", str(identity), "--user", "qa", "--status-dir", root]
+            def fail(args, parser, retention):
+                args.verified = True
+                args.tag = "business-20261215T190005Z-0123456789ab"
+                raise RuntimeError("private")
+            with patch.object(backup.sys, "argv", argv), patch.object(backup, "execute", side_effect=fail):
+                with self.assertRaises(RuntimeError):
+                    backup.main()
+            data = (Path(root) / "history.json").read_text()
+            self.assertIn("retention_failed", data)
+            self.assertNotIn("private", data)
+
+    def test_missing_identity_and_preview(self):
+        with tempfile.TemporaryDirectory() as root:
+            argv = ["backup", "backup", "--repo", "qa/example", "--database", "qa",
+                    "--identity", str(Path(root) / "missing"), "--user", "qa", "--status-dir", root]
+            with patch.object(backup.sys, "argv", argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    backup.main()
+                data = Path(root) / "history.json"
+                before = data.read_bytes()
+                event = json.loads(before)["events"][0]
+                self.assertEqual((event["result"], event["tag"]), ("failed", None))
+                argv[1] = "preview-retention"
+                argv.extend(["--admin-user", "qa"])
+                with self.assertRaises(SystemExit):
+                    backup.main()
+                self.assertEqual(data.read_bytes(), before)

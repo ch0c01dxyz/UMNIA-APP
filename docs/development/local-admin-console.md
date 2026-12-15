@@ -2,7 +2,7 @@
 
 Open https://rootumnia.localhost:8443/ in normal sign-in mode and choose **Buka konsol Admin** after authentication. The host recovery screen replaces sign-in while locked. Never issue codes through the browser.
 
-The host panel shows the latest restore case, recorded activations for that case, pending account recoveries and the last 100 audit events. It does not monitor backup jobs. Administrator enrollment, database role membership and physical approval remain separate. Directory names only label existing recovery logins. Removing a label does not revoke that login.
+The host panel shows the latest restore case, recorded activations for that case, pending account recoveries and the last 100 audit events. The separate **Cadangan & pemulihan** view shows local business backup reports when configured. Administrator enrollment, database role membership and physical approval remain separate. Directory names only label existing recovery logins. Removing a label does not revoke that login.
 
 Under **Akses & kunci**, select **Periksa lagi** to count other live sessions of the same account. Confirm **Akhiri semua sesi lain** to revoke all such sessions at execution time. The current session remains valid. Tabs sharing its cookie stay signed in. Other accounts are unaffected. A successful revocation appears in the host audit.
 

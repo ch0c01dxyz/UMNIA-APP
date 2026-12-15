@@ -35,6 +35,7 @@ var accountNamePattern = regexp.MustCompile(`^[a-z][a-z0-9._-]{2,63}$`)
 
 type signinService struct {
 	policyDir string
+	backupDir string
 	policyMu  sync.Mutex
 	db        signinStore
 	mu        sync.Mutex

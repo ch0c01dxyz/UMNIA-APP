@@ -6,6 +6,12 @@ The host panel shows the latest restore case, recorded activations for that case
 
 Under **Akses & kunci**, select **Periksa lagi** to count other live sessions of the same account. Confirm **Akhiri semua sesi lain** to revoke all such sessions at execution time. The current session remains valid. Tabs sharing its cookie stay signed in. Other accounts are unaffected. A successful revocation appears in the host audit.
 
+## Temporary Admin suspension
+
+Open **Admin dan operator → Akun Admin → Kelola**. Verify the permanent ID before editing a display name or blocking access. Only another active Admin can be managed. The account name used for sign-in is unchanged. The audit shows current display names and stable actor and target IDs.
+
+Blocking revokes sessions and invalidates outstanding enrollment requests made by that Admin. Unblocking requires fresh authentication and does not revive old sessions or requests. A block retains the registered credentials. Use the physical recovery procedure for lost keys. When recovery disables the account, it retires the temporary block and the password profile. Only the separate recovery process can activate that identity again. Pending and recovery accounts cannot be enabled through this menu.
+
 ## Enrollment requests
 
 The **Admin dan operator** form prepares a request for an Admin with a local password and a single YubiKey. Follow the [Windows](../operations/admin-recovery-windows.md#review-a-local-admin-request) or [Linux](../operations/admin-recovery-linux.md#review-a-local-admin-request) operator procedure. Editing, cancellation and acceptance are limited to live requests. A restore or a change to the requester's authorization version invalidates outstanding requests. The browser cannot issue a grant.

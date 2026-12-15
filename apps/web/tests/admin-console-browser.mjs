@@ -9,6 +9,15 @@ const assets = new URL(
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ colorScheme: "light" });
+  const colleague = {
+    id: "12345678-aaaa-bbbb-cccc-123456789012",
+    version: "1",
+    display_label: "Rani",
+    status: "active",
+    blocked: false,
+    credentials: 1,
+    created_at: "2026-01-02",
+  };
   let revocations = 0;
   let requests = [];
   const errors = [],
@@ -42,6 +51,17 @@ try {
                   },
                 ];
         }
+        if (payload.key === "admin_account") {
+          const { id, version, previous, action, label } = payload.value;
+          assert.equal(id, colleague.id);
+          assert.equal(previous, colleague.display_label);
+          assert.equal(version, colleague.version);
+          if (action === "rename") colleague.display_label = label;
+          else {
+            colleague.blocked = action === "block";
+            colleague.version = String(Number(version) + 1);
+          }
+        }
         changes.push(payload);
         return route.fulfill({ json: req.postDataJSON() });
       }
@@ -54,7 +74,11 @@ try {
         "/auth/console/settings": {
           requests,
           admins: [
+            colleague,
             {
+              mine: true,
+              id: "self",
+              version: "1",
               display_label: "Ayu Pratama",
               status: "active",
               credentials: 1,
@@ -68,6 +92,8 @@ try {
         "/auth/console/audit": [
           {
             actor: "<img src=x>",
+            actor_principal_id: "48f6ae3b-9510-4a91-92e2-748f3ecdd0cf",
+            target_principal_id: colleague.id,
             recorded_at: "2026-01-01",
             action: "admin_signin",
             outcome: "success",
@@ -142,6 +168,13 @@ try {
     }
   }
   assert.equal(await page.locator("td img").count(), 0);
+  assert.ok(
+    (await page.locator("#audit-body").textContent()).includes(colleague.id),
+  );
+  assert.equal(
+    await page.locator("#audit-body summary").textContent(),
+    "ID 48f6ae3b",
+  );
   await page.click('nav a[href="#ai"]');
   await page.check("#ai-enabled");
   await page.click("#ai-form button");
@@ -181,6 +214,51 @@ try {
   assert.deepEqual(
     changes.slice(3).map((c) => c.value.action),
     ["create", "edit", "cancel"],
+  );
+  assert.equal(await page.locator("#admins button").count(), 1);
+  await page.click("#admins button");
+  assert.ok(
+    (await page.locator("#account-reference").textContent()).includes(
+      colleague.id,
+    ),
+  );
+  if (process.env.CAPTURE) {
+    for (const width of [390, 768, 1366]) {
+      await page.setViewportSize({ width, height: 850 });
+      await page
+        .locator("#account-panel")
+        .screenshot({ path: ".local/account" + width + ".png" });
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        width,
+      );
+    }
+  }
+  await page.fill("#account-label", "Rani QA");
+  await page.click("#account-form button");
+  await page.getByText("Nama Admin diperbarui.").waitFor({ timeout: 3000 });
+  await page.click("#admins button");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.click("#account-toggle");
+  assert.equal(colleague.blocked, false);
+  for (const action of ["block", "unblock"]) {
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.click("#account-toggle");
+    await page.waitForSelector("#account-panel", {
+      state: "hidden",
+      timeout: 3000,
+    });
+    assert.equal(colleague.blocked, action === "block");
+    if (colleague.blocked) {
+      await page
+        .getByText("Diblokir", { exact: true })
+        .waitFor({ timeout: 3000 });
+      await page.click("#admins button");
+    }
+  }
+  assert.deepEqual(
+    changes.slice(6).map((c) => c.value.action),
+    ["rename", "block", "unblock"],
   );
   await page.click('nav a[href="#access"]');
   await page.waitForSelector("#end-sessions:enabled", { timeout: 3000 });

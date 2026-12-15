@@ -58,7 +58,9 @@ func (db signinDatabase) consoleRead(ctx context.Context, session [32]byte, audi
 func (db signinDatabase) setConsoleSetting(ctx context.Context, session [32]byte, csrf []byte, key string, value json.RawMessage) (bool, error) {
 	var ok bool
 	var row pgx.Row
-	if key == "enrollment_request" {
+	if key == "admin_account" {
+		row = db.pool.QueryRow(ctx, "SELECT admin_signin.change_account($1,$2,$3::jsonb)", session[:], csrf, []byte(value))
+	} else if key == "enrollment_request" {
 		row = db.pool.QueryRow(ctx, "SELECT admin_signin.change_enrollment_request($1,$2,$3::jsonb)", session[:], csrf, []byte(value))
 	} else {
 		row = db.pool.QueryRow(ctx, "SELECT admin_signin.set_console_setting($1,$2,$3,$4::jsonb)", session[:], csrf, key, []byte(value))

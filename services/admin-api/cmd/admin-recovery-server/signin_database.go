@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,6 +39,21 @@ type signinStore interface {
 	logout(context.Context, [32]byte, []byte) (bool, error)
 }
 type signinDatabase struct{ pool *pgxpool.Pool }
+
+func (db signinDatabase) consoleRead(ctx context.Context, session [32]byte, audit bool) (json.RawMessage, error) {
+	query := "SELECT admin_signin.console_settings($1)"
+	if audit {
+		query = "SELECT admin_signin.console_audit($1)"
+	}
+	var raw []byte
+	err := db.pool.QueryRow(ctx, query, session[:]).Scan(&raw)
+	return raw, err
+}
+func (db signinDatabase) setConsoleSetting(ctx context.Context, session [32]byte, csrf []byte, key string, value json.RawMessage) (bool, error) {
+	var ok bool
+	err := db.pool.QueryRow(ctx, "SELECT admin_signin.set_console_setting($1,$2,$3,$4::jsonb)", session[:], csrf, key, []byte(value)).Scan(&ok)
+	return ok, err
+}
 
 func (db signinDatabase) begin(ctx context.Context, c signinChallenge) (bool, error) {
 	var ok bool

@@ -241,6 +241,22 @@ func TestSigninCookieCeremony(t *testing.T) {
 	}
 }
 
+func TestAdminConsoleAssets(t *testing.T) {
+	token := randomToken()
+	h := &handler{current: func() (string, error) { return "", nil }, signin: &signinService{db: &signinFixture{session: sha256.Sum256([]byte(token))}}}
+	if w := call(h, signinRequest("GET", "/console", nil)); w.Code != 303 {
+		t.Fatal("anonymous console")
+	}
+	for _, path := range []string{"/console", "/admin-console.css", "/admin-console.js"} {
+		r := signinRequest("GET", path, nil)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+		w := call(h, r)
+		if w.Code != http.StatusOK || w.Body.Len() == 0 || path == "/console" && !strings.Contains(w.Body.String(), "UMNIA") {
+			t.Fatalf("console asset %s unavailable", path)
+		}
+	}
+}
+
 type passwordFixture struct {
 	*signinFixture
 	hash string
@@ -369,5 +385,44 @@ func TestBackupRetentionAuthorization(t *testing.T) {
 	}
 	if w := request("GET", token, "", ""); strings.TrimSpace(w.Body.String()) != `{"days":44}` {
 		t.Fatal("saved duration missing")
+	}
+}
+
+type consoleFixture struct {
+	*signinFixture
+	writes int
+}
+
+func (f *consoleFixture) consoleRead(_ context.Context, session [32]byte, _ bool) (json.RawMessage, error) {
+	if f.session != session {
+		return nil, nil
+	}
+	return json.RawMessage("{}"), nil
+}
+func (f *consoleFixture) setConsoleSetting(_ context.Context, session [32]byte, csrf []byte, _ string, _ json.RawMessage) (bool, error) {
+	f.writes++
+	return f.session == session && bytes.Equal(f.csrf[:], csrf), nil
+}
+func TestConsoleSessionAndCSRF(t *testing.T) {
+	token := randomToken()
+	proof := csrfToken(token)
+	db := &consoleFixture{signinFixture: &signinFixture{session: sha256.Sum256([]byte(token)), csrf: sha256.Sum256([]byte(proof))}}
+	h := &handler{current: func() (string, error) { return "", nil }, signin: &signinService{db: db}}
+	const body = `{"key":"ai_router","value":{}}`
+	for _, tc := range []struct {
+		token, proof, body string
+		status             int
+	}{
+		{"", proof, body, 401}, {token, randomToken(), body, 403}, {token, proof, body + "{}", 400}, {token, proof, body, 200},
+	} {
+		r := signinRequest("POST", "/auth/console/settings", []byte(tc.body), &http.Cookie{Name: sessionCookie, Value: tc.token})
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(csrfHeader, tc.proof)
+		if w := call(h, r); w.Code != tc.status {
+			t.Fatalf("expected %d got %d", tc.status, w.Code)
+		}
+	}
+	if db.writes != 1 {
+		t.Fatal("unexpected console write")
 	}
 }

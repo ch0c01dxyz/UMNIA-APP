@@ -14,6 +14,7 @@
   <h1>Masuk Admin UMNIA</h1>
   <form id="password-form" method="post" hidden>
     <label for="account">Nama akun Admin</label>
+    <small>Untuk akun dengan satu YubiKey 4, gunakan kata sandi lalu sentuh kunci saat diminta.</small>
     <input id="account" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
     <label for="password">Kata sandi lokal</label>
     <input id="password" type="password" autocomplete="current-password" required>
@@ -21,6 +22,7 @@
   </form>
   <button id="login" disabled>Masuk dengan kunci keamanan</button>
   <section id="identity" aria-label="Identitas Admin" hidden>
+    <a href="/console">Buka konsol Admin</a>
     <dl>
       <dt>Nama Admin</dt><dd id="name"></dd>
       <dt>ID Admin</dt><dd id="principal"></dd>
@@ -58,16 +60,16 @@
     <section id="replacement" aria-labelledby="replacement-heading" hidden>
       <h2 id="replacement-heading">Tambah kunci pengganti</h2>
       <div id="replacement-eligible">
-        <p>Daftarkan kunci keamanan baru agar Anda tetap punya dua kunci. Kunci yang Anda pegang sekarang tetap bisa dipakai. Ada tiga langkah:</p>
+        <p>Jika perangkat keamanan pengganti tersedia, Anda dapat mendaftarkannya tanpa menghapus kunci yang masih Anda pegang. Ada tiga langkah:</p>
         <ol id="replacement-steps">
           <li>Verifikasi kunci yang Anda pegang.</li>
           <li>Daftarkan kunci baru.</li>
           <li>Verifikasi kunci baru.</li>
         </ol>
-        <p id="replacement-warning"><strong>Perhatian:</strong> siapkan kedua kunci sebelum memulai. Setelah berhasil, semua sesi Admin Anda, termasuk sesi ini, akan berakhir dan Anda harus masuk lagi.</p>
+        <p id="replacement-warning"><strong>Perhatian:</strong> siapkan perangkat yang masih aktif dan perangkat pengganti sebelum memulai. Setelah berhasil, semua sesi Admin Anda, termasuk sesi ini, akan berakhir dan Anda harus masuk lagi.</p>
         <button id="replacement-start">Mulai tambah kunci pengganti</button>
       </div>
-      <p id="replacement-ineligible" hidden>Kunci pengganti hanya bisa ditambahkan jika kunci yang Anda gunakan untuk masuk adalah satu-satunya kunci aktif Anda. Jika Anda masih punya dua kunci, laporkan dulu kunci yang hilang. Jika sesi Anda sudah berakhir, muat ulang halaman lalu masuk lagi. Jika Anda baru saja mencoba lima kali, tunggu satu menit lalu coba lagi.</p>
+      <p id="replacement-ineligible" hidden>Kunci pengganti hanya dapat ditambahkan melalui alur pemulihan yang sesuai. Jika YubiKey Anda hilang, hubungi operator pemulihan lokal. Jika sesi Anda sudah berakhir, muat ulang halaman lalu masuk lagi. Jika Anda baru saja mencoba lima kali, tunggu satu menit lalu coba lagi.</p>
       <p id="replacement-status" role="status"></p>
     </section>
   </section>

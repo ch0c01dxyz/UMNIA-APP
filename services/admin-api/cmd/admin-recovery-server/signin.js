@@ -206,7 +206,7 @@ revoke.onclick = async () => {
     const options = await request("/auth/key-loss/options", {method: "POST", headers});
     if (csrf !== sessionCSRF) return;
     if (options.status === 403) {
-      status.textContent = "Pencabutan memerlukan sesi aktif dan dua kunci terdaftar. Jika hanya satu kunci yang tersisa, hubungi operator pemulihan lokal.";
+      status.textContent = "Pencabutan memerlukan sesi aktif dan kunci yang masih terdaftar. Jika YubiKey Anda hilang, hubungi operator pemulihan lokal.";
       return;
     }
     if (!options.ok) throw Error();
@@ -314,6 +314,9 @@ logout.onclick = async () => {
     const response = await request("/auth/logout", {method: "POST", headers: {"X-CSRF-Token": csrf}});
     if (response.status !== 204) throw Error();
     signedOut("Anda sudah keluar.");
+    const channel = new BroadcastChannel("umnia-admin-session");
+    channel.postMessage("logout");
+    channel.close();
     login.focus();
   } catch {
     status.textContent = "Keluar belum terkonfirmasi. Coba lagi.";

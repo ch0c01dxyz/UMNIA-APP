@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -134,5 +136,26 @@ func TestDefaultSandboxRouter(t *testing.T) {
 	cfg, ok := sandboxConfig(workspace)
 	if !ok || cfg.endpoint != "http://127.0.0.1:20127/v1/chat/completions" || cfg.model != "bansosmontera/glm-5.3-flash" {
 		t.Fatal("unexpected managed router defaults")
+	}
+}
+
+func TestLocalRouterPolicy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "router.json")
+	t.Setenv("UMNIA_AI_POLICY_FILE", path)
+	t.Setenv("UMNIA_AI_ROUTER_HOST", "host.docker.internal")
+	t.Setenv("UMNIA_AI_ROUTER_KEY", "fixture")
+	const workspace = "00000000-0000-4000-8000-000000000001"
+	const valid = `{"enabled":true,"model":"test/model","base_url":"http://localhost:20128/v1"}`
+	if _, ok := sandboxConfig(workspace); ok {
+		t.Fatal("missing policy accepted")
+	}
+	for _, data := range []string{valid, strings.Replace(valid, "true", "false", 1), strings.Replace(valid, "localhost", "example.invalid", 1), valid + "{}", valid[:len(valid)-1] + `,"key":"invalid"}`} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, ok := sandboxConfig(workspace)
+		if ok != (data == valid) || ok && (cfg.model != "test/model" || cfg.endpoint != "http://host.docker.internal:20128/v1/chat/completions" || cfg.key != "fixture") {
+			t.Fatal("unexpected policy decision")
+		}
 	}
 }

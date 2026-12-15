@@ -36,6 +36,39 @@ const defaultSandboxModel = "bansosmontera/glm-5.3-flash"
 
 type managedSandbox struct{ endpoint, key, model string }
 
+var policyModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$`)
+
+// An optional host-installed export keeps the business service out of the Admin DB.
+func applyRouterPolicy(path string, cfg *managedSandbox, port *string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	var policy struct {
+		Enabled bool   `json:"enabled"`
+		BaseURL string `json:"base_url"`
+		Model   string `json:"model"`
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, 1025))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err != nil || len(raw) > 1024 || decoder.Decode(&policy) != nil || decoder.Decode(new(any)) != io.EOF ||
+		!policy.Enabled || !policyModel.MatchString(policy.Model) {
+		return false
+	}
+	switch policy.BaseURL {
+	case "http://localhost:20127/v1":
+		*port = "20127"
+	case "http://localhost:20128/v1":
+		*port = "20128"
+	default:
+		return false
+	}
+	cfg.model = policy.Model
+	return true
+}
+
 func sandboxConfig(workspace string) (managedSandbox, bool) {
 	config := managedSandbox{key: os.Getenv("UMNIA_AI_ROUTER_KEY"), model: os.Getenv("UMNIA_AI_MODEL")}
 	if config.model == "" {
@@ -44,6 +77,9 @@ func sandboxConfig(workspace string) (managedSandbox, bool) {
 	// These are the two documented local akanesia-router listeners. The browser
 	// cannot set a destination, model or credential.
 	host, port := os.Getenv("UMNIA_AI_ROUTER_HOST"), os.Getenv("UMNIA_AI_ROUTER_PORT")
+	if path := os.Getenv("UMNIA_AI_POLICY_FILE"); path != "" && !applyRouterPolicy(path, &config, &port) {
+		return managedSandbox{}, false
+	}
 	if host == "" {
 		host = "127.0.0.1"
 	}

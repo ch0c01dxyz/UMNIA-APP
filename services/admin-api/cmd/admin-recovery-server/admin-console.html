@@ -279,7 +279,7 @@
                   <tr>
                     <th>Waktu</th>
                     <th>Pelaku</th>
-                    <th>ID Admin terkait</th>
+                    <th>Akun terkait</th>
                     <th>Aksi</th>
                     <th>Hasil</th>
                     <th>ID peristiwa</th>
@@ -302,7 +302,7 @@
           <div class="eyebrow">Manajemen akses</div>
           <h2 id="operators-title">Admin dan operator pemulihan</h2>
           <p class="lead">
-            Ajukan pendaftaran Admin utama atau kelola nama operator pemulihan.
+            Kelola akun Admin, pengajuan baru, dan izin operator pemulihan.
             Hanya petugas di konsol fisik yang dapat melanjutkan pendaftaran.
           </p>
           <div class="panel table-wrap">
@@ -411,23 +411,37 @@
               melihat status akun.
             </p>
           </article>
-          <div class="panel table-wrap">
-            <table>
-              <caption>
-                Operator pemulihan
-              </caption>
-              <thead>
-                <tr>
-                  <th>Akun lokal</th>
-                  <th>Login</th>
-                  <th>Nama petugas</th>
-                  <th>Tindakan</th>
-                </tr>
-              </thead>
-              <tbody id="operators-body"></tbody>
-            </table>
+          <article class="panel">
+            <h3>Izin operator pemulihan</h3>
+            <p>
+              Jeda izin untuk menghentikan persetujuan baru jika seorang Admin
+              kehilangan kunci. Pastikan petugas pengganti dapat masuk sebelum
+              melanjutkan.
+            </p>
+            <p>
+              Persetujuan yang sudah diberikan tetap berlaku. Pemulihan seluruh
+              host, penerbitan kode di konsol fisik, dan akses login petugas
+              tetap diatur terpisah.
+            </p>
+            <div class="table-wrap">
+              <table class="operator-table">
+                <caption>
+                  Operator pemulihan
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Akun lokal</th>
+                    <th>Login</th>
+                    <th>Persetujuan kunci hilang</th>
+                    <th>Nama petugas</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="operators-body"></tbody>
+              </table>
+            </div>
             <p id="operator-status" role="status"></p>
-          </div>
+          </article>
         </section>
         <section id="business" class="section">
           <div class="eyebrow">Pengaturan Usaha</div>

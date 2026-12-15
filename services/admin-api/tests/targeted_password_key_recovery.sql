@@ -32,6 +32,47 @@ INSERT INTO admin_signin.session_keys(session_digest,credential_id,csrf_digest)
     VALUES(sha256('session-a'),sha256('old-a'),sha256('csrf-a')),(sha256('session-b'),sha256('id-b'),sha256('csrf-b'));
 INSERT INTO admin_auth.enrollment_grants(grant_digest,principal_id,purpose,expires_at)
     VALUES(sha256('previous-grant'),:target,'enroll',now()+interval '10 minutes');
+CREATE ROLE umnia_recover_spare_ci LOGIN CONNECTION LIMIT 0 PASSWORD :'pw' IN ROLE umnia_admin_recovery;
+CREATE FUNCTION public.permission_input(login text) RETURNS jsonb LANGUAGE sql AS $$
+    SELECT jsonb_build_object('login',$1,'role_id',to_regrole($1)::oid::text,'paused',true)
+$$;
+\connect umnia_admin umnia_admin_signin :issuer_host
+SELECT public.permission_input('umnia_recover_target_ci') AS change
+\gset
+SELECT public.targeted_assert(NOT admin_signin.set_loss_permission(sha256('session-b'),sha256('wrong'),:'change')
+    AND NOT admin_signin.set_loss_permission(sha256('session-b'),sha256('csrf-b'),public.permission_input('umnia_issue_target_ci'))
+    AND NOT admin_signin.set_loss_permission(sha256('session-b'),sha256('csrf-b'),:'change'::jsonb||'{"role_id":"0"}'),
+    'Invalid operator or proof accepted');
+SELECT public.targeted_assert(NOT admin_signin.set_loss_permission(sha256('session-b'),sha256('csrf-b'),:'change'),
+    'Counted a spare operator with no allowed connections');
+\connect umnia_admin :boot :host
+ALTER ROLE umnia_recover_spare_ci CONNECTION LIMIT -1;
+GRANT umnia_admin_recovery TO umnia_recover_spare_ci WITH INHERIT FALSE;
+\connect umnia_admin umnia_admin_signin :issuer_host
+SELECT public.targeted_assert(NOT admin_signin.set_loss_permission(sha256('session-b'),sha256('csrf-b'),:'change'),
+    'Counted a spare operator without inherited recovery permissions');
+\connect umnia_admin :boot :host
+GRANT umnia_admin_recovery TO umnia_recover_spare_ci WITH INHERIT TRUE;
+\connect umnia_admin umnia_admin_signin :issuer_host
+SELECT public.targeted_assert(admin_signin.set_loss_permission(sha256('session-b'),sha256('csrf-b'),:'change'),
+    'Pause failed');
+SELECT public.targeted_assert(NOT admin_signin.set_loss_permission(sha256('session-b'),sha256('csrf-b'),
+    public.permission_input('umnia_recover_spare_ci')) AND admin_signin.console_settings(sha256('session-b'))
+    @> '{"operators":[{"login":"umnia_recover_target_ci","paused":true}]}','Last operator paused or status incorrect');
+\connect umnia_admin umnia_recover_target_ci :issuer_host
+DO $$ BEGIN
+    BEGIN
+        PERFORM admin_recovery.approve_password_key_loss(gen_random_uuid(),'e7b5deb3-f56d-490a-8a9b-ce629e648244');
+    EXCEPTION WHEN insufficient_privilege THEN RETURN;
+    END;
+    RAISE EXCEPTION 'Paused operator approved key loss';
+END $$;
+\connect umnia_admin umnia_admin_signin :issuer_host
+SELECT public.targeted_assert(admin_signin.set_loss_permission(sha256('session-b'),sha256('csrf-b'),
+    :'change'::jsonb||'{"paused":false}'),'Resume failed');
+SELECT public.targeted_assert(admin_signin.console_audit(sha256('session-b')) @>
+    '[{"action":"loss_approval_paused","operator_login":"umnia_recover_target_ci"},{"action":"loss_approval_resumed"}]',
+    'Missing operator permission audit');
 \connect umnia_admin umnia_recover_target_ci :issuer_host
 SELECT admin_recovery.approve_password_key_loss(:loss,:target);
 \connect umnia_admin umnia_admin_signin :issuer_host
@@ -101,7 +142,9 @@ SELECT public.targeted_assert(admin_account_recovery.redeem(sha256('before-resto
 ALTER ROLE umnia_admin_account_redeemer NOLOGIN PASSWORD NULL;
 ALTER ROLE umnia_admin_initial_redeemer NOLOGIN PASSWORD NULL;
 ALTER ROLE umnia_admin_signin NOLOGIN PASSWORD NULL;
-DROP ROLE umnia_issue_target_ci,umnia_recover_target_ci;
+DROP ROLE umnia_issue_target_ci,umnia_recover_target_ci,umnia_recover_spare_ci;
+DROP FUNCTION public.permission_input(text);
+DELETE FROM admin_auth.audit_events WHERE actor_principal_id=:other AND action IN ('loss_approval_paused','loss_approval_resumed');
 DELETE FROM admin_account_recovery.cases WHERE principal_id=:target;
 DELETE FROM admin_auth.enrollment_grants WHERE principal_id=:target;
 DELETE FROM admin_auth.sessions WHERE principal_id IN (:target,:other);

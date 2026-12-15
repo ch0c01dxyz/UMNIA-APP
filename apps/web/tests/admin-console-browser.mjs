@@ -18,6 +18,13 @@ try {
     credentials: 1,
     created_at: "2026-01-02",
   };
+  const operators = ["qa", "backup"].map((name, i) => ({
+    login: "umnia_recover_" + name,
+    role_id: String(i + 1),
+    eligible: true,
+    enabled: true,
+    paused: false,
+  }));
   let revocations = 0;
   let requests = [];
   const errors = [],
@@ -62,6 +69,11 @@ try {
             colleague.version = String(Number(version) + 1);
           }
         }
+        if (payload.key === "loss_permission") {
+          assert.equal(payload.value.login, operators[0].login);
+          assert.equal(payload.value.role_id, operators[0].role_id);
+          operators[0].paused = payload.value.paused;
+        }
         changes.push(payload);
         return route.fulfill({ json: req.postDataJSON() });
       }
@@ -85,7 +97,10 @@ try {
               created_at: "2026-01-01",
             },
           ],
-          operators: [{ login: "umnia_recover_qa", enabled: true }],
+          operators: operators.map((op) => ({
+            ...op,
+            can_pause: operators.some((other) => op !== other && !other.paused),
+          })),
           activations: 0,
           pending_recoveries: 1,
         },
@@ -154,6 +169,16 @@ try {
           width,
           id + " " + width,
         );
+        if (width <= 768 && ["operators", "host"].includes(id)) {
+          assert.ok(
+            await page
+              .locator("#" + id + " .table-wrap")
+              .evaluateAll((tables) =>
+                tables.every((t) => t.scrollWidth <= t.clientWidth),
+              ),
+            id + " table " + width,
+          );
+        }
         if (
           process.env.CAPTURE &&
           ["overview", "access", "operators", "ai", "host"].includes(id)
@@ -194,7 +219,11 @@ try {
   await page.waitForSelector("#backup-status:not(:empty)");
   await page.click('nav a[href="#operators"]');
   await page.fill("#operators-body input", "Operator QA");
-  await page.click("#operators-body button");
+  await page
+    .locator("#operators-body")
+    .getByText("Tambah nama")
+    .first()
+    .click();
   await page.waitForSelector("#operator-status:not(:empty)");
   assert.deepEqual(
     changes.map((c) => c.key || c.days),
@@ -259,6 +288,34 @@ try {
   assert.deepEqual(
     changes.slice(6).map((c) => c.value.action),
     ["rename", "block", "unblock"],
+  );
+  await page.click('nav a[href="#operators"]');
+  const pause = page.getByRole("button", {
+    name: "Jeda izin umnia_recover_qa",
+  });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await pause.click();
+  assert.equal(operators[0].paused, false);
+  page.once("dialog", (dialog) => dialog.accept());
+  await pause.click();
+  await page.getByText("Izin persetujuan dijeda.").waitFor({ timeout: 3000 });
+  assert.equal(
+    await page.getByRole("button", { name: /Jeda izin/ }).count(),
+    0,
+  );
+  await page
+    .getByText("Satu petugas harus tetap memiliki izin.")
+    .waitFor({ timeout: 3000 });
+  page.once("dialog", (dialog) => dialog.accept());
+  await page
+    .getByRole("button", { name: "Aktifkan izin umnia_recover_qa" })
+    .click();
+  await page
+    .getByText("Izin persetujuan diaktifkan kembali.")
+    .waitFor({ timeout: 3000 });
+  assert.equal(
+    await page.getByRole("button", { name: /Jeda izin/ }).count(),
+    2,
   );
   await page.click('nav a[href="#access"]');
   await page.waitForSelector("#end-sessions:enabled", { timeout: 3000 });

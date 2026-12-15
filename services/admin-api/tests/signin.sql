@@ -94,6 +94,23 @@ SELECT public.signin_assert((SELECT count(*)=1 FROM admin_auth.sessions WHERE id
 \connect umnia_admin umnia_admin_signin :issuer_host
 SELECT public.signin_assert((SELECT principal_id=:staff AND display_label='Platform Staff' AND platform_role='PLATFORM_OWNER'
     FROM admin_signin.whoami(sha256('racing session'))),'Session identity mismatch');
+BEGIN;
+SELECT public.signin_assert(admin_signin.console_settings(sha256('unknown')) IS NULL
+    AND admin_signin.console_audit(sha256('unknown')) IS NULL
+    AND NOT admin_signin.set_console_setting(sha256('racing session'),sha256('wrong'),'operator_label',
+        '{"login":"umnia_recover_signin_ci","label":"QA"}'),'Console accepted invalid session or CSRF');
+SELECT public.signin_assert(admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
+    'operator_label','{"login":"umnia_recover_signin_ci","label":"QA"}'),'Operator label failed');
+SELECT public.signin_assert(admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
+    'ai_router','{"enabled":true,"base_url":"http://localhost:20127/v1","model":"fixture"}'),'Router save failed');
+SELECT public.signin_assert(NOT admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
+    'ai_router','{"enabled":true,"base_url":"http://localhost:20127/v1","model":"fixture","key":"forbidden"}')
+    AND NOT admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
+    'ai_router','{"enabled":true,"base_url":"http://example.invalid/v1","model":"fixture"}')
+    AND admin_signin.console_settings(sha256('racing session')) @> '{"ai_router":{"model":"fixture"},"operators":[{"label":"QA"}]}'
+    AND admin_signin.console_audit(sha256('racing session')) @> '[{"action":"console_setting_changed"}]',
+    'Invalid policy, missing directory or audit');
+ROLLBACK;
 SELECT public.options('counter','counter cookie');
 SELECT public.signin_assert(NOT public.finish('counter','counter cookie','new',2,2),'Counter anomaly accepted');
 SELECT public.options('rotate','rotate cookie');

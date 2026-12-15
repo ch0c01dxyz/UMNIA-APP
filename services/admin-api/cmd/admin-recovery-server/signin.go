@@ -114,7 +114,7 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 			denied(w)
 			return
 		}
-		if r.URL.Path != "/auth/backup-retention" && r.URL.Path != "/auth/password-key/options" && r.URL.Path != "/auth/password-key/finish" && r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
+		if r.URL.Path != "/auth/backup-retention" && r.URL.Path != "/auth/console/settings" && r.URL.Path != "/auth/password-key/options" && r.URL.Path != "/auth/password-key/finish" && r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
 			http.Error(w, "Unexpected body", 400)
 			return
 		}
@@ -129,6 +129,16 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 	case r.Method == "GET" && r.URL.Path == "/signin.js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		io.WriteString(w, signinScript)
+	case r.Method == "GET" && r.URL.Path == "/console":
+		s.serveConsole(w, r.WithContext(ctx), normal)
+	case r.Method == "GET" && r.URL.Path == "/admin-console.css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		data, _ := consoleFiles.ReadFile("admin-console.css")
+		w.Write(data)
+	case r.Method == "GET" && r.URL.Path == "/admin-console.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		data, _ := consoleFiles.ReadFile("admin-console.js")
+		w.Write(data)
 	case r.Method == "POST" && (r.URL.Path == "/auth/login/options" || r.URL.Path == "/auth/login/finish" || r.URL.Path == "/auth/password-key/options" || r.URL.Path == "/auth/password-key/finish"):
 		if !s.allow(time.Now()) {
 			w.Header().Set("Retry-After", "60")
@@ -216,6 +226,8 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 		input.Days = *days
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(input)
+	case strings.HasPrefix(r.URL.Path, "/auth/console/"):
+		s.serveConsole(w, r.WithContext(ctx), normal)
 	case r.Method == "GET" && r.URL.Path == "/auth/session":
 		token := cookieValue(r, sessionCookie)
 		if token == "" {

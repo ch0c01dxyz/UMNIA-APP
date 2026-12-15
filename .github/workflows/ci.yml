@@ -510,6 +510,9 @@ jobs:
       - name: Verify Admin RP with two virtual security keys
         run: node --test tests/admin-virtual-keys.test.mjs
         working-directory: apps/web
+      - name: Verify the local Admin console
+        run: node tests/admin-console-browser.mjs
+        working-directory: apps/web
       - name: Verify the Linux QA recovery PIN form
         run: node tests/admin-vm-pin-ui.mjs
         working-directory: apps/web

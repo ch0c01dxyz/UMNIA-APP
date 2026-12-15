@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="id">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Konsol Admin Lokal UMNIA</title>
+  <link rel="stylesheet" href="/admin-console.css" />
+  <script src="/admin-theme.js"></script>
+  <body>
+    <div class="console-shell">
+      <header class="console-header">
+        <button
+          id="menu"
+          class="icon-button"
+          type="button"
+          aria-label="Menu Admin"
+          aria-controls="sidebar"
+          aria-expanded="false"
+        >
+          ☰
+        </button>
+        <a class="brand" href="/console"
+          ><span>U</span><strong>UMNIA</strong><small>ADMIN LOKAL</small></a
+        >
+        <div class="header-actions">
+          <button
+            id="theme"
+            class="secondary"
+            type="button"
+            aria-pressed="false"
+          >
+            Mode gelap</button
+          ><button id="logout" class="secondary" type="button">Keluar</button>
+        </div>
+      </header>
+      <aside id="sidebar" class="sidebar" aria-label="Menu Admin">
+        <div class="operator-card">
+          <span class="status-dot"></span>
+          <div>
+            <strong id="operator-name">Memuat Admin</strong
+            ><small id="operator-role">Sesi lokal</small>
+          </div>
+        </div>
+        <nav>
+          <a href="#overview" data-section="overview" class="active"
+            >Ringkasan</a
+          >
+          <a href="#access" data-section="access">Akses &amp; kunci</a>
+          <a href="#backup" data-section="backup">Backup &amp; restore</a>
+          <a href="#ai" data-section="ai">AI Sandbox &amp; router</a>
+          <a href="#host" data-section="host">Audit host</a>
+          <a href="#operators" data-section="operators">Admin dan operator</a>
+          <a href="#business" data-section="business">Pengaturan Usaha</a>
+        </nav>
+        <p class="sidebar-note">
+          Konsol ini hanya dapat dibuka dari host lokal melalui HTTPS.
+        </p>
+      </aside>
+      <main class="content">
+        <p role="status" id="notice">Memuat konsol…</p>
+        <section
+          id="overview"
+          class="section active"
+          aria-labelledby="overview-title"
+        >
+          <div class="eyebrow">Konsol operasi</div>
+          <h1 id="overview-title">Selamat datang di Admin UMNIA</h1>
+          <p class="lead">
+            Pantau keamanan host, pemulihan, cadangan, dan layanan AI dari satu
+            tempat.
+          </p>
+          <div class="metric-grid">
+            <article class="metric">
+              <span>Status host</span><strong id="host-state">Memuat…</strong
+              ><small>Akses lokal</small>
+            </article>
+            <article class="metric">
+              <span>Backup</span><strong id="backup-state">Memuat…</strong
+              ><small id="backup-summary">Masa simpan</small>
+            </article>
+            <article class="metric">
+              <span>AI Sandbox</span><strong id="ai-state">Memuat…</strong
+              ><small id="ai-summary">Router lokal</small>
+            </article>
+          </div>
+          <div class="quick-grid">
+            <a class="quick" href="#backup" data-section="backup"
+              ><b>Cadangan &amp; restore</b
+              ><span>Atur masa simpan cadangan online.</span></a
+            ><a class="quick" href="#ai" data-section="ai"
+              ><b>Konfigurasi AI</b
+              ><span>Atur router lokal dan model UMNIA.</span></a
+            ><a class="quick" href="#host" data-section="host"
+              ><b>Audit host</b
+              ><span>Periksa status pemulihan dan aktivitas.</span></a
+            >
+          </div>
+        </section>
+        <section id="access" class="section" aria-labelledby="access-title">
+          <div class="eyebrow">Keamanan</div>
+          <h2 id="access-title">Akses dan kunci Admin</h2>
+          <p class="lead">
+            Akun YubiKey 4 menggunakan kata sandi lokal dan satu kunci.
+            Pemulihan dijalankan dari konsol lokal setelah persetujuan operator.
+          </p>
+          <div class="panel-grid">
+            <article class="panel">
+              <h3>Sesi aktif</h3>
+              <dl class="details">
+                <div>
+                  <dt>Admin</dt>
+                  <dd id="access-name">—</dd>
+                </div>
+                <div>
+                  <dt>Peran</dt>
+                  <dd id="access-role">—</dd>
+                </div>
+                <div>
+                  <dt>Berlaku sampai</dt>
+                  <dd id="access-expiry">—</dd>
+                </div>
+              </dl>
+            </article>
+            <article class="panel">
+              <h3>Tindakan keamanan</h3>
+              <p>
+                Jika satu-satunya kunci hilang, hubungi operator untuk
+                memulihkan akun Anda. Setelah disetujui, administrator sistem
+                menerbitkan kode di konsol fisik. Untuk akun dengan dua kunci,
+                verifikasi kunci yang tersisa di halaman keamanan.
+              </p>
+              <a class="button secondary" href="/">Buka halaman keamanan</a>
+            </article>
+          </div>
+        </section>
+        <section id="backup" class="section" aria-labelledby="backup-title">
+          <div class="eyebrow">Perlindungan data</div>
+          <h2 id="backup-title">Backup dan restore</h2>
+          <p class="lead">
+            Atur berapa lama cadangan terenkripsi dipertahankan di GitHub
+            privat. Tujuan dan kunci enkripsi dikelola di komputer lokal.
+          </p>
+          <div class="panel">
+            <h3>Masa simpan cadangan online</h3>
+            <form id="backup-form" class="form-grid">
+              <label
+                >Jumlah hari<input
+                  id="retention"
+                  type="number"
+                  min="1"
+                  max="2147483647"
+                  list="periods"
+                  required
+                /><datalist id="periods">
+                  <option value="7"></option>
+                  <option value="30"></option>
+                  <option value="90"></option></datalist
+                ><small
+                  >Pilih 7, 30, 90 atau ketik jumlah hari lainnya. Pemendekan
+                  masa simpan dapat menghapus cadangan lama pada jadwal
+                  berikutnya.</small
+                ></label
+              ><button disabled class="button" type="submit">
+                Simpan masa simpan
+              </button>
+            </form>
+            <p id="backup-status" class="status" role="status"></p>
+          </div>
+          <div class="panel">
+            <h3>Restore data</h3>
+            <p>
+              Restore per modul dijalankan dari aplikasi Usaha. Konsol ini
+              menampilkan status host dan audit pemulihan untuk operator.
+            </p>
+            <a class="button secondary" href="#host" data-section="host"
+              >Lihat status pemulihan</a
+            >
+          </div>
+        </section>
+        <section id="ai" class="section" aria-labelledby="ai-title">
+          <div class="eyebrow">Layanan AI lokal</div>
+          <h2 id="ai-title">AI Sandbox dan akanesia-router</h2>
+          <p class="lead">
+            Simpan kebijakan untuk AI yang dikelola UMNIA. Unduh hasilnya dan
+            pasang di komputer layanan bisnis sebagai berkas
+            UMNIA_AI_POLICY_FILE. Perubahan berlaku setelah berkas dipasang.
+            Kunci router tetap di komputer layanan.
+          </p>
+          <div class="panel">
+            <form id="ai-form" class="form-grid">
+              <label class="check"
+                ><input id="ai-enabled" type="checkbox" /> Izinkan AI
+                Sandbox</label
+              ><label
+                >Alamat router<select id="ai-base-url">
+                  <option>http://localhost:20127/v1</option>
+                  <option>http://localhost:20128/v1</option>
+                </select></label
+              ><label
+                >Model pilihan<input
+                  id="ai-model"
+                  maxlength="160"
+                  required
+                  pattern="[A-Za-z0-9][A-Za-z0-9._\/\-]{0,159}" /></label
+              ><button class="button" type="submit" disabled>
+                Simpan kebijakan
+              </button>
+            </form>
+            <p id="ai-status" class="status" role="status"></p>
+            <button class="secondary" id="download" disabled>
+              Unduh kebijakan tersimpan
+            </button>
+          </div>
+        </section>
+        <section id="host" class="section" aria-labelledby="host-title">
+          <div class="eyebrow">Operasi pemulihan</div>
+          <h2 id="host-title">Audit host dan status restore</h2>
+          <div class="panel">
+            <div class="status-banner">
+              <span class="status-dot"></span>
+              <div>
+                <strong id="host-banner">Menunggu data</strong>
+                <p id="host-detail">Memuat status host lokal…</p>
+              </div>
+            </div>
+            <table>
+              <caption>
+                Status host lokal
+              </caption>
+              <tbody>
+                <tr>
+                  <th>Nama host HTTPS</th>
+                  <td id="host-name">—</td>
+                </tr>
+                <tr>
+                  <th>Akun yang dipulihkan</th>
+                  <td id="activations">—</td>
+                </tr>
+                <tr>
+                  <th>Kasus pemulihan terakhir</th>
+                  <td id="restore-case">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="panel">
+            <div class="panel-heading">
+              <h3>Riwayat audit</h3>
+              <button id="audit-refresh" class="button secondary" type="button">
+                Muat ulang
+              </button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <caption>
+                  100 aktivitas terakhir dalam WIB
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>Pelaku</th>
+                    <th>Aksi</th>
+                    <th>Hasil</th>
+                    <th>ID peristiwa</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-body">
+                  <tr>
+                    <td colspan="5">Memuat audit…</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <section
+          id="operators"
+          class="section"
+          aria-labelledby="operators-title"
+        >
+          <div class="eyebrow">Manajemen akses</div>
+          <h2 id="operators-title">Admin dan operator pemulihan</h2>
+          <p class="lead">
+            Pendaftaran Admin dan pemberian akses operator dilakukan secara
+            lokal oleh administrator sistem. Di sini Anda dapat mengatur nama
+            petugas tanpa mengubah izin mereka.
+          </p>
+          <div class="panel table-wrap">
+            <table>
+              <caption>
+                Akun Admin
+              </caption>
+              <thead>
+                <tr>
+                  <th>Nama</th>
+                  <th>Status</th>
+                  <th>Kunci aktif</th>
+                  <th>Terdaftar</th>
+                </tr>
+              </thead>
+              <tbody id="admins"></tbody>
+            </table>
+          </div>
+          <div class="panel table-wrap">
+            <table>
+              <caption>
+                Operator pemulihan
+              </caption>
+              <thead>
+                <tr>
+                  <th>Akun lokal</th>
+                  <th>Login</th>
+                  <th>Nama petugas</th>
+                  <th>Tindakan</th>
+                </tr>
+              </thead>
+              <tbody id="operators-body"></tbody>
+            </table>
+            <p id="operator-status" role="status"></p>
+          </div>
+        </section>
+        <section id="business" class="section">
+          <div class="eyebrow">Pengaturan Usaha</div>
+          <h2>Pengaturan untuk Pemilik</h2>
+          <p class="lead">
+            Masuk ke aplikasi UMNIA dengan akun Usaha. Pilih Usaha Anda, lalu
+            buka Anggota untuk mengelola akses pegawai atau Modul untuk mengatur
+            fitur usaha.
+          </p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/admin-console.js"></script>
+  </body>
+</html>

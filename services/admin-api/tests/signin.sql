@@ -165,6 +165,40 @@ DELETE FROM admin_auth.principals WHERE id=:'new_id';
 DROP ROLE umnia_enroll_request_ci;
 \connect umnia_admin umnia_admin_signin :issuer_host
 BEGIN;
+SELECT jsonb_build_object('id',:'second_admin','version','1','previous','Second Admin') AS target
+\gset
+SELECT public.signin_assert(NOT admin_signin.change_account(sha256('racing session'),sha256('wrong'),
+        :'target'::jsonb||'{"action":"block"}')
+    AND NOT admin_signin.change_account(sha256('racing session'),sha256('racing session csrf'),
+        jsonb_build_object('id',:staff,'version','2','previous','Platform Staff','action','block')),
+    'Invalid CSRF or self block accepted');
+SELECT public.signin_assert(admin_signin.change_account(sha256('racing session'),sha256('racing session csrf'),
+    :'target'::jsonb||'{"action":"rename","label":"Renamed"}'),'Rename failed');
+SELECT public.signin_assert(admin_signin.console_audit(sha256('racing session')) @>
+    jsonb_build_array(jsonb_build_object('action','admin_account_rename','actor_principal_id',:staff,
+        'target_principal_id',:'second_admin')),'Missing stable audit identities');
+SELECT public.signin_assert(NOT admin_signin.change_account(sha256('racing session'),sha256('racing session csrf'),
+    :'target'::jsonb||'{"action":"block"}'),'Stale label accepted');
+SELECT public.signin_assert(admin_signin.change_account(sha256('racing session'),sha256('racing session csrf'),
+    :'target'::jsonb||'{"previous":"Renamed","action":"block"}'),'Block failed');
+SELECT public.signin_assert(admin_signin.console_settings(sha256('second live')) IS NULL
+    AND admin_signin.console_settings(sha256('racing session')) @> '{"admins":[{"display_label":"Renamed","blocked":true}]}',
+    'Session still usable after suspension');
+SELECT public.options('blocked','blocked browser');
+SELECT public.signin_assert(NOT admin_signin.finish_login(sha256('blocked'),sha256('blocked browser'),:origin,
+    sha256('second key'),sha256('second handle'),sha256('second public'),2,1,sha256('blocked token'),sha256('blocked csrf'),NULL),
+    'Blocked account signed in');
+SELECT public.signin_assert(admin_signin.change_account(sha256('racing session'),sha256('racing session csrf'),
+    :'target'::jsonb||'{"previous":"Renamed","action":"unblock","version":"2"}'),'Unblock failed');
+SELECT public.signin_assert(admin_signin.console_settings(sha256('second live')) IS NULL AND
+    admin_signin.console_audit(sha256('racing session')) @> '[{"action":"admin_account_block"},{"action":"admin_account_unblock"}]',
+    'Unblock revived session or audit missing');
+SELECT public.options('unblocked','new browser');
+SELECT public.signin_assert(admin_signin.finish_login(sha256('unblocked'),sha256('new browser'),:origin,
+    sha256('second key'),sha256('second handle'),sha256('second public'),3,1,sha256('new token'),sha256('new csrf'),NULL),
+    'Fresh sign-in failed after unblock');
+ROLLBACK;
+BEGIN;
 SELECT public.options('other','other browser');
 SELECT public.signin_assert(public.finish('other','other browser','other session',3,2),'Second session failed');
 SELECT public.signin_assert(admin_signin.other_sessions(sha256('unknown'),NULL) IS NULL

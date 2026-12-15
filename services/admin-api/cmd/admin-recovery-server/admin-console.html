@@ -279,6 +279,7 @@
                   <tr>
                     <th>Waktu</th>
                     <th>Pelaku</th>
+                    <th>ID Admin terkait</th>
                     <th>Aksi</th>
                     <th>Hasil</th>
                     <th>ID peristiwa</th>
@@ -286,7 +287,7 @@
                 </thead>
                 <tbody id="audit-body">
                   <tr>
-                    <td colspan="5">Memuat audit…</td>
+                    <td colspan="6">Memuat audit…</td>
                   </tr>
                 </tbody>
               </table>
@@ -315,11 +316,36 @@
                   <th>Status</th>
                   <th>Kunci aktif</th>
                   <th>Terdaftar</th>
+                  <th>Tindakan</th>
                 </tr>
               </thead>
               <tbody id="admins"></tbody>
             </table>
           </div>
+          <p role="status" id="account-status"></p>
+          <article class="panel" id="account-panel" hidden>
+            <h3 id="account-heading">Kelola Admin</h3>
+            <p id="account-reference"></p>
+            <form class="form-grid" id="account-form">
+              <label
+                >Nama tampilan<input
+                  id="account-label"
+                  required
+                  maxlength="128"
+              /></label>
+              <small
+                >Perubahan nama tidak mengubah nama akun untuk masuk.</small
+              >
+              <button class="button">Simpan nama</button>
+            </form>
+            <p id="account-explanation"></p>
+            <div class="panel-heading">
+              <button type="button" class="secondary" id="account-close">
+                Tutup
+              </button>
+              <button type="button" class="button" id="account-toggle"></button>
+            </div>
+          </article>
           <article class="panel" id="enrollment-panel">
             <h3>Pengajuan Admin baru</h3>
             <p>

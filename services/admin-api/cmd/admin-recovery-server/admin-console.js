@@ -70,6 +70,18 @@ function row(parent, ...values) {
   });
   return tr;
 }
+function identifiedName(name, id) {
+  const cell = document.createElement("div");
+  cell.textContent = name;
+  if (id) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "ID " + id.slice(0, 8);
+    details.append(summary, id);
+    cell.append(details);
+  }
+  return cell;
+}
 async function audit() {
   try {
     const events = await request("console/audit");
@@ -78,21 +90,25 @@ async function audit() {
       row(
         "audit-body",
         date(e.recorded_at),
-        e.actor,
-        e.action === "other_sessions_revoked"
-          ? "Mengakhiri sesi lain"
-          : e.action.replaceAll("_", " "),
+        identifiedName(e.actor, e.actor_principal_id),
+        e.target_principal_id || "—",
+        {
+          other_sessions_revoked: "Mengakhiri sesi lain",
+          admin_account_block: "Memblokir akses Admin",
+          admin_account_unblock: "Membuka blokir Admin",
+          admin_account_rename: "Mengubah nama Admin",
+        }[e.action] ?? e.action.replaceAll("_", " "),
         e.outcome === "success" ? "Berhasil" : "Gagal",
         e.correlation_id,
       );
     if (!events.length)
-      row("audit-body", "Belum ada aktivitas.").cells[0].colSpan = 5;
+      row("audit-body", "Belum ada aktivitas.").cells[0].colSpan = 6;
   } catch {
     $("audit-body").replaceChildren();
     row(
       "audit-body",
       "Riwayat gagal dimuat. Coba muat ulang.",
-    ).cells[0].colSpan = 5;
+    ).cells[0].colSpan = 6;
   }
 }
 $("audit-refresh").onclick = audit;
@@ -283,6 +299,113 @@ enrollment.onsubmit = (event) => {
   });
 };
 
+const accountPanel = $("account-panel");
+function renderAdmins(admins) {
+  $("admins").replaceChildren();
+  for (const admin of admins) {
+    const action = document.createElement("span");
+    if (admin.mine) action.textContent = "Akun Anda";
+    else if (admin.status === "active" && admin.id && admin.version) {
+      const manage = document.createElement("button");
+      manage.type = "button";
+      manage.className = "secondary";
+      manage.textContent = "Kelola";
+      manage.setAttribute("aria-label", "Kelola " + admin.display_label);
+      manage.onclick = () => openAccount(admin, manage);
+      action.append(manage);
+    } else action.textContent = "—";
+    row(
+      "admins",
+      identifiedName(admin.display_label, admin.id),
+      admin.blocked
+        ? "Diblokir"
+        : {
+            active: "Aktif",
+            disabled: "Nonaktif",
+            pending: "Menunggu pendaftaran",
+          }[admin.status],
+      String(admin.credentials),
+      date(admin.created_at),
+      action,
+    );
+  }
+}
+function openAccount(admin, opener) {
+  $("account-status").textContent = "";
+  $("account-heading").textContent = "Kelola " + admin.display_label;
+  $("account-reference").textContent = "ID Admin: " + admin.id;
+  $("account-label").value = admin.display_label;
+  $("account-toggle").textContent = admin.blocked
+    ? "Buka blokir"
+    : "Blokir akses";
+  $("account-explanation").textContent = admin.blocked
+    ? "Setelah blokir dibuka, Admin harus masuk kembali dengan kunci yang sudah terdaftar."
+    : "Memblokir akses akan mengakhiri semua sesi akun ini dan mencegahnya masuk. Kunci dan kata sandi tetap terdaftar. Jika kunci hilang, hubungi operator pemulihan.";
+  $("account-close").onclick = () => {
+    accountPanel.hidden = true;
+    opener.focus();
+  };
+  $("account-form").onsubmit = (e) => {
+    e.preventDefault();
+    const label = $("account-label").value.trim();
+    if (!label || label === admin.display_label) {
+      $("account-label").focus();
+      return;
+    }
+    changeAccount(admin, "rename", label);
+  };
+  $("account-toggle").onclick = () => {
+    if (
+      confirm(
+        $("account-toggle").textContent +
+          " untuk " +
+          admin.display_label +
+          " (ID " +
+          admin.id +
+          ")?" +
+          (admin.blocked
+            ? ""
+            : " Semua sesi dan pengajuan Admin yang masih menunggu dari akun ini akan dibatalkan."),
+      )
+    )
+      changeAccount(admin, admin.blocked ? "unblock" : "block");
+  };
+  accountPanel.hidden = false;
+  $("account-label").focus();
+}
+async function changeAccount(admin, action, label) {
+  if (accountPanel.inert) return;
+  accountPanel.inert = true;
+  $("admins").inert = true;
+  const status = $("account-status");
+  status.textContent = "Menyimpan perubahan…";
+  try {
+    await save("admin_account", {
+      id: admin.id,
+      version: admin.version,
+      previous: admin.display_label,
+      action,
+      label,
+    });
+    const data = await request("console/settings");
+    renderAdmins(data.admins);
+    enrollmentList(data.requests);
+    status.textContent = {
+      rename: "Nama Admin diperbarui.",
+      block: "Akses diblokir dan semua sesi akun tersebut diakhiri.",
+      unblock: "Blokir dibuka. Admin dapat masuk kembali.",
+    }[action];
+    await audit();
+  } catch {
+    status.textContent =
+      "Perubahan belum terkonfirmasi. Muat ulang dan periksa kembali status akun.";
+  } finally {
+    accountPanel.hidden = true;
+    accountPanel.inert = false;
+    $("admins").inert = false;
+    status.scrollIntoView({ block: "center" });
+  }
+}
 async function settings() {
   const data = await request("console/settings");
   $("host-state").textContent = "Terbuka";
@@ -295,18 +418,7 @@ async function settings() {
   $("restore-case").textContent =
     data.restore_case || "Belum ada pemulihan host";
   $("activations").textContent = data.activations;
-  for (const a of data.admins || [])
-    row(
-      "admins",
-      a.display_label,
-      {
-        active: "Aktif",
-        disabled: "Nonaktif",
-        pending: "Menunggu pendaftaran",
-      }[a.status],
-      String(a.credentials),
-      date(a.created_at),
-    );
+  renderAdmins(data.admins);
   enrollmentList(data.requests);
   directory(data.operators || []);
   policy(data.ai_router);

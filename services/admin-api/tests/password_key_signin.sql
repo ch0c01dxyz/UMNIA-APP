@@ -70,7 +70,17 @@ SELECT public.assert_pk(admin_signin.backup_retention_days(sha256('s'))=16,'Cust
 SELECT public.assert_pk(admin_signin.begin_login(sha256('strict'),sha256('other'),:origin),'Strict options failed');
 SELECT public.assert_pk(NOT admin_signin.finish_password_key(sha256('strict'),sha256('other'),:origin,sha256('id'),sha256('handle'),sha256('key'),1,2,sha256('cross'),sha256('csrf'),NULL),'Unbound challenge accepted');
 \connect umnia_admin :bootstrap_user :bootstrap_host
+INSERT INTO admin_signin.account_blocks VALUES (:principal);
+\connect umnia_admin umnia_admin_signin :issuer_host
+SELECT public.assert_pk(EXISTS (SELECT FROM admin_signin.password_key_options('local-operator',sha256('suspended'),sha256('browser'),:origin)),
+    'Password challenge unavailable');
+SELECT public.assert_pk(NOT admin_signin.finish_password_key(sha256('suspended'),sha256('browser'),:origin,
+    sha256('id'),sha256('handle'),sha256('key'),1,2,sha256('suspended session'),sha256('proof'),NULL),
+    'Blocked password-key login succeeded');
+\connect umnia_admin :bootstrap_user :bootstrap_host
 UPDATE admin_auth.principals SET status='disabled',authorization_version=authorization_version+1 WHERE id=:principal;
+SELECT public.assert_pk(NOT EXISTS (SELECT FROM admin_signin.account_blocks WHERE principal_id=:principal),
+    'Stale temporary block after recovery invalidation');
 SELECT public.assert_pk((SELECT password_hash IS NULL AND credential_id IS NULL AND account_name='local-operator' FROM admin_signin.password_profiles WHERE principal_id=:principal),'Stale verifier after disable');
 SELECT public.assert_pk((SELECT count(*)=3 AND bool_or(reason='days: 90 -> 16') FROM admin_auth.audit_events
     WHERE actor_principal_id=:principal AND action='backup_retention_changed'),'Retention audit mismatch');

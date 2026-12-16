@@ -728,29 +728,93 @@ function analytics() {
     rental_returned: "Menerima pengembalian", rental_returned_damaged: "Mencatat kerusakan", rental_loss_declared: "Mencatat kehilangan",
     rental_component_receipt_recorded: "Memeriksa kelengkapan", rental_late_fee_settings_saved: "Mengatur denda keterlambatan",
   };
-  const days = $("analytics-days"), refresh = $("analytics-refresh"), notice = $("analytics-note");
-  async function load() {
-    if (location.hash !== "#analytics" || refresh.disabled) return;
-    refresh.disabled = days.disabled = true;
-    $("analytics-body").replaceChildren();
-    $("analytics-modules").replaceChildren();
-    notice.textContent = "Memuat aktivitas…";
-    try {
-      const { usage = [] } = await request("console/manage", { action: "analytics", days: Number(days.value) });
-      for (const { category, feature, events, businesses } of usage) {
-        const counts = [events.toLocaleString("id-ID"), businesses.toLocaleString("id-ID")];
-        if (feature) row("analytics-body", features[feature], categories[category], ...counts);
-        else row("analytics-modules", categories[category], ...counts);
-      }
-      notice.textContent = usage.length ? "Dimuat pada " + date(Date.now()) : "Belum ada aktivitas tercatat pada periode ini.";
-    } catch {
-      notice.textContent = "Aktivitas belum dapat dimuat. Periksa penghubung UMNIA lalu muat ulang.";
-    } finally {
-      refresh.disabled = days.disabled = false;
+  const number = n => n.toLocaleString("id-ID");
+  const money = n => BigInt(n).toLocaleString("id-ID",{style:"currency",currency:"IDR",minimumFractionDigits:2});
+  const dayName = day => new Date(day+"T00:00:00+07:00").toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta",dateStyle:"medium"});
+  function metric(id, value, hint) {
+    $(id).textContent = value;
+    $(id+"-hint").textContent = hint;
+  }
+  function pageControls(name,page,more,loadPage) {
+    $(name+"-page").textContent = "Halaman "+page;
+    for (const [suffix,step,disabled] of [["prev",-1,page===1],["next",1,!more]]) {
+      const button = $(name+"-"+suffix);
+      button.disabled = disabled;
+      button.onclick = () => loadPage(page+step);
     }
   }
-  days.onchange = refresh.onclick = load;
-  window.addEventListener("hashchange", load);
+  function dailyRows(days,page=1) {
+    $("daily-body").replaceChildren();
+    for (const d of days.slice((page-1)*10,page*10))
+      row("daily-body",dayName(d.day),number(d.events),number(d.businesses),number(d.receipts),money(d.income));
+    pageControls("daily",page,page*10<days.length,n=>dailyRows(days,n));
+  }
+  let epoch=0;
+  async function load(page=1,snapshot=null) {
+    const seq=++epoch;
+    const view=document.querySelector(".section.active")?.id;
+    if (!["overview","analytics","income"].includes(view)) return;
+    const prefix=view==="overview"?"today":view;
+    const notice=$(prefix+"-note");
+    const days=Number($(prefix+"-days")?.value || 1);
+    const income=view==="income";
+    const pager=income?"income":"daily";
+    if(view!=="overview") {
+      $(pager+"-prev").disabled=$(pager+"-next").disabled=true;
+      $(pager+"-page").textContent="";
+    }
+    const scope=view==="analytics"?"period":prefix;
+    const rows=income?["income-body"]:view==="analytics"?["daily-body","analytics-body","analytics-modules"]:[];
+    for(const id of rows)$(id).replaceChildren();
+    for(const field of income?["income","count","today"]:["events","businesses","income"])
+      metric(scope+"-"+field,"—","");
+    notice.textContent="Memuat ringkasan…";
+    try {
+      const report=snapshot || await request("console/manage",{action:"analytics",days});
+      if(seq!==epoch)return;
+      const {usage=[],daily,businesses}=report;
+      const today=daily[0];
+      const total=daily.reduce((sum,d)=>sum+BigInt(d.income),0n);
+      const count=daily.reduce((sum,d)=>sum+d.receipts,0);
+      const events=daily.reduce((sum,d)=>sum+d.events,0);
+      const period=days===1?dayName(today.day):dayName(daily.at(-1).day)+" – "+dayName(today.day);
+      const top=usage.find(r=>r.feature);
+      const group=usage.find(r=>!r.feature);
+      notice.textContent=period+" · Diperbarui "+date(report.as_of);
+      if (income) {
+        metric("income-income",money(total),"Seluruh halaman");
+        metric("income-count",number(count),"Termasuk paket gratis");
+        metric("income-today",money(today.income),number(today.receipts)+" bukti hari ini");
+        const data=await request("console/manage",{action:"store",payload:{kind:"income",days:String(days),page:String(page),as_of:report.as_of}});
+        if(seq!==epoch)return;
+        if(data.ok===false)throw Error();
+        for(const r of data.records||[])
+          row("income-body",date(r.paid_at),r.label,(moduleLabels[r.module]||r.module)+" · "+r.code+(r.promo?" · Promo "+r.promo:""),r.destination+" · "+r.reference,money(r.amount));
+        if(!data.records?.length)notice.textContent+=" · Belum ada pembayaran pada halaman ini.";
+        pageControls("income",page,data.more,n=>load(n,report));
+      } else {
+        metric(scope+"-events",number(events),top?"Terpopuler · "+features[top.feature]+" ("+number(top.events)+")":"Belum ada aktivitas");
+        metric(scope+"-businesses",number(businesses),group?"Paling sering dipakai · "+categories[group.category]:"Belum ada penggunaan");
+        metric(scope+"-income",money(total),number(count)+" bukti pembayaran");
+        if(view==="overview")return;
+        if(!usage.length)notice.textContent+=" · Belum ada aktivitas tercatat pada periode ini.";
+        for (const {category,feature,events,businesses} of usage) {
+          const counts=[number(events),number(businesses)];
+          if(feature)row("analytics-body",features[feature],categories[category],...counts);
+          else row("analytics-modules",categories[category],...counts);
+        }
+        dailyRows(daily);
+      }
+    } catch {
+      if(seq===epoch)notice.textContent="Data belum dapat dimuat. Periksa penghubung UMNIA lalu muat ulang.";
+    }
+  }
+  for(const name of ["analytics","income"]) {
+    $(name+"-days").onchange=()=>load();
+    $(name+"-refresh").onclick=()=>load();
+  }
+  $("today-refresh").onclick=()=>load();
+  window.addEventListener("hashchange",()=>load());
   load();
 }
 function management(key) {

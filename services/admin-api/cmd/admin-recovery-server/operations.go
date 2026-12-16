@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -103,13 +104,31 @@ type usageRow struct {
 	Events     int64  `json:"events"`
 	Businesses int64  `json:"businesses"`
 }
+type dailyUsage struct {
+	Day        string `json:"day"`
+	Events     int64  `json:"events"`
+	Businesses int64  `json:"businesses"`
+	Receipts   int64  `json:"receipts"`
+	Income     string `json:"income"`
+}
+
+var incomeDigits = regexp.MustCompile("^[0-9]{1,32}$")
+
 type managementReply struct {
-	Usage   []usageRow       `json:"usage,omitempty"`
-	Records []map[string]any `json:"records,omitempty"`
-	Items   []managementItem `json:"items"`
-	More    bool             `json:"more"`
-	OK      *bool            `json:"ok,omitempty"`
-	Error   bool             `json:"error,omitempty"`
+	AsOf       string           `json:"as_of,omitempty"`
+	Daily      []dailyUsage     `json:"daily,omitempty"`
+	Businesses *int64           `json:"businesses,omitempty"`
+	Usage      []usageRow       `json:"usage,omitempty"`
+	Records    []map[string]any `json:"records,omitempty"`
+	Items      []managementItem `json:"items"`
+	More       bool             `json:"more"`
+	OK         *bool            `json:"ok,omitempty"`
+	Error      bool             `json:"error,omitempty"`
+}
+
+func validCutoff(value string) bool {
+	_, err := time.Parse(time.RFC3339Nano, value)
+	return err == nil
 }
 
 func (in managementInput) valid() bool {
@@ -117,7 +136,7 @@ func (in managementInput) valid() bool {
 		return false
 	}
 	if in.Action == "analytics" {
-		return (in.Days == 7 || in.Days == 30 || in.Days == 90) && in.Payload == nil &&
+		return (in.Days == 1 || in.Days == 7 || in.Days == 30 || in.Days == 90) && in.Payload == nil &&
 			in.Page == 0 && in.Target == "" && in.Search == "" && in.Reason == "" && in.Module == "" && in.Version == ""
 	}
 	if in.Days != 0 {
@@ -128,13 +147,21 @@ func (in managementInput) valid() bool {
 			return false
 		}
 		for k, v := range in.Payload {
-			if strings.IndexFunc(v, unicode.IsControl) >= 0 || len(v) > 512 || !strings.Contains(" kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback workspace id promo channel reference amount page updated revision description edition release ", " "+k+" ") || strings.Contains(k, " ") {
+			if strings.IndexFunc(v, unicode.IsControl) >= 0 || len(v) > 512 || !strings.Contains(" kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback workspace id promo channel reference amount page days as_of updated revision description edition release ", " "+k+" ") || strings.Contains(k, " ") {
 				return false
 			}
 		}
 		n := utf8.RuneCountInString(strings.TrimSpace(in.Reason))
 		switch in.Action {
 		case "store":
+			if in.Payload["kind"] == "income" {
+				days := in.Payload["days"]
+				page, err := strconv.Atoi(in.Payload["page"])
+				return err == nil && page >= 1 && page <= 1000000 && len(in.Payload) == 4 && validCutoff(in.Payload["as_of"]) && in.Target == "" && n == 0 && (days == "1" || days == "7" || days == "30" || days == "90")
+			}
+			if _, ok := in.Payload["days"]; ok {
+				return false
+			}
 			return n == 0 && (in.Target == "" || managementID.MatchString(in.Target))
 		case "quote":
 			return n == 0 && managementID.MatchString(in.Target)
@@ -168,6 +195,14 @@ func (out managementReply) valid(action string) bool {
 		return false
 	}
 	if action == "analytics" {
+		if !validCutoff(out.AsOf) || out.Businesses == nil || *out.Businesses < 0 || len(out.Daily) < 1 || len(out.Daily) > 90 {
+			return false
+		}
+		for _, d := range out.Daily {
+			if _, err := time.Parse("2006-01-02", d.Day); err != nil || d.Events < d.Businesses || d.Businesses < 0 || d.Businesses > *out.Businesses || d.Receipts < 0 || !incomeDigits.MatchString(d.Income) {
+				return false
+			}
+		}
 		if out.Usage == nil || len(out.Usage) > 128 || out.Items != nil || out.Records != nil || out.OK != nil || out.More {
 			return false
 		}
@@ -179,7 +214,7 @@ func (out managementReply) valid(action string) bool {
 		}
 		return true
 	}
-	if out.Usage != nil {
+	if out.AsOf != "" || out.Usage != nil || out.Daily != nil || out.Businesses != nil {
 		return false
 	}
 	if action == "store" || action == "quote" {
@@ -259,7 +294,7 @@ func dispatchManagement(ctx context.Context, dir string, cmd managementCommand) 
 			if os.IsNotExist(err) {
 				continue
 			}
-			if err != nil || !out.valid(cmd.Action) {
+			if err != nil || !out.valid(cmd.Action) || (cmd.Action == "analytics" && len(out.Daily) != cmd.Days) {
 				return out, os.ErrInvalid
 			}
 			return out, nil
@@ -284,7 +319,7 @@ func serveManagement(w http.ResponseWriter, r *http.Request, dir, actor, role st
 			return
 		}
 	}
-	if role == "BILLING_STAFF" && input.Action == "store" && input.Payload["kind"] == "catalog" {
+	if role == "BILLING_STAFF" && input.Action == "store" && (input.Payload["kind"] == "catalog" || input.Payload["kind"] == "income") {
 		denied(w)
 		return
 	}

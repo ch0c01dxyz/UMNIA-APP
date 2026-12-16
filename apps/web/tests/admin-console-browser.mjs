@@ -53,14 +53,26 @@ try {
         const payload = req.postDataJSON();
         if (path === "/auth/console/manage") {
           if (payload.action === "analytics") {
-            assert.ok([7,30,90].includes(payload.days));
-            return route.fulfill({json: {usage: payload.days === 7 ? [] : [
+            assert.ok([1,7,30,90].includes(payload.days));
+            const daily=Array.from({length:payload.days},(_,i)=>({
+              day:new Date(Date.UTC(2026,11,16-i)).toISOString().slice(0,10),
+              events:i||payload.days===7?0:1200,businesses:i||payload.days===7?0:42,
+              receipts:i?0:1,income:i?"0":"19000"
+            }));
+            return route.fulfill({json: {as_of:"2026-12-16T01:00:00Z",daily,businesses:daily[0].businesses,usage: payload.days === 7 ? [] : [
               {category:"rental.basic",feature:"",events:1200,businesses:42},
               {category:"rental.basic",feature:"rental_contract_created",events:875,businesses:40},
             ]}});
           }
           if (payload.action==="store"){
             const kind=payload.payload.kind;
+            if(kind==="income"){
+              assert.equal(payload.payload.as_of,"2026-12-16T01:00:00Z");
+              return route.fulfill({json:{more:payload.payload.page==="1",records:[{
+              reference:"TX-QA-"+payload.payload.page,amount:19000,module:"rental.basic",label:"Contoh Usaha",code:"BULANAN",
+              destination:"QRIS",paid_at:"2026-12-15T18:00:00Z"
+            }]}});
+            }
             return route.fulfill({json:{records:[{
               id:colleague.id,code:"TEST",label:"Contoh",enabled:true,kind,
               module:"rental.basic",price:10000,unit:"month",duration:1,
@@ -213,7 +225,7 @@ try {
         await page.click("#theme");
       for (const id of [
         "overview",
-        "guide", "commerce", "gateway", "analytics",
+        "guide", "commerce", "gateway", "analytics", "income",
         "access",
         "backup",
         "ai",
@@ -226,14 +238,14 @@ try {
         await page.waitForSelector("#" + id + ".active", { timeout: 2000 });
         if (["gateway","commerce"].includes(id))
           await page.waitForSelector("#"+id+" tbody tr", {timeout:3000});
-        if (["users","business","health","analytics"].includes(id))
+        if (["users","business","health","analytics","income"].includes(id))
           await page.waitForSelector("#"+id+"-body tr", {timeout:3000});
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
           width,
           id + " " + width,
         );
-        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business", "commerce", "gateway", "analytics"].includes(id)) {
+        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business", "commerce", "gateway", "analytics", "income"].includes(id)) {
           assert.ok(
             await page
               .locator("#" + id + " .table-wrap")
@@ -245,7 +257,7 @@ try {
         }
         if (
           process.env.CAPTURE &&
-          ["overview", "guide", "access", "operators", "ai", "host", "backup", "users", "health", "business", "commerce", "gateway", "analytics"].includes(id)
+          ["overview", "guide", "access", "operators", "ai", "host", "backup", "users", "health", "business", "commerce", "gateway", "analytics", "income"].includes(id)
         ) {
           await page.waitForTimeout(230);
           await page.screenshot({
@@ -262,7 +274,24 @@ try {
   assert.match(await page.innerText("#analytics-modules"), /1\.200/);
   await page.selectOption("#analytics-days", "7");
   await page.locator("#analytics-note").filter({hasText:"Belum ada aktivitas"}).waitFor();
-  assert.equal(await page.locator("#analytics tbody tr").count(), 0);
+  assert.equal(await page.locator("#analytics-body tr").count(), 0);
+  assert.equal(await page.locator("#daily-body tr").count(), 7);
+  await page.selectOption("#analytics-days", "1");
+  await page.locator("#analytics-body tr").waitFor();
+  assert.equal(await page.locator("#daily-body tr").count(),1);
+  await page.click('nav a[href="#overview"]');
+  await page.locator("#today-events").filter({hasText:"1.200"}).waitFor();
+  assert.match(await page.innerText("#today-income"),/19\.000,00/);
+  await page.click('nav a[href="#income"]');
+  await page.selectOption("#income-days","1");
+  await page.locator("#income-body tr").waitFor();
+  assert.match(await page.innerText("#income-body"),/QRIS · TX-QA/);
+  assert.match(await page.innerText("#income-income"),/19\.000,00/);
+  await page.click("#income-next");
+  await page.locator("#income-body").filter({hasText:"TX-QA-2"}).waitFor();
+  assert.equal(await page.isDisabled("#income-next"),true);
+  await page.click("#income-prev");
+  await page.locator("#income-body").filter({hasText:"TX-QA-1"}).waitFor();
   assert.match(await page.textContent("#health-alert"), /Penyimpanan/);
   await page.click('nav a[href="#guide"]');
   await page.fill("#guide-query", "list_apps");
@@ -542,7 +571,7 @@ try {
   await page.waitForURL(base + "/", { timeout: 3000 });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS 104 layouts, guide, business management, health, retention, router export, directory and escaped audit",
+    "PASS 112 layouts, guide, business management, health, retention, router export, directory and escaped audit",
   );
 } finally {
   await browser.close();

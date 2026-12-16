@@ -40,14 +40,14 @@ class BrokerTest(unittest.TestCase):
 
     def test_analytics(self):
         del self.req["page"]
-        self.req.update(action="analytics", days=30)
+        self.req.update(action="analytics", days=1)
         item = dict(category="ai", feature="", events=4, businesses=2)
-        reply = dict(usage=[item])
+        reply = dict(usage=[item], as_of="2026-12-16T00:00:00Z", businesses=2, daily=[dict(day="2026-12-16",events=4,businesses=2,receipts=1,income="10000")])
         self.run_db.return_value.stdout = json.dumps(reply).encode()
         self.assertEqual(self.submit(), reply)
         self.req["days"] = 0
         self.assertEqual(self.submit(), {"error": True})
-        self.req["days"] = 7
+        self.req["days"] = 1
         item["workspace_id"] = self.rid
         self.run_db.return_value.stdout = json.dumps(reply).encode()
         self.assertEqual(self.submit(), {"error": True})

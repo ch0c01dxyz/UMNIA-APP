@@ -52,6 +52,7 @@
           <a href="#operators" data-section="operators">Admin dan operator</a>
           <a href="#users" data-section="users">Pengguna UMNIA</a>
           <a href="#analytics" data-section="analytics">Analytics</a>
+          <a href="#income" data-section="income">Pembayaran &amp; Pemasukan</a>
           <a href="#business" data-section="business">Aplikasi Usaha</a>
           <a href="#commerce" data-section="commerce">Harga &amp; Promo</a>
           <a href="#gateway" data-section="gateway">Payment Gateway</a>
@@ -71,9 +72,17 @@
           <div class="eyebrow">Konsol operasi</div>
           <h1 id="overview-title">Selamat datang di Admin UMNIA</h1>
           <p class="lead">
-            Pantau keamanan host, pemulihan, cadangan, dan layanan AI dari satu
-            tempat.
+            Pantau aktivitas Usaha, pembayaran langganan, dan kondisi layanan UMNIA.
           </p>
+          <div class="panel-heading"><h2>Hari ini · WIB</h2><button class="button secondary" id="today-refresh">Muat ulang</button></div>
+          <div class="metric-grid">
+            <article class="metric"><span>Aktivitas hari ini</span><strong id="today-events">—</strong><small id="today-events-hint"></small></article>
+            <article class="metric"><span>Usaha aktif hari ini</span><strong id="today-businesses">—</strong><small id="today-businesses-hint"></small></article>
+            <article class="metric"><span>Pemasukan UMNIA</span><strong id="today-income">—</strong><small id="today-income-hint"></small></article>
+          </div>
+          <p role="status" id="today-note"></p>
+          <div class="panel-heading"><a href="#analytics">Lihat Analytics</a><a href="#income">Lihat pembayaran</a></div>
+          <h2>Layanan dan keamanan</h2>
           <div class="metric-grid">
             <article class="metric">
               <span>Status host</span><strong id="host-state">Memuat…</strong
@@ -146,7 +155,8 @@
           <details class="panel" data-guide="admin">
             <summary class="quick"><b>Analytics penggunaan UMNIA</b><span>Modul dan fitur yang paling sering dipakai</span></summary>
             <p>Buka <a href="#analytics">Analytics</a>, pilih periode lalu bandingkan jumlah aktivitas dengan jumlah Usaha. Satu Usaha dapat memakai banyak fitur sehingga jumlah Usaha per fitur tidak dapat dijumlahkan.</p>
-            <p>Khusus Admin utama. Kirim <code>POST /auth/console/manage</code> dengan sesi dan token CSRF, misalnya <code>{"action":"analytics","days":30}</code>. Pilih 7, 30 atau 90 hari terakhir. Daftar usage memuat category, feature, events dan businesses. Feature kosong menandai total kelompok. Jika tidak ada aktivitas, usage dapat tidak muncul.</p>
+            <p>Khusus Admin utama. Kirim <code>POST /auth/console/manage</code> dengan sesi dan token CSRF, misalnya <code>{"action":"analytics","days":30}</code>. Pilih 1 (hari ini), 7, 30 atau 90 hari kalender termasuk hari ini, mulai pukul 00.00 WIB. Gunakan nilai as_of yang dikembalikan sebagai waktu acuan rincian pembayaran. Daily memuat day, events, businesses, receipts dan income dalam rupiah. Businesses di tingkat utama menghitung Usaha unik sepanjang periode. Daftar usage memuat category, feature, events dan businesses. Feature kosong menandai total kelompok. Jika tidak ada aktivitas, usage dapat tidak muncul.</p>
+            <p>Di <a href="#income">Pembayaran &amp; Pemasukan</a>, periksa pembayaran langganan seluruh Usaha. Admin utama dapat membaca 10 bukti per halaman dengan <code>{"action":"store","payload":{"kind":"income","days":"30","page":"1","as_of":"&lt;waktu dari analytics&gt;"}}</code>. Gunakan waktu acuan yang sama untuk setiap halaman. Muat ulang setelah 24 jam. Untuk satu akun, buka Pengguna UMNIA → Riwayat.</p>
           </details>
           <details class="panel" data-guide="admin">
             <summary class="quick"><b>Kelola pengguna dan aplikasi Usaha</b><span>Akhiri sesi, tangguhkan akun, atau jeda modul</span></summary>
@@ -646,6 +656,7 @@
           <article class="panel">
             <div class="panel-heading">
               <label>Periode<select id="analytics-days">
+                <option value="1">Hari ini</option>
                 <option value="7">7 hari terakhir</option>
                 <option value="30" selected>30 hari terakhir</option>
                 <option value="90">90 hari terakhir</option>
@@ -654,6 +665,15 @@
             </div>
             <p role="status" id="analytics-note"></p>
             <p>Aktivitas dihitung dari tindakan yang tercatat, termasuk permintaan AI meski jawaban gagal. Kunjungan halaman tidak dihitung. Setiap Usaha dihitung sekali per baris.</p>
+          </article>
+          <article class="panel">
+            <h3>Ringkasan periode</h3>
+            <div class="metric-grid">
+            <article class="metric"><span>Total aktivitas</span><strong id="period-events">—</strong><small id="period-events-hint"></small></article>
+            <article class="metric"><span>Usaha aktif</span><strong id="period-businesses">—</strong><small id="period-businesses-hint"></small></article>
+            <article class="metric"><span>Pemasukan langganan</span><strong id="period-income">—</strong><small id="period-income-hint"></small></article>
+          </div>
+            <a href="#income">Lihat rincian pembayaran</a>
           </article>
           <article class="panel">
             <h3>Modul dan layanan</h3>
@@ -668,6 +688,43 @@
               <thead><tr><th>Fitur</th><th>Modul atau layanan</th><th>Aktivitas</th><th>Usaha</th></tr></thead>
               <tbody id="analytics-body"></tbody>
             </table></div>
+          </article>
+          <article class="panel">
+            <h3>Rincian harian · WIB</h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Tanggal</th><th>Aktivitas</th><th>Usaha aktif</th><th>Pembayaran</th><th>Pemasukan UMNIA</th></tr></thead>
+              <tbody id="daily-body"></tbody>
+            </table></div>
+            <div class="panel-heading">
+              <button id="daily-prev" class="button secondary" disabled>Sebelumnya</button>
+              <span id="daily-page"></span>
+              <button id="daily-next" class="button secondary" disabled>Berikutnya</button>
+            </div>
+          </article>
+        </section>
+        <section id="income" class="section">
+          <div class="eyebrow">Langganan UMNIA</div>
+          <h2>Pembayaran &amp; Pemasukan</h2>
+          <p class="lead">Pembayaran sewa modul yang sudah dicatat oleh tim UMNIA. Transaksi pelanggan di dalam Usaha tidak termasuk.</p>
+          <article class="panel">
+            <div class="panel-heading"><label>Periode<select id="income-days"><option value="1">Hari ini</option><option value="7">7 hari terakhir</option><option value="30" selected>30 hari terakhir</option><option value="90">90 hari terakhir</option></select></label>
+              <button id="income-refresh" class="button secondary">Muat ulang</button>
+            </div>
+            <p role="status" id="income-note"></p>
+            <div class="metric-grid">
+            <article class="metric"><span>Total pemasukan</span><strong id="income-income">—</strong><small id="income-income-hint"></small></article>
+            <article class="metric"><span>Bukti pembayaran</span><strong id="income-count">—</strong><small id="income-count-hint"></small></article>
+            <article class="metric"><span>Pemasukan hari ini</span><strong id="income-today">—</strong><small id="income-today-hint"></small></article>
+          </div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Dicatat pada</th><th>Usaha</th><th>Modul dan paket</th><th>Metode dan bukti</th><th>Jumlah</th></tr></thead>
+              <tbody id="income-body"></tbody>
+            </table></div>
+            <div class="panel-heading">
+              <button id="income-prev" class="button secondary" disabled>Sebelumnya</button>
+              <span id="income-page"></span>
+              <button id="income-next" class="button secondary" disabled>Berikutnya</button>
+            </div>
           </article>
         </section>
         <section id="commerce" class="section">

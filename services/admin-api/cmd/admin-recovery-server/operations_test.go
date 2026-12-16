@@ -58,6 +58,8 @@ func TestManagement(t *testing.T) {
 	db.role = "STAFF"
 	post(token, proof, list, 403)
 	db.role = "BILLING_STAFF"
+	post(token, proof, `{"action":"analytics","days":30}`, 403)
+	post(token, proof, `{"action":"analytics","days":365}`, 400)
 	post(token, proof, `{"action":"list_apps","page":1}`, 403)
 	post(token, proof, `{"action":"create_offer","reason":"staff","payload":{"kind":"level"}}`, 403)
 	post(token, proof, `{"action":"store","payload":{"api_key":"forbidden"}}`, 400)

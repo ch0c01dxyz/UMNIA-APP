@@ -40,7 +40,7 @@ def validate(data, request_id):
         if req.keys() - {"action","actor","request_id","reason","target"}:
             raise ValueError
     for key, value in req.items():
-        if key != "page" and (not isinstance(value, str) or CONTROL.search(value)):
+        if key not in ("page", "days") and (not isinstance(value, str) or CONTROL.search(value)):
             raise ValueError
     if not ID.fullmatch(req.get("actor", "")):
         raise ValueError
@@ -52,7 +52,10 @@ def validate(data, request_id):
             raise ValueError
         return action
     fields = req.keys() - {"actor", "request_id", "action"}
-    if action in LISTS:
+    if action == "analytics":
+        if fields != {"days"} or type(req["days"]) is not int or req["days"] not in (7, 30, 90):
+            raise ValueError
+    elif action in LISTS:
         page = req.get("page")
         if (fields - {"page", "search"} or type(page) is not int
                 or not 1 <= page <= 1000000 or len(req.get("search", "")) > 128):
@@ -95,6 +98,16 @@ def dispatch(argv, data, action):
         if (obj.keys() - {"records","more"} or type(obj.get("more",False)) is not bool
                 or not isinstance(obj["records"],list) or len(obj["records"])>10):
             raise ValueError
+    elif action == "analytics":
+        if obj.keys() != {"usage"} or not isinstance(obj["usage"], list) or len(obj["usage"]) > 128:
+            raise ValueError
+        for item in obj["usage"]:
+            if (not isinstance(item, dict) or item.keys() != {"category", "feature", "events", "businesses"}
+                    or not isinstance(item["category"], str) or not MODULE.fullmatch(item["category"])
+                    or not isinstance(item["feature"], str) or (item["feature"] and not MODULE.fullmatch(item["feature"]))
+                    or type(item["events"]) is not int or type(item["businesses"]) is not int
+                    or not 0 < item["businesses"] <= item["events"]):
+                raise ValueError
     elif action in LISTS:
         if (obj.keys() != {"items", "more"} or type(obj["more"]) is not bool
                 or not isinstance(obj["items"], list) or len(obj["items"]) > 10):

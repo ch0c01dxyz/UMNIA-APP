@@ -68,6 +68,7 @@ var managementVersion = regexp.MustCompile("^[0-9a-f]{32}$")
 var moduleName = regexp.MustCompile("^[a-z][a-z0-9_.-]{0,79}$")
 
 type managementInput struct {
+	Days    int               `json:"days,omitempty"`
 	Payload map[string]string `json:"payload,omitempty"`
 	Action  string            `json:"action"`
 	Target  string            `json:"target,omitempty"`
@@ -96,7 +97,14 @@ type managementItem struct {
 	Active      bool   `json:"active"`
 	Version     string `json:"version"`
 }
+type usageRow struct {
+	Category   string `json:"category"`
+	Feature    string `json:"feature"`
+	Events     int64  `json:"events"`
+	Businesses int64  `json:"businesses"`
+}
 type managementReply struct {
+	Usage   []usageRow       `json:"usage,omitempty"`
 	Records []map[string]any `json:"records,omitempty"`
 	Items   []managementItem `json:"items"`
 	More    bool             `json:"more"`
@@ -106,6 +114,13 @@ type managementReply struct {
 
 func (in managementInput) valid() bool {
 	if strings.IndexFunc(in.Reason+in.Search, unicode.IsControl) >= 0 {
+		return false
+	}
+	if in.Action == "analytics" {
+		return (in.Days == 7 || in.Days == 30 || in.Days == 90) && in.Payload == nil &&
+			in.Page == 0 && in.Target == "" && in.Search == "" && in.Reason == "" && in.Module == "" && in.Version == ""
+	}
+	if in.Days != 0 {
 		return false
 	}
 	if in.Payload != nil {
@@ -150,6 +165,21 @@ func (in managementInput) valid() bool {
 
 func (out managementReply) valid(action string) bool {
 	if out.Error {
+		return false
+	}
+	if action == "analytics" {
+		if out.Usage == nil || len(out.Usage) > 128 || out.Items != nil || out.Records != nil || out.OK != nil || out.More {
+			return false
+		}
+		for _, item := range out.Usage {
+			if !moduleName.MatchString(item.Category) || (item.Feature != "" && !moduleName.MatchString(item.Feature)) ||
+				item.Businesses < 1 || item.Events < item.Businesses {
+				return false
+			}
+		}
+		return true
+	}
+	if out.Usage != nil {
 		return false
 	}
 	if action == "store" || action == "quote" {

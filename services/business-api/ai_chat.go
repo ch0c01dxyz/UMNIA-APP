@@ -332,7 +332,8 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeChatAccessError(w, err)
 		return
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_events(workspace_id,actor_subject_id,action,entity_type,details) VALUES($1,$2,'ai_chat_requested','workspace',jsonb_build_object('model',$3::text,'source_count',$4::int))`, ws, subject, cfg.model, len(sources))
+	var requestID string
+	err = tx.QueryRowContext(ctx, `INSERT INTO audit_events(workspace_id,actor_subject_id,action,entity_type,details) VALUES($1,$2,'ai_chat_requested','workspace',jsonb_build_object('model',$3::text,'source_count',$4::int,'service',$5::text)) RETURNING id`, ws, subject, cfg.model, len(sources), aiService(route)).Scan(&requestID)
 	if err != nil || tx.Commit() != nil {
 		writeError(w, 500, "Permintaan chat gagal dicatat.")
 		return
@@ -347,6 +348,7 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		messages = append(messages, map[string]string{"role": "user", "content": question})
 	}
 	messages = append(messages, map[string]string{"role": "user", "content": input.Message})
+	cfg.meter = s.tokenMeter(subject, ws, requestID)
 	answer, err := cfg.completeMessages(ctx, messages, 1024)
 	if err != nil {
 		writeGatewayError(w, err)

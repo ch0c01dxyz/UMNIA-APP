@@ -98,7 +98,10 @@ test('AI settings require permission and clear credentials when switching servic
         writes.push(body)
         settings = { mode: body.mode, provider: body.provider || '', model: body.model || '', byok_available: true }
       }
-      return route.fulfill({ json: settings })
+      return route.fulfill({ json: { ...settings, usage: { start: '2026-12-01', models: [
+        { service: 'managed', model: 'model-utama', requests: 3, reported: 2, input_tokens: 1250, output_tokens: 300 },
+        { service: 'deepseek', model: 'model-pribadi', requests: 1, reported: 0, input_tokens: null, output_tokens: null }
+      ] } } })
     }
     return route.fulfill({ status: 404, json: {} })
   })
@@ -108,6 +111,12 @@ test('AI settings require permission and clear credentials when switching servic
   await page.locator('form button[type="submit"]').click()
   const panel = page.getByRole('button', { name: 'Pengaturan AI', exact: true })
   await panel.click()
+  const usage = page.getByRole('region', { name: /Pemakaian AI · Desember 2026/ })
+  await expect(usage).toContainText('AI UMNIA · model-utama')
+  await expect(usage).toContainText('1.250 token masukan · 300 token keluaran')
+  await expect(usage).toContainText('Data token tersedia untuk 2 dari 3 permintaan.')
+  await expect(usage).toContainText('Kunci sendiri (DeepSeek) · model-pribadi')
+  await expect(usage.locator('article').last()).not.toContainText('token masukan')
   await page.getByRole('radio', { name: /Kunci sendiri/ }).check()
   await page.getByLabel('Penyedia AI').selectOption('deepseek')
   await page.getByLabel('ID model').fill('example-model')

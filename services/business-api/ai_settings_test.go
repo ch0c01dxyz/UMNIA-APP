@@ -66,7 +66,7 @@ func TestAISettings(t *testing.T) {
 		if r.URL.String() != providerEndpoints[input["provider"]] || r.Header.Get("Authorization") != "Bearer "+key || bytes.Contains(raw, []byte(key)) {
 			t.Error("wrong direct route")
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"[\"condition\",\"packing\"]"}}]}`))}, nil
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"usage":{"prompt_tokens":1250,"completion_tokens":300},"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"[\"condition\",\"packing\"]"}}]}`))}, nil
 	})}
 	sample := map[string]string{"case": "camera"}
 	call("POST", base+"/ai-sandbox", env.ownerToken, sample, 200)
@@ -76,13 +76,27 @@ func TestAISettings(t *testing.T) {
 	call("POST", chat, env.mgrToken, question, 409)
 	question["route"] = old
 	input["provider"] = "openai"
-	input["model"] = "gpt-4o-mini"
+	input["model"] = "deepseek-chat" // Identical names at different providers must remain separate.
 	call("PUT", path, env.ownerToken, input, 200)
 	call("POST", base+"/ai-sandbox", env.ownerToken, sample, 200)
 	call("POST", chat, env.mgrToken, question, 409)
 	t.Setenv("UMNIA_BYOK_MASTER_KEY", "invalid")
 	call("POST", base+"/ai-sandbox", env.ownerToken, sample, 503)
 	call("POST", base+"/ai-chat", env.ownerToken, map[string]string{"message": "Halo"}, 503)
+	usage := call("GET", path, env.mgrToken, nil, 200)["usage"].(map[string]any)["models"].([]any)
+	if len(usage) != 2 {
+		t.Fatal(usage)
+	}
+	for i, entry := range usage {
+		m := entry.(map[string]any)
+		if m["service"] != []string{"deepseek", "openai"}[i] || m["requests"] != float64(1) || m["reported"] != float64(1) || m["input_tokens"] != float64(1250) || m["output_tokens"] != float64(300) {
+			t.Fatal(m)
+		}
+	}
+	other := call("GET", "/workspaces/"+env.wsB+"/ai-settings", env.otherToken, nil, 200)["usage"].(map[string]any)["models"].([]any)
+	if len(other) != 0 {
+		t.Fatal("cross-business usage")
+	}
 	if call("PUT", path, env.ownerToken, map[string]string{"mode": "managed"}, 200)["mode"] != "managed" {
 		t.Fatal("reset")
 	}

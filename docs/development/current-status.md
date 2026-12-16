@@ -1,11 +1,11 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-16. Published history through PR #92. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-17. Published history through PR #94. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
-- Accepted baseline `60a33168fce64483e9962f64c8ca27a9da842344`.
+- Accepted baseline `77cbf0ed7fd5ef7d86973c226ce087d7bb496319`.
 - PRs #81–87 added the local Admin console, session and recovery controls, managed AI settings and backup history.
 - PRs #88–90 connected business account and module controls, VIP levels, pricing, discounts, vouchers and manual payments. Payment methods have a separate menu.
 - PRs #91–92 added usage analytics, per-business AI settings, daily Jakarta summaries and subscription receipts.
@@ -25,7 +25,9 @@ Snapshot: 2026-12-16. Published history through PR #92. It does not certify prod
 
 ## Current task state
 
-- P1 adds owner checkout and manual payment review. Regular pricing is the default. VIP pricing needs explicit selection. Empty voucher input applies no discount.
+- PR #93 added owner checkout and manual payment review. Regular pricing is the default. VIP pricing needs explicit selection. Empty voucher input applies no discount.
+- PR #94 added browser-only bank and QRIS training to local Admin. Training does not contact payment providers or post payments.
+- AI settings show the current Jakarta month's requests and provider-reported tokens per business, service and model. Missing token reports are shown as incomplete. These figures are informational. No new charges or quota enforcement.
 - Install the matching management SQL and broker for checkout. Approval grants subscription access. First activation still checks module dependencies and conflicts. Automatic provider settlement remains pending.
 - The next implementation should be selected from the remaining F2 contract and review documents after checking actual `origin/main` history. Historical transition packets under `.local/archive` are evidence and context, not pending work when their commits are already ancestors of `main`.
 - Keep technical API route names such as `/workspaces` stable. User-facing labels use `Usaha`.

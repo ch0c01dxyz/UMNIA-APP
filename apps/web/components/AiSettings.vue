@@ -6,7 +6,14 @@ type Settings = {
   provider: string
   model: string
   byok_available: boolean
+  usage?: {
+    start: string
+    models: { service: 'managed' | 'openai' | 'deepseek' | 'unknown', model: string, requests: number, reported: number, input_tokens: number | null, output_tokens: number | null }[]
+  }
 }
+const services = { managed: 'AI UMNIA', openai: 'Kunci sendiri (OpenAI)', deepseek: 'Kunci sendiri (DeepSeek)', unknown: 'Layanan belum tercatat' }
+const month = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })
+const count = new Intl.NumberFormat('id-ID')
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute()
 const session = useNuxtApp().$session
@@ -97,13 +104,31 @@ function toggle() {
           </button>
         </fieldset>
       </form>
+      <section v-if="settings?.usage" class="usage" aria-labelledby="usage-title">
+        <h3 id="usage-title">Pemakaian AI · {{ month.format(new Date(settings.usage.start)) }} (WIB)</h3>
+        <p v-if="!settings.usage.models.length">Belum ada permintaan AI di Usaha ini bulan ini.</p>
+        <template v-else>
+          <p>Termasuk percobaan yang gagal. Token adalah satuan teks yang dihitung penyedia untuk pertanyaan dan jawaban.</p>
+          <article v-for="item in settings.usage.models" :key="item.service + ':' + item.model">
+            <strong>{{ services[item.service] }} · {{ item.model }}</strong>
+            <p>{{ count.format(item.requests) }} permintaan</p>
+            <p v-if="item.input_tokens != null && item.output_tokens != null">
+              {{ count.format(item.input_tokens) }} token masukan · {{ count.format(item.output_tokens) }} token keluaran
+            </p>
+            <small v-if="!item.reported">Data token belum tersedia.</small>
+            <small v-else-if="item.reported !== item.requests">Data token tersedia untuk {{ item.reported }} dari {{ item.requests }} permintaan.</small>
+          </article>
+        </template>
+      </section>
       <p v-if="error" role="alert" class="alert">{{ error }}</p>
     </div>
   </section>
 </template>
 
 <style scoped>
-form { max-width: 44rem; margin-block-start: 1rem; padding: clamp(1rem, 3vw, 2rem); background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; box-shadow: var(--shadow); overflow-wrap: anywhere; }
+.usage article { padding: 1rem; background: var(--wash); border-radius: .75rem; margin-top: .75rem; font-variant-numeric: tabular-nums; }
+.usage article p { margin: .35rem 0 0; }
+.usage, form { max-width: 44rem; margin-block-start: 1rem; padding: clamp(1rem, 3vw, 2rem); background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; box-shadow: var(--shadow); overflow-wrap: anywhere; }
 fieldset { display: grid; gap: 1rem; min-width: 0; padding: 0; border: 0; margin: 0; }
 legend { font-weight: 650; margin-bottom: .75rem; }
 .choices { display: flex; flex-wrap: wrap; gap: .6rem; }

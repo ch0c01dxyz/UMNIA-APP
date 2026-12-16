@@ -35,6 +35,8 @@ const error = ref('')
 const success = ref('')
 const id = ref('')
 const channel = ref('')
+const vip = ref(false)
+const plans = computed(() => catalog.value?.plans.filter(p => Boolean(p.tier) === vip.value))
 const promo = ref('')
 const voucher = ref('')
 const reference = ref('')
@@ -53,13 +55,14 @@ function handle(e: unknown) {
     catalog.value = undefined
     error.value = 'Hanya Pemilik Usaha yang dapat melihat langganan.'
   } else if (e instanceof ApiError && e.status === 409) {
-    error.value = 'Paket, potongan atau bukti tidak berlaku. Periksa riwayat dan muat ulang sebelum mencoba lagi. Jangan bayar dua kali.'
+    error.value = 'Periksa riwayat. Jika bukti masih menunggu pemeriksaan, jangan bayar lagi. Jika tidak, periksa paket, promo, dan nomor bukti.'
   } else error.value = 'Layanan langganan belum tersedia. Muat ulang dan periksa riwayat sebelum mengirim bukti lagi.'
 }
 async function load(target = 1, notice = '') {
   const current = ++generation
   clearQuote()
   success.value = notice
+  vip.value = false
   id.value = channel.value = promo.value = voucher.value = ''
   catalog.value = undefined
   busy.value = true
@@ -86,7 +89,9 @@ onBeforeUnmount(() => { generation++ })
 async function submit() {
   if (busy.value || !plan.value || !channel.value) return
   const current = generation
-  const body = { id:id.value, channel:channel.value, ...(promo.value === 'voucher' ? { voucher:voucher.value.trim().toUpperCase() } : promo.value ? { discount:promo.value } : {}) }
+  const code = voucher.value.trim().toUpperCase()
+  const offer = promo.value === 'voucher' ? (code ? { voucher:code } : {}) : promo.value ? { discount:promo.value } : {}
+  const body = { id:id.value, channel:channel.value, ...offer }
   busy.value = true
   error.value = success.value = ''
   try {
@@ -132,11 +137,14 @@ async function printDocument(receipt?: Receipt) {
         <p v-if="!catalog.plans.length" class="note">Tidak ada paket yang tersedia di halaman ini.</p>
         <p v-else-if="!catalog.channels.length" class="note">Metode pembayaran belum tersedia. Hubungi pengelola UMNIA.</p>
         <fieldset v-else :disabled="busy">
+          <p>Tarif normal berlaku jika Anda melewati pilihan harga VIP, diskon, dan voucher.</p>
+          <label v-if="catalog.vip"><input v-model="vip" type="checkbox" @change="id = promo = voucher = ''; clearQuote()"> Gunakan harga VIP {{ catalog.vip }} (opsional)</label>
+          <p v-if="!plans?.length" role="status">Tidak ada paket {{ vip ? 'VIP' : 'normal' }} di halaman ini. Coba halaman lain atau ubah pilihan tarif.</p>
           <div class="field">
             <label for="plan">Paket langganan</label>
             <select id="plan" v-model="id" required @change="promo = voucher = ''; clearQuote()">
               <option value="" disabled>Pilih modul dan masa sewa</option>
-              <option v-for="p in catalog.plans" :key="p.id" :value="p.id">{{ labels[p.module] || p.module }} · {{ p.label }} {{ p.tier }} · {{ money(p.price) }} / {{ p.duration }} {{ units[p.unit] }}</option>
+              <option v-for="p in plans" :key="p.id" :value="p.id">{{ labels[p.module] || p.module }} · {{ p.label }} {{ p.tier }} · {{ money(p.price) }} / {{ p.duration }} {{ units[p.unit] }}</option>
             </select>
           </div>
           <div class="pair">
@@ -148,7 +156,7 @@ async function printDocument(receipt?: Receipt) {
               </select>
             </div>
             <div class="field">
-              <label for="promo">Potongan harga</label>
+              <label for="promo">Potongan harga (opsional)</label>
               <select id="promo" v-model="promo" @change="clearQuote">
                 <option value="">Tanpa potongan</option>
                 <option v-for="d in discounts" :key="d.id" :value="d.id">{{ d.label }} · {{ d.percent }}%</option>
@@ -156,13 +164,13 @@ async function printDocument(receipt?: Receipt) {
               </select>
             </div>
           </div>
-          <div v-if="promo === 'voucher'" class="field"><label for="voucher">Kode voucher</label><input id="voucher" v-model="voucher" required maxlength="32" pattern="[a-zA-Z0-9_\x2d]{2,32}" @input="clearQuote"></div>
+          <div v-if="promo === 'voucher'" class="field"><label for="voucher">Kode voucher (opsional)</label><input id="voucher" v-model="voucher" maxlength="32" pattern="\s*|[a-zA-Z0-9_\x2d]{2,32}" @input="clearQuote"></div>
           <button v-if="!quote" class="btn" type="submit">Periksa tagihan</button>
           <template v-else-if="plan">
             <article class="bill" :class="{ printable: !paper }">
               <h3>Tagihan UMNIA · {{ name }}</h3>
               <p>{{ labels[quote.module] || quote.module }} · {{ quote.code }} · {{ plan.duration }} {{ units[plan.unit] }}</p>
-              <p>Harga {{ money(plan.price) }} · Potongan {{ money(plan.price - quote.amount) }}</p>
+              <p>Harga {{ plan.tier ? "VIP " + plan.tier : "normal" }} {{ money(plan.price) }} · Potongan {{ money(plan.price - quote.amount) }}</p>
               <strong>Total tagihan {{ money(quote.amount) }}</strong>
               <p>Perkiraan masa aktif {{ date(quote.valid_from) }} hingga {{ date(quote.valid_until) }}.</p>
               <p v-if="quote.amount">Tujuan pembayaran <b>{{ quote.destination }}</b></p>

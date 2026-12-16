@@ -49,7 +49,7 @@ export const guides: Guide[] = [
     group: 'Sistem utama', title: 'Periksa dan aktifkan modul', menu: 'Fitur → Pengaturan modul',
     steps: [
       'Baca deskripsi setiap fitur. Pilih Persewaan untuk mencatat sewa, Keuangan untuk pembayaran atau Stok untuk mencatat barang masuk dan keluar.',
-      'Pemilik membuka Fitur → Langganan modul. Pilih paket, metode pembayaran dan diskon atau voucher. Tekan Periksa tagihan. Cocokkan jumlah dan tujuan sebelum membayar, lalu kirim nomor bukti untuk diperiksa Admin.',
+      'Pemilik membuka Fitur → Langganan modul. Pilih paket dan metode pembayaran. Lewati pilihan promo untuk tarif normal. Jika tersedia, centang harga VIP sebelum memilih paket atau masukkan voucher. Tekan Periksa tagihan. Cocokkan jumlah dan tujuan sebelum membayar, lalu kirim nomor bukti untuk diperiksa Admin.',
       'Sewa berlaku untuk satu Usaha. Perpanjangan menambah waktu dari akhir sewa aktif. Setelah disetujui, cetak bukti pembayaran dan buka Fitur untuk mengaktifkan modul baru. Jika bukti ditolak, hubungi Admin sebelum membayar lagi. Data lama tetap tersimpan.',
       'Modul di Fitur lain masih berupa pratinjau. Hanya modul yang tersedia bagi Usaha yang bisa diaktifkan.',
       'Sebagai Pemilik, pilih modul yang sudah tersedia bagi Usaha. Periksa versinya lalu aktifkan.',

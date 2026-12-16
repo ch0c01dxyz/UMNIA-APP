@@ -221,6 +221,7 @@ BEGIN
  ASSERT app.owner_subscription(w,'checkout',p||'{"amount":"1"}')='{"ok":false}';
  result:=app.owner_subscription(w,'checkout',p);
  ASSERT result->>'status'='pending' AND app.owner_subscription(w,'checkout',p)=result;
+ ASSERT app.owner_subscription(w,'quote',p-'reference'-'revision'-'amount')='{"ok":false}';
  ASSERT app.owner_subscription(w,'checkout',p||'{"reference":"TX-4"}')='{"ok":false}';
  ASSERT jsonb_array_length(app.owner_subscription(w,'catalog','{}')->'receipts')=2;
  PERFORM set_config('qa.order',p::text,true);

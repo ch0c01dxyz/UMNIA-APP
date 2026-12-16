@@ -15,7 +15,7 @@ ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MODULE = re.compile(r"[a-z][a-z0-9_.-]{0,79}")
 VERSION = re.compile(r"[0-9a-f]{32}")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
-SHOP = {"register_module", "store", "quote", "pay", "set_vip", "create_offer", "toggle_offer"}
+SHOP = {"review_order", "register_module", "store", "quote", "pay", "set_vip", "create_offer", "toggle_offer"}
 LISTS = {"list_users", "list_apps"}
 USERS = {"suspend_user", "resume_user", "revoke_sessions"}
 MODULES = {"pause_module", "resume_module"}
@@ -46,9 +46,13 @@ def validate(data, request_id):
         raise ValueError
     action = req.get("action")
     if action in SHOP:
-        if ("target" in req or action in {"pay","quote","set_vip"}) and not ID.fullmatch(req.get("target", "")):
+        if ("target" in req or action in {"pay","quote","set_vip","review_order"}) and not ID.fullmatch(req.get("target", "")):
             raise ValueError
         if action not in {"store","quote"} and not 3 <= len(req.get("reason","").strip()) <= 256:
+            raise ValueError
+        if action == "review_order" and (
+                data.keys() != {"id", "revision", "decision"} or not ID.fullmatch(data["id"])
+                or not VERSION.fullmatch(data["revision"]) or data["decision"] not in {"approve", "reject"}):
             raise ValueError
         return action
     fields = req.keys() - {"actor", "request_id", "action"}
@@ -127,10 +131,11 @@ def dispatch(argv, data, action):
             raise ValueError
         for item in obj["items"]:
             if (not isinstance(item, dict) or item.keys() - {"id", "version", "label", "blocked",
-                                                            "sessions", "module", "active", "vip", "vip_until", "vip_revision", "updated", "expires"}
+                                                            "pending_orders", "sessions", "module", "active", "vip", "vip_until", "vip_revision", "updated", "expires"}
                     or not ID.fullmatch(item.get("id", "")) or not VERSION.fullmatch(item.get("version", ""))
                     or not isinstance(item.get("label"), str) or len(item["label"].encode()) > 1024
                     or type(item.get("blocked")) is not bool or type(item.get("active", False)) is not bool
+                    or type(item.get("pending_orders", 0)) is not int or item.get("pending_orders", 0) < 0
                     or type(item.get("sessions", 0)) is not int or item.get("sessions", 0) < 0
                     or (action == "list_apps" and not MODULE.fullmatch(item.get("module", "")))
                     or (action == "list_users" and "module" in item)):

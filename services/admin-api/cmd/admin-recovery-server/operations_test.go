@@ -58,6 +58,7 @@ func TestManagement(t *testing.T) {
 	db.role = "STAFF"
 	post(token, proof, list, 403)
 	db.role = "BILLING_STAFF"
+	post(token, proof, `{"action":"review_order","target":"12345678-aaaa-bbbb-cccc-123456789012","reason":"checked","payload":{"id":"12345678-aaaa-bbbb-cccc-123456789012","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","decision":"approve","amount":"1"}}`, 400)
 	post(token, proof, `{"action":"analytics","days":30}`, 403)
 	post(token, proof, `{"action":"analytics","days":1}`, 403)
 	post(token, proof, `{"action":"store","payload":{"kind":"income","page":"1","days":"30","as_of":"2026-12-16T00:00:00Z"}}`, 403)

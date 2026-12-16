@@ -245,13 +245,15 @@
             <summary>Akses staf pembayaran dan manajemen</summary>
             <p>Admin utama membuka Admin dan operator, memilih pengajuan akun lalu memilih Staf pembayaran. Pastikan peran pada daftar pengajuan sesuai sebelum petugas mendaftarkan kunci lokal. Blokir akun melalui Kelola jika tugasnya berakhir.</p>
             <p>Staf pembayaran membuka Pengguna UMNIA untuk mengatur VIP, memeriksa riwayat atau mencatat pembayaran. Mereka tidak dapat memblokir akun, mengedit harga atau mengubah pengaturan host. Operator pemulihan memerlukan akun staf terpisah.</p>
-            <p>API staf mengizinkan list_users, store, quote, pay dan set_vip. Admin mengirim billing bernilai true pada value pengajuan enrollment_request untuk membatasi hak akun. Sesi staf memiliki platform_role BILLING_STAFF.</p>
+            <p>API staf mengizinkan list_users, store, quote, pay, review_order dan set_vip. Admin mengirim billing bernilai true pada value pengajuan enrollment_request untuk membatasi hak akun. Sesi staf memiliki platform_role BILLING_STAFF.</p>
           </details>
           <details class="panel" data-guide="admin staff api">
             <summary>Paket sewa, VIP, voucher dan pembayaran manual</summary>
             <p>Admin utama membuka Aplikasi Usaha → Katalog dan pendaftaran modul baru untuk melihat status dan waktu pembaruan. Gunakan store dengan kind catalog untuk membaca katalog. register_module menerima module, release, label, description serta reason di luar payload. Ini hanya membuat entri pratinjau, tanpa menjalankan kode atau membuka penjualan.</p>
             <p>Di <a href="#commerce">Harga &amp; Promo</a>, pilih Level VIP lalu Tambah data. Buat paket di Harga &amp; durasi, pilih modul, level dan periode kalender. Harga nol berarti gratis. Buka <a href="#gateway">Payment Gateway</a>, pilih Transfer bank atau QRIS, lalu tambahkan setiap rekening atau merchant secara terpisah. Referensi kunci memakai awalan UMNIA_PAY_. Jangan masukkan rahasia.</p>
             <p>Di Pengguna UMNIA pilih Atur VIP untuk menetapkan level dan tanggal terakhir, atau Tanpa VIP untuk menghapusnya. Pilih Catat pembayaran, Usaha milik akun, paket, metode, satu promo opsional dan nomor bukti. Periksa nominal dengan mutasi bank sebelum konfirmasi. Riwayat menunjukkan bukti dan akhir sewa. Pembayaran tidak dapat diubah. Masa perpanjangan dihitung dari akhir akses yang belum habis.</p>
+            <p>Untuk bukti dari Pemilik, buka Pengguna UMNIA → Pesanan. Cocokkan Usaha, paket, nomor bukti dan jumlah yang benar-benar masuk ke rekening atau QRIS. Pilih pesanan, isi catatan, lalu setujui atau tolak. Hindari mencatat transaksi yang sama lewat Catat pembayaran. Setelah persetujuan, Pemilik dapat mengaktifkan modul baru di Fitur.</p>
+            <p>Gunakan store dengan target akun dan payload <code>{"kind":"orders","page":"1"}</code>. Kirim review_order dengan target yang sama, reason dan payload berisi id, revision serta decision bernilai approve atau reject. Jika hasil belum pasti, periksa Pesanan dan Riwayat sebelum mengulang.</p>
             <p>Kuota voucher berlaku untuk semua pengguna. Tanggal promo dan VIP termasuk hari terakhir dalam WIB. Paket khusus membutuhkan VIP aktif saat transaksi. Perubahan VIP tidak membatalkan sewa yang sudah dibayar.</p>
             <p>API lokal Admin utama memakai POST /auth/console/manage dengan sesi dan token yang sama. Kirim objek JSON dengan action, payload berisi pasangan teks, target berupa ID pengguna untuk transaksi, serta reason untuk perubahan.</p>
             <code>{"action":"store","payload":{"kind":"plan","page":"1"}}</code>
@@ -809,6 +811,10 @@
             <div class="table-wrap" id="receipt-table" hidden><table>
               <thead><tr><th>Usaha</th><th>Modul</th><th>Bukti dan metode</th><th>Total</th><th>Dicatat</th><th>Berlaku sampai</th></tr></thead>
               <tbody id="receipt-body"></tbody>
+            </table></div>
+            <div class="table-wrap" id="order-table" hidden><table>
+              <thead><tr><th>Usaha dan paket</th><th>Bukti dan metode</th><th>Total</th><th>Diajukan</th><th>Tindakan</th></tr></thead>
+              <tbody id="order-body"></tbody>
             </table></div>
             <form id="member-form" class="form-grid"></form>
           </article>

@@ -359,9 +359,10 @@ BEGIN
             INTO revision FROM umnia_management.receipts WHERE workspace=ws AND module=o.module;
         SELECT greatest(now(),max(valid_until)) INTO start_at FROM umnia_management.receipts WHERE workspace=ws AND module=o.module;
         end_at:=start_at+(o.duration::text||' '||o.unit)::interval;
-        IF op='quote' THEN RETURN jsonb_build_object('records',jsonb_build_array(jsonb_build_object('revision',revision,'amount',due,'valid_from',start_at,'valid_until',end_at,'module',o.module))); END IF;
         IF EXISTS (SELECT FROM umnia_management.subscription_orders WHERE workspace=ws AND module=o.module AND status='pending')
-            OR revision IS DISTINCT FROM payload->>'revision' OR due IS DISTINCT FROM (payload->>'amount')::bigint THEN RETURN '{"ok":false}'; END IF;
+            THEN RETURN '{"ok":false}'; END IF;
+        IF op='quote' THEN RETURN jsonb_build_object('records',jsonb_build_array(jsonb_build_object('revision',revision,'amount',due,'valid_from',start_at,'valid_until',end_at,'module',o.module))); END IF;
+        IF revision IS DISTINCT FROM payload->>'revision' OR due IS DISTINCT FROM (payload->>'amount')::bigint THEN RETURN '{"ok":false}'; END IF;
         IF origin IS NULL THEN
             INSERT INTO public.module_entitlements(workspace_id,module_id,version,granted_by,source,reason)
                 VALUES(ws,o.module,'0.1.0','admin:'||rid,'subscription',explanation);
@@ -461,7 +462,7 @@ BEGIN
             'code',(SELECT code FROM umnia_management.offers WHERE id=(payment->>'id')::uuid));
     END IF;
     IF quote->>'revision' IS DISTINCT FROM payment->>'revision' OR quote->>'amount' IS DISTINCT FROM payment->>'amount'
-        OR EXISTS (SELECT FROM umnia_management.receipts WHERE reference=ref)
+        OR EXISTS (SELECT FROM umnia_management.receipts WHERE workspace=ws AND reference=ref)
     THEN RETURN '{"ok":false}'; END IF;
     INSERT INTO umnia_management.subscription_orders(subject,workspace,module,reference,payment)
         VALUES(uid,ws,quote->>'module',ref,payment) RETURNING * INTO purchase;

@@ -38,6 +38,16 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(list(self.output.parent.iterdir()), [self.output])
         return json.loads(self.output.read_bytes())
 
+    def test_review_order(self):
+        del self.req["page"]
+        self.req.update(action="review_order", target=str(uuid.uuid4()), reason="QA proof",
+                        payload=dict(id=str(uuid.uuid4()), revision="a"*32, decision="approve"))
+        self.run_db.return_value.stdout = b'{"ok":true}'
+        self.assertEqual(self.submit(), {"ok": True})
+        self.req["payload"]["amount"] = "1"
+        self.assertEqual(self.submit(), {"error": True})
+        self.assertEqual(self.run_db.call_count, 1)
+
     def test_analytics(self):
         del self.req["page"]
         self.req.update(action="analytics", days=1)

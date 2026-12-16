@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test'
 test('Owner subscription reviews a quote before submitting proof and respects access changes', async ({ page }) => {
   const ws = randomUUID()
   const base = '/api/workspaces/' + ws
-  const id = randomUUID(), channel = randomUUID(), discount = randomUUID()
+  const normal = randomUUID(), id = randomUUID(), channel = randomUUID(), discount = randomUUID()
   const module = 'rental.basic'
   const valid_from = '2026-01-01T00:00:00Z', valid_until = '2026-02-01T00:00:00Z'
   const quote = { module, amount: 9000, valid_from, valid_until, code: 'BULAN', destination: 'Bank uji 123', revision: 'abc' }
@@ -19,7 +19,7 @@ test('Owner subscription reviews a quote before submitting proof and respects ac
     if (!allowed) return route.fulfill({ status: 403, json: {} })
     if (pathname === base + '/subscriptions' && search === '?page=1') return route.fulfill({ json: {
       vip: 'GOLD', more: false,
-      plans: [{ id, module, label: 'Bulanan', tier: 'GOLD', price: 10000, duration: 1, unit: 'month' }],
+      plans: [{ id:normal, module, label:'Normal', tier:'', price:12000, duration:1, unit:'month' }, { id, module, label: 'Bulanan', tier: 'GOLD', price: 10000, duration: 1, unit: 'month' }],
       channels: [{ id: channel, kind: 'bank', label: 'Bank uji' }],
       discounts: [{ id: discount, label: 'Promo', percent: 10, module }],
       pending: writes.map(w => ({ ...w, status: 'pending', module, created_at: valid_from })),
@@ -28,7 +28,7 @@ test('Owner subscription reviews a quote before submitting proof and respects ac
     } })
     if (pathname === base + '/subscriptions/quote') {
       quotes.push(request.postDataJSON())
-      return route.fulfill({ json: quote })
+      return route.fulfill({ json: { ...quote, amount: request.postDataJSON().id === normal ? 12000 : request.postDataJSON().discount || request.postDataJSON().voucher ? 9000 : 10000 } })
     }
     if (pathname === base + '/subscriptions/checkout') {
       writes.push(request.postDataJSON())
@@ -40,18 +40,28 @@ test('Owner subscription reviews a quote before submitting proof and respects ac
   await page.getByLabel('Email', { exact: true }).fill('qa@example.test')
   await page.getByLabel('Kata sandi', { exact: true }).fill('dummy-password')
   await page.locator('form button[type="submit"]').click()
-  await page.locator('#plan').selectOption(id)
-  await page.locator('#method').selectOption(channel)
-  await page.locator('#promo').selectOption(discount)
   const preview = page.getByRole('button', { name: 'Periksa tagihan' })
+  await page.locator('#plan').selectOption(normal)
+  await page.locator('#method').selectOption(channel)
+  await preview.click()
+  await expect(page.getByText('Total tagihan Rp 12.000,00')).toBeVisible()
+  await page.locator('#promo').selectOption('voucher')
+  await preview.click()
+  await expect(page.getByText('Total tagihan Rp 12.000,00')).toBeVisible()
+  await page.getByLabel(/Gunakan harga VIP/).check()
+  await expect(page.locator('#proof')).toHaveCount(0)
+  await page.locator('#plan').selectOption(id)
+  await preview.click()
+  await expect(page.getByText('Total tagihan Rp 10.000,00')).toBeVisible()
+  await page.locator('#promo').selectOption(discount)
   await preview.click()
   await expect(page.getByText('Total tagihan Rp 9.000,00')).toBeVisible()
   await page.locator('#promo').selectOption('voucher')
   await expect(page.locator('#proof')).toHaveCount(0)
   await page.locator('#voucher').fill('hemat')
   await preview.click()
-  await expect(page.getByText('Bank uji 123')).toBeVisible()
-  expect(quotes).toEqual([{ id, channel, discount }, { id, channel, voucher: 'HEMAT' }])
+  await expect(page.getByText('Bank uji 123', { exact:true })).toBeVisible()
+  expect(quotes).toEqual([{ id:normal, channel }, { id:normal, channel }, { id, channel }, { id, channel, discount }, { id, channel, voucher: 'HEMAT' }])
   expect(writes).toEqual([])
   await page.locator('#proof').fill('qa/001-1')
   await page.getByRole('button', { name: 'Kirim bukti ke Admin' }).click()

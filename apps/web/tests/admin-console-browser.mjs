@@ -66,6 +66,10 @@ try {
           }
           if (payload.action==="store"){
             const kind=payload.payload.kind;
+            if(kind==="orders")return route.fulfill({json:{records:[{
+              id:colleague.id,revision:"a".repeat(32),reference:"QA-ORDER",module:"rental.basic",label:"Contoh Usaha",
+              code:"QA",amount:15000,destination:"QRIS",updated:"2026-12-15T19:00:05Z"
+            }]}});
             if(kind==="income"){
               assert.equal(payload.payload.as_of,"2026-12-16T01:00:00Z");
               return route.fulfill({json:{more:payload.payload.page==="1",records:[{
@@ -87,7 +91,7 @@ try {
           }
           const app = payload.action === "list_apps";
           return route.fulfill({json:{more:payload.page === 1,items:[{
-            id:colleague.id, version:"a".repeat(32), sessions:2, vip_revision:"initial",
+            id:colleague.id, version:"a".repeat(32), sessions:2, pending_orders:1, vip_revision:"initial",
             label:app ? "Sewa Nusantara" : "pengguna@example.test",
             module:app ? "rental.basic" : "", active:true, blocked:false,
           }]}});
@@ -562,6 +566,20 @@ try {
   await page.getByRole("button",{name:"Simpan level"}).click();
   await page.getByText("Level tersimpan.", {exact:true}).waitFor();
   assert.equal(actions.at(-1).payload.revision,"initial");
+  for(const decision of ["reject","approve"]){
+    const before=actions.length;
+    await page.getByRole("button",{name:"Pesanan (1)",exact:true}).click();
+    await page.locator("#order-body button").click();
+    assert.match(await page.innerText("#member-note"),/QA-ORDER.*15\.000,00/);
+    await page.selectOption("#member-form [name=decision]",decision);
+    await page.fill("#member-form [name=reason]","Pemeriksaan QA");
+    await page.getByRole("button",{name:"Periksa keputusan"}).click();
+    assert.equal(actions.length,before);
+    await page.getByRole("button",{name:decision==="approve"?"Konfirmasi uang diterima":"Konfirmasi penolakan"}).click();
+    await page.locator("#member-note").filter({hasText:decision==="approve"?"Hak langganan":"Bukti ditolak"}).waitFor();
+    assert.equal(actions.at(-1).action,"review_order");
+    assert.deepEqual(actions.at(-1).payload,{id:colleague.id,revision:"a".repeat(32),decision});
+  }
   await page.route(base + "/", (route) =>
     route.fulfill({ contentType: "text/html", body: "Signed out" }),
   );

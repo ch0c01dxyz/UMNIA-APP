@@ -67,7 +67,7 @@ export function redirectToLogin(session: SessionState, currentPath: string): voi
 export async function apiFetch<T>(
   session: SessionState | null,
   path: string,
-  opts: { method?: 'GET' | 'POST', body?: unknown, idempotencyKey?: string } = {}
+  opts: { method?: 'GET' | 'POST' | 'PUT', body?: unknown, idempotencyKey?: string } = {}
 ): Promise<{ status: number, data: T }> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (session?.token.value) headers.Authorization = `Bearer ${session.token.value}`
@@ -78,6 +78,7 @@ export async function apiFetch<T>(
   try {
     res = await fetch(path, {
       method: opts.method ?? 'GET',
+      ...(opts.method === 'PUT' ? { redirect: 'error' as const, cache: 'no-store' as const } : {}),
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body)
     })

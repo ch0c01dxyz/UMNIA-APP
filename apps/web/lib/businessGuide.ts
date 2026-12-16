@@ -185,12 +185,15 @@ export const guides: Guide[] = [
   {
     group: 'AI dan simulasi', title: 'Bertanya dan berlatih tanpa mengubah data', menu: 'Asisten AI · Simulasi',
     steps: [
+      'Pemilik dan Pengelola dapat membuka Asisten AI → Pengaturan AI. Gunakan AI UMNIA atau pilih Kunci sendiri (BYOK), tentukan penyedia, isi ID model dan kunci API, lalu simpan. Penyedia menerima pertanyaan dan data terkait serta dapat mengenakan biaya. Kembali ke AI UMNIA untuk menghapus kunci dari Usaha.',
       'Di Asisten AI, sebutkan pertanyaan secara spesifik, misalnya “Tampilkan penyewa dan nilai kontrak aktif”. Periksa sumber jawaban dan periode yang ditampilkan.',
       'Jika asisten menawarkan pengisian, periksa setiap kolom sebelum menekan Simpan. Tindakan yang disimpan dari chat mengubah data Usaha.',
       'Untuk latihan, buka Simulasi. Pilih kelompok modul, materi tur dan sumber contoh yang tersedia. Jalankan tur, ikuti petunjuk menu dan aktifkan narasi Indonesia bila tersedia.'
     ],
     check: 'Hasil proyeksi simulasi hanya perkiraan. Jika pilihan kurang lengkap, periksa modul aktif, izin akun dan ketersediaan layanan AI.',
     endpoints: [
+      ['GET ai-settings','Pemilik dan Pengelola dapat membaca mode, provider, model dan byok_available tanpa melihat kunci.'],
+      ['PUT ai-settings','Kirim mode byok dengan provider openai atau deepseek, model dan api_key baru. Kirim hanya mode managed untuk menghapus kunci.'],
       ['GET ai-chat','Baca configured, sources dan izin tindakan.'],['POST ai-chat','Kirim message dan history berisi pertanyaan terdahulu.'],
       ['GET ai-sandbox','Lihat kasus latihan dan simulation_modules.'],['POST ai-sandbox','Kirim case sesuai ID dari cases untuk memperoleh suggestions.'],
       ['GET simulation-snapshot/{module}','Baca data latihan untuk modul terpilih sesuai izin.'],

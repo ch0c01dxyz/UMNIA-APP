@@ -12,7 +12,7 @@ const UPSTREAM_TIMEOUT_MS = 10000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
 
-type Route = { method: 'GET' | 'POST', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote', noStore?: boolean }
+type Route = { method: 'GET' | 'POST' | 'PUT', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote', noStore?: boolean }
 const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'summary'] }
 const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true }
 const AI_CHAT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true }
@@ -33,6 +33,8 @@ const ALLOWLIST: Route[] = [
   PAYMENT_SUMMARY_ROUTE,
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'ai-settings'], noStore: true },
+  { method: 'PUT', segments: ['workspaces', 'uuid', 'ai-settings'], noStore: true },
   AI_CHAT,
   AI_SANDBOX_RUN,
   AI_EXAMPLES,
@@ -229,7 +231,7 @@ export default defineEventHandler(async (event) => {
   if (isPaymentSummary || matched.noStore) setResponseHeader(event, 'Cache-Control', 'private, no-store')
 
   let body: Buffer | undefined
-  if (method === 'POST') {
+  if (method === 'POST' || method === 'PUT') {
     const backupUpload = matched === BACKUP_PREVIEW || matched === BACKUP_RESTORE
     const read = await readBodyBounded(event.node.req, backupUpload ? MAX_BACKUP_BYTES : MAX_BODY)
     if (read.tooLarge) {

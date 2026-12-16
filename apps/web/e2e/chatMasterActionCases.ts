@@ -76,3 +76,58 @@ test('chat master proposals require confirmation and preserve safe retry behavio
   expect(savedBodies[2]).toEqual({ amount_minor: '20000', billing_period: 'day', currency: 'IDR' })
   expect(savedBodies[3]).toEqual(savedBodies[2])
 })
+
+test('AI settings require permission and clear credentials when switching services', async ({ page }) => {
+  const ws = randomUUID()
+  const base = '/api/workspaces/' + ws
+  const writes: Record<string,string>[] = []
+  let allowed = true
+  let settings = { mode: 'managed', provider: '', model: '', byok_available: true }
+  await page.route('**/api/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/auth/login') return route.fulfill({ json: { token: 'qa-session', subject_id: 'manager' } })
+    if (path === base) return route.fulfill({ json: { id: ws, name: 'Usaha uji' } })
+    if (path === base + '/ai-chat') return route.fulfill({ json: { configured: true, sources: [] } })
+    if (path === base + '/ai-sandbox') return route.fulfill({ json: {
+      configured: true, owner: false, can_manage_ai: allowed, cases: [{ id: 'demo', title: 'Latihan uji' }]
+    } })
+    if (path === base + '/ai-settings') {
+      if (request.method() === 'PUT') {
+        const body = request.postDataJSON()
+        writes.push(body)
+        settings = { mode: body.mode, provider: body.provider || '', model: body.model || '', byok_available: true }
+      }
+      return route.fulfill({ json: settings })
+    }
+    return route.fulfill({ status: 404, json: {} })
+  })
+  await page.goto('/login?next=' + encodeURIComponent('/workspaces/' + ws + '/ai-sandbox'))
+  await page.getByLabel('Email', { exact: true }).fill('qa@example.test')
+  await page.getByLabel('Kata sandi', { exact: true }).fill('dummy-password')
+  await page.locator('form button[type="submit"]').click()
+  const panel = page.getByRole('button', { name: 'Pengaturan AI', exact: true })
+  await panel.click()
+  await page.getByRole('radio', { name: /Kunci sendiri/ }).check()
+  await page.getByLabel('Penyedia AI').selectOption('deepseek')
+  await page.getByLabel('ID model').fill('example-model')
+  const input = page.getByLabel('Kunci API', { exact: true })
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(input).toBeVisible()
+    expect(await page.locator('.ai-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  }
+  await input.fill('qa-only-fake-key-1234')
+  await page.getByRole('button', { name: 'Simpan pengaturan AI' }).click()
+  await expect(page.getByText('Pengaturan AI tersimpan untuk Usaha ini.')).toBeVisible()
+  expect(writes).toEqual([{ mode: 'byok', provider: 'deepseek', model: 'example-model', api_key: 'qa-only-fake-key-1234' }])
+  await panel.click()
+  await expect(input).toHaveValue('')
+  await page.getByRole('radio', { name: 'AI UMNIA' }).check()
+  allowed = false
+  await page.getByRole('button', { name: 'Hapus kunci dan gunakan AI UMNIA' }).click()
+  await expect.poll(() => writes.length).toBe(2)
+  expect(writes[1]).toEqual({ mode: 'managed' })
+  await expect(page.getByRole('option', { name: 'Latihan uji' })).toHaveCount(1)
+  await expect(panel).toHaveCount(0)
+})

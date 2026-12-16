@@ -518,6 +518,11 @@ async function backupHistory() {
     const outsideHistory = events.length === 20 ? "Di luar 20 kegiatan terakhir atau belum dijalankan" : "";
     $("backup-state").textContent = $("last-backup").textContent =
       backup ? labels[backup.result] : empty;
+    $("backup-alert").textContent =
+      backup?.result === "failed" || backup?.result === "retention_failed"
+        ? "Periksa cadangan terakhir. " + labels[backup.result] + "."
+        : Date.parse(report.next) <= Date.now() ? "Jadwal pencadangan terlewat. Periksa tugas pencadangan." :
+          !backup ? "Belum ada laporan pencadangan." : "";
     $("last-backup-time").textContent = backup ? date(backup.at) : outsideHistory;
     $("last-restore").textContent = restore ? labels[restore.result] : empty;
     $("last-restore-time").textContent = restore ? date(restore.at) : outsideHistory;
@@ -544,6 +549,7 @@ async function backupHistory() {
       $(id).textContent = "Tidak tersedia";
     for (const id of ["last-backup-time", "last-restore-time", "schedule-note"])
       $(id).textContent = "";
+    $("backup-alert").textContent = "Laporan cadangan tidak tersedia.";
     $("history-note").textContent = "Laporan tidak dapat dibaca. Coba muat ulang atau hubungi operator.";
   } finally {
     refresh.disabled = false;
@@ -649,6 +655,161 @@ document.addEventListener("visibilitychange", async () => {
     leave();
   }
 });
+async function health() {
+  const refresh = $("health-refresh");
+  if (refresh.disabled) return;
+  refresh.disabled = true;
+  try {
+    const h = await request("console/health");
+    $("health-body").replaceChildren();
+    $("health-time").textContent = date(h.at);
+    const issues = [];
+    function service(name, ok, detail) {
+      row("health-body", name, ok ? "Terhubung" : "Tidak terhubung", detail);
+      if (!ok) issues.push(name);
+    }
+    service("Aplikasi web", h.web, "Halaman UMNIA");
+    service("API Usaha", h.api, "Layanan data aplikasi");
+    service("Database Usaha", h.business_db, "Data pengguna dan transaksi");
+    service("Database Admin", h.admin_db, "Akun dan pengaturan lokal");
+    if (h.ai_enabled) {
+      service("Router AI", h.router, "Sambungan lokal");
+      row("health-body", "Model AI", h.model_available ? "Terdaftar" : "Tidak ditemukan", h.model);
+      if (!h.model_available) issues.push("Model AI");
+    } else row("health-body", "AI Sandbox", "Dinonaktifkan", "Periksa pengaturan AI");
+    const free = h.disk_free / h.disk_total;
+    row("health-body", "Penyimpanan lokal", free < 0.1 ? "Hampir penuh" : "Cukup",
+      (h.disk_free / 2 ** 30).toLocaleString("id-ID", { maximumFractionDigits: 1 }) +
+      " GiB tersisa (" + Math.floor(free * 100) + "%)");
+    if (free < 0.1) issues.push("Penyimpanan lokal");
+    const note = Date.now() - Date.parse(h.at) > 180000
+      ? "Laporan lebih dari tiga menit. Periksa pemantauan di komputer lokal."
+      : issues.length ? "Perlu diperiksa — " + issues.join(", ") : "Layanan terpantau normal.";
+    $("health-alert").textContent = note;
+    $("health-note").textContent = note + " Pemeriksaan model hanya membaca daftar model.";
+  } catch {
+    $("health-body").replaceChildren();
+    $("health-time").textContent = "Laporan tidak tersedia";
+    $("health-alert").textContent = $("health-note").textContent =
+      "Periksa sambungan pemantauan layanan lokal.";
+  } finally {
+    refresh.disabled = false;
+  }
+}
+$("health-refresh").onclick = health;
+
+const moduleLabels = {
+  "rental.basic": "Persewaan Sederhana",
+  "inventory.basic": "Stok Sederhana",
+  "finance.basic": "Keuangan Sederhana",
+};
+function management(key) {
+  const apps = key === "business";
+  const part = (name) => $(key + "-" + name);
+  const form = part("confirm"), notice = part("notice");
+  let page = 1, search = "", busy = false;
+  function action(item, command, title, explanation) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button secondary";
+    button.textContent = title;
+    button.onclick = () => {
+      if (busy) return;
+      const label = apps ? item.label + " · " + (moduleLabels[item.module] || item.module) : item.label;
+      form.querySelector("h3").textContent = title + " — " + label;
+      form.querySelector("p").textContent = explanation + " ID " + item.id;
+      form.reset();
+      form.hidden = false;
+      form.elements.reason.focus();
+      form.querySelector('[type="button"]').onclick = () => {
+        form.hidden = true;
+        button.focus();
+      };
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const reason = form.elements.reason.value.trim();
+        if ([...reason].length < 3) {
+          form.querySelector("p").textContent = explanation + " Isi alasan minimal tiga karakter.";
+          form.elements.reason.focus();
+          return;
+        }
+        busy = true;
+        form.hidden = true;
+        notice.textContent = "Memproses tindakan…";
+        let message;
+        try {
+          const result = await request("console/manage", {
+            action: command, target: item.id, version: item.version, reason,
+            ...(apps ? { module: item.module } : {}),
+          });
+          message = result.ok ? "Tindakan berhasil." : "Tidak diterapkan. Periksa kembali data terbaru.";
+        } catch {
+          message = "Hasil belum diketahui. Periksa status sebelum mencoba lagi.";
+        }
+        busy = false;
+        await list(page, message);
+        notice.scrollIntoView({ block: "center" });
+      };
+    };
+    return button;
+  }
+  async function list(next, message = "") {
+    if (busy) return;
+    busy = true;
+    form.hidden = true;
+    part("body").replaceChildren();
+    part("page").textContent = "";
+    part("prev").disabled = part("next").disabled = true;
+    notice.textContent = "Memuat data UMNIA…";
+    try {
+      const data = await request("console/manage", {
+        action: apps ? "list_apps" : "list_users", page: next, search,
+      });
+      page = next;
+      for (const item of data.items) {
+        const label = identifiedName(item.label, item.id);
+        if (apps) {
+          row(part("body").id, label, moduleLabels[item.module] || item.module,
+            item.blocked ? "Dijeda Admin" : item.active ? "Aktif" : "Belum aktif",
+            item.blocked
+              ? action(item, "resume_module", "Buka jeda", "Modul dapat digunakan kembali jika diaktifkan Pemilik.")
+              : action(item, "pause_module", "Jeda modul", "Hanya transaksi baru di modul ini yang dihentikan. Pembayaran diatur terpisah melalui Keuangan. Riwayat tetap tersimpan."));
+        } else {
+          const buttons = document.createElement("div");
+          buttons.append(item.blocked
+            ? action(item, "resume_user", "Buka akses", "Pengguna dapat masuk kembali.")
+            : action(item, "suspend_user", "Tangguhkan", "Semua sesi berakhir dan pengguna tidak dapat masuk ke Usaha mana pun."));
+          if (item.sessions) buttons.append(" ", action(item, "revoke_sessions", "Akhiri sesi", "Pengguna keluar dari semua perangkat dan dapat masuk kembali."));
+          row(part("body").id, label, item.blocked ? "Ditangguhkan" : "Diizinkan", item.sessions, buttons);
+        }
+      }
+      notice.textContent = message + (data.items.length ? "" : " Tidak ada data yang cocok.");
+      part("page").textContent = "Halaman " + page;
+      part("prev").disabled = page <= 1;
+      part("next").disabled = !data.more;
+    } catch {
+      notice.textContent = message + " Data UMNIA tidak tersedia. Periksa hak Admin utama dan sambungan ke aplikasi.";
+    } finally {
+      busy = false;
+    }
+  }
+  part("search").onsubmit = (e) => {
+    e.preventDefault();
+    if (busy) return;
+    search = e.target.elements.query.value.trim();
+    list(1);
+  };
+  part("prev").onclick = () => list(page - 1);
+  part("next").onclick = () => list(page + 1);
+  function visit() {
+    form.hidden = true;
+    if (location.hash === "#" + key) list(page);
+  }
+  window.addEventListener("hashchange", visit);
+  visit();
+}
+
 $("notice").className = "loading";
 try {
   const info = await request("session");
@@ -656,7 +817,16 @@ try {
     info.display_label;
   $("operator-role").textContent = $("access-role").textContent = "Admin utama";
   scheduleExpiry(info);
+  management("users");
+  management("business");
+  setInterval(() => {
+    if (!document.hidden) {
+      health();
+      if (!$("backup-refresh").disabled) backupHistory();
+    }
+  }, 60000);
   await Promise.all([
+    health(),
     settings(),
     backupHistory(),
     checkSessions(false),

@@ -34,13 +34,14 @@ var passwordWork = make(chan struct{}, 2)
 var accountNamePattern = regexp.MustCompile(`^[a-z][a-z0-9._-]{2,63}$`)
 
 type signinService struct {
-	policyDir string
-	backupDir string
-	policyMu  sync.Mutex
-	db        signinStore
-	mu        sync.Mutex
-	window    time.Time
-	attempts  int
+	policyDir     string
+	managementDir string
+	backupDir     string
+	policyMu      sync.Mutex
+	db            signinStore
+	mu            sync.Mutex
+	window        time.Time
+	attempts      int
 }
 
 // Bound unauthenticated work per listener. PostgreSQL enforces the shared limit.
@@ -117,7 +118,7 @@ func (s *signinService) serve(w http.ResponseWriter, r *http.Request, current fu
 			denied(w)
 			return
 		}
-		if r.URL.Path != "/auth/backup-retention" && r.URL.Path != "/auth/console/settings" && r.URL.Path != "/auth/password-key/options" && r.URL.Path != "/auth/password-key/finish" && r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
+		if r.URL.Path != "/auth/backup-retention" && r.URL.Path != "/auth/console/settings" && r.URL.Path != "/auth/console/manage" && r.URL.Path != "/auth/password-key/options" && r.URL.Path != "/auth/password-key/finish" && r.URL.Path != "/auth/login/finish" && r.URL.Path != "/auth/key-loss/finish" && r.URL.Path != "/auth/replacement/authorize" && r.URL.Path != "/auth/replacement/register" && r.URL.Path != "/auth/replacement/finish" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
 			http.Error(w, "Unexpected body", 400)
 			return
 		}

@@ -34,6 +34,7 @@ try {
   };
   let revocations = 0;
   let requests = [];
+  const actions = [];
   const errors = [],
     changes = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -49,6 +50,18 @@ try {
           return route.fulfill({ json: { count: 2 } });
         }
         const payload = req.postDataJSON();
+        if (path === "/auth/console/manage") {
+          if (!payload.action.startsWith("list_")) {
+            actions.push(payload);
+            return route.fulfill({ json: {ok:true} });
+          }
+          const app = payload.action === "list_apps";
+          return route.fulfill({json:{more:payload.page === 1,items:[{
+            id:colleague.id, version:"a".repeat(32), sessions:2,
+            label:app ? "Sewa Nusantara" : "pengguna@example.test",
+            module:app ? "rental.basic" : "", active:true, blocked:false,
+          }]}});
+        }
         if (payload.key === "enrollment_request") {
           const { action, id, label, login } = payload.value;
           if (action !== "create") assert.equal(id, requests[0].id);
@@ -131,6 +144,11 @@ try {
             correlation_id: "a0bb2ab6-501a-4868-b715-f20a8bb7c40a",
           },
         ],
+        "/auth/console/health": {
+          at:new Date().toISOString(), web:true, api:true, business_db:true,
+          admin_db:true, router:true, ai_enabled:true, model_available:true,
+          model:"bansosmontera/glm-5.3-flash", disk_free:6e9, disk_total:1e11,
+        },
         "/auth/console/backups": history,
         "/auth/backup-retention": { days: 7 },
       };
@@ -180,17 +198,19 @@ try {
         "ai",
         "host",
         "operators",
-        "business",
+        "users", "health", "business",
       ]) {
         if (width <= 768) await page.click("#menu");
         await page.click('nav [data-section="' + id + '"]');
         await page.waitForSelector("#" + id + ".active", { timeout: 2000 });
+        if (["users","business","health"].includes(id))
+          await page.waitForSelector("#"+id+"-body tr", {timeout:3000});
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
           width,
           id + " " + width,
         );
-        if (width <= 768 && ["operators", "host", "backup"].includes(id)) {
+        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business"].includes(id)) {
           assert.ok(
             await page
               .locator("#" + id + " .table-wrap")
@@ -202,7 +222,7 @@ try {
         }
         if (
           process.env.CAPTURE &&
-          ["overview", "access", "operators", "ai", "host", "backup"].includes(id)
+          ["overview", "access", "operators", "ai", "host", "backup", "users", "health", "business"].includes(id)
         ) {
           await page.waitForTimeout(230);
           await page.screenshot({
@@ -213,6 +233,24 @@ try {
       }
     }
   }
+  assert.match(await page.textContent("#health-alert"), /Penyimpanan/);
+  await page.click("#business-body button");
+  await page.click('#business-confirm [type="button"]');
+  assert.equal(actions.length,0);
+  for (const key of ["business","users"]) {
+    await page.click('nav a[href="#'+key+'"]');
+    await page.click("#"+key+"-next");
+    await page.getByText("Halaman 2", {exact:true}).first().waitFor({state:"attached"});
+    await page.fill("#"+key+"-search input","Sewa");
+    await page.click("#"+key+"-search button");
+    await page.locator("#"+key+"-body button").first().click();
+    await page.fill("#"+key+"-confirm input","Uji lokal");
+    await page.click('#'+key+'-confirm [type="submit"]');
+    await page.waitForFunction(k=>document.getElementById(k+"-notice").textContent.includes("berhasil"),key);
+  }
+  assert.deepEqual(actions.map(x=>x.action),["pause_module","suspend_user"]);
+  assert.equal(actions[0].module,"rental.basic");
+  assert.equal(actions[1].target,colleague.id);
   await page.click('nav a[href="#backup"]');
   async function refreshHistory(value) {
     history = value;
@@ -400,7 +438,7 @@ try {
   await page.waitForURL(base + "/", { timeout: 3000 });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS 56 layouts, retention, router export, directory and escaped audit",
+    "PASS 72 layouts, business management, health, retention, router export, directory and escaped audit",
   );
 } finally {
   await browser.close();

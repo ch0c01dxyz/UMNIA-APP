@@ -1,0 +1,195 @@
+"""Local Admin queue worker. Run one instance from a protected service account."""
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+import time
+import uuid
+
+ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+MODULE = re.compile(r"[a-z][a-z0-9_.-]{0,79}")
+VERSION = re.compile(r"[0-9a-f]{32}")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+LISTS = {"list_users", "list_apps"}
+USERS = {"suspend_user", "resume_user", "revoke_sessions"}
+MODULES = {"pause_module", "resume_module"}
+ERROR = b'{"error":true}'
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError
+    return obj
+
+
+def validate(data, request_id):
+    req = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+    if not isinstance(req, dict) or req.get("request_id") != request_id:
+        raise ValueError
+    for key, value in req.items():
+        if key != "page" and (not isinstance(value, str) or CONTROL.search(value)):
+            raise ValueError
+    if not ID.fullmatch(req.get("actor", "")):
+        raise ValueError
+    action = req.get("action")
+    fields = req.keys() - {"actor", "request_id", "action"}
+    if action in LISTS:
+        page = req.get("page")
+        if (fields - {"page", "search"} or type(page) is not int
+                or not 1 <= page <= 1000000 or len(req.get("search", "")) > 128):
+            raise ValueError
+    else:
+        if action in MODULES and MODULE.fullmatch(req.get("module", "")):
+            fields.remove("module")
+        elif action not in USERS:
+            raise ValueError
+        if (fields != {"target", "reason", "version"} or not ID.fullmatch(req["target"])
+                or not VERSION.fullmatch(req["version"]) or not 3 <= len(req["reason"].strip()) <= 256):
+            raise ValueError
+    return action
+
+
+def command(database, user, container):
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9-]{0,62}", database) or user != "umnia_broker_pilot":
+        raise ValueError
+    prefix = []
+    if container is not None:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", container):
+            raise ValueError
+        prefix = ["docker", "exec", "-i", "-e", "PGPASSFILE=/run/secrets/umnia_broker.pgpass", container]
+    return prefix + ["psql", "-h", "127.0.0.1", "-p", "5432", "-XAtwq", "-v", "ON_ERROR_STOP=1",
+                     "-U", user, "-d", database]
+
+
+def dispatch(argv, data, action):
+    sql = (b"SET statement_timeout='1500ms'; SET client_encoding='UTF8';\n"
+           b"SELECT umnia_management.dispatch(convert_from(decode('"
+           + base64.b64encode(data) + b"','base64'),'UTF8')::jsonb);\n")
+    raw = subprocess.run(argv, input=sql, timeout=3, check=True, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL).stdout.strip()
+    if len(raw) > 32768:
+        raise ValueError
+    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    if not isinstance(obj, dict):
+        raise ValueError
+    if action in LISTS:
+        if (obj.keys() != {"items", "more"} or type(obj["more"]) is not bool
+                or not isinstance(obj["items"], list) or len(obj["items"]) > 10):
+            raise ValueError
+        for item in obj["items"]:
+            if (not isinstance(item, dict) or item.keys() - {"id", "version", "label", "blocked",
+                                                            "sessions", "module", "active"}
+                    or not ID.fullmatch(item.get("id", "")) or not VERSION.fullmatch(item.get("version", ""))
+                    or not isinstance(item.get("label"), str) or len(item["label"].encode()) > 1024
+                    or type(item.get("blocked")) is not bool or type(item.get("active", False)) is not bool
+                    or type(item.get("sessions", 0)) is not int or item.get("sessions", 0) < 0
+                    or (action == "list_apps" and not MODULE.fullmatch(item.get("module", "")))
+                    or (action == "list_users" and "module" in item)):
+                raise ValueError
+    elif obj.keys() != {"ok"} or type(obj["ok"]) is not bool:
+        raise ValueError
+    return raw
+
+
+def linked(info):
+    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def directories(root):
+    if not root.is_absolute() or ".." in root.parts or root.drive.startswith("\\\\"):
+        raise ValueError
+    incoming, outgoing = root / "in", root / "out"
+    for path in (*reversed(root.parents), root, incoming, outgoing):
+        info = path.lstat()
+        if linked(info) or not stat.S_ISDIR(info.st_mode):
+            raise ValueError
+    if incoming.stat().st_dev != outgoing.stat().st_dev:
+        raise ValueError
+    return incoming, outgoing
+
+
+def publish(path, body):
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".reply-", delete=False) as tmp:
+        tmp.write(body)
+    pending = Path(tmp.name)
+    try:
+        pending.chmod(0o640)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def process(path, outgoing, argv):
+    reply = outgoing / path.name
+    claimed = outgoing / (".claim-" + uuid.uuid4().hex)
+    if linked(info := path.lstat()) or not stat.S_ISREG(info.st_mode):
+        return
+    path.rename(claimed)
+    try:
+        if reply.exists():
+            return
+        body = ERROR
+        try:
+            info = claimed.lstat()
+            if (linked(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or info.st_size > 4096 or not 0 <= time.time() - info.st_mtime <= 4):
+                raise ValueError
+            with claimed.open("rb") as stream:
+                data = stream.read(4097)
+            if len(data) != info.st_size:
+                raise ValueError
+            action = validate(data, path.stem)
+            body = dispatch(argv, data, action)
+        except (OSError, ValueError, TypeError, RecursionError, subprocess.SubprocessError):
+            pass
+        publish(reply, body)
+    finally:
+        claimed.unlink(missing_ok=True)
+
+
+def poll(root, argv):
+    incoming, outgoing = directories(root)
+    for path in outgoing.iterdir():
+        if not (path.name.startswith((".claim-", ".reply-"))
+                or (path.suffix == ".json" and ID.fullmatch(path.stem))):
+            continue
+        try:
+            info = path.lstat()
+            if not linked(info) and stat.S_ISREG(info.st_mode) and time.time() - info.st_mtime >= 60:
+                path.unlink()
+        except FileNotFoundError:
+            continue
+    for path in incoming.iterdir():
+        if path.suffix == ".json" and ID.fullmatch(path.stem):
+            try:
+                process(path, outgoing, argv)
+            except FileNotFoundError:
+                continue
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--directory", required=True, type=Path)
+    parser.add_argument("--database", required=True)
+    parser.add_argument("--container", required=os.name == "nt")
+    parser.add_argument("--user", required=True)
+    args = parser.parse_args()
+    try:
+        if os.name != "nt" and args.container is not None:
+            raise ValueError
+        argv = command(args.database, args.user, args.container)
+        while True:
+            poll(args.directory, argv)
+            time.sleep(0.1)
+    except (OSError, ValueError):
+        raise SystemExit("Broker configuration or queue unavailable.") from None
+
+
+if __name__ == "__main__":
+    main()

@@ -161,7 +161,8 @@ func run() error {
 	}
 	defer pool.Close()
 	if signin {
-		h.signin = &signinService{db: signinDatabase{pool}, policyDir: os.Getenv("UMNIA_AI_POLICY_DIR"), backupDir: os.Getenv("UMNIA_BACKUP_STATUS_DIR")}
+		h.signin = &signinService{db: signinDatabase{pool}, policyDir: os.Getenv("UMNIA_AI_POLICY_DIR"), backupDir: os.Getenv("UMNIA_BACKUP_STATUS_DIR"),
+			managementDir: os.Getenv("UMNIA_MANAGEMENT_DIR")}
 		if accountRecovery {
 			accountPool, err := openDatabase(directory, "umnia_admin_account_redeemer")
 			if err != nil {

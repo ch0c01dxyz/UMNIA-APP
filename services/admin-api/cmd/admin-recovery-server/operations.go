@@ -1,0 +1,207 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+type healthReport struct {
+	At         time.Time `json:"at"`
+	Web        *bool     `json:"web"`
+	API        *bool     `json:"api"`
+	BusinessDB *bool     `json:"business_db"`
+	AdminDB    *bool     `json:"admin_db"`
+	Router     *bool     `json:"router"`
+	Model      string    `json:"model"`
+	Available  *bool     `json:"model_available"`
+	Enabled    *bool     `json:"ai_enabled"`
+	Free       *int64    `json:"disk_free"`
+	Total      int64     `json:"disk_total"`
+}
+
+func readReport(path string, limit int64, value any) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return os.ErrInvalid
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return os.ErrInvalid
+	}
+	return json.Unmarshal(data, value)
+}
+
+func serveHealth(w http.ResponseWriter, dir string) {
+	w.Header().Set("Content-Type", "application/json")
+	var h healthReport
+	if !filepath.IsAbs(dir) || readReport(filepath.Join(dir, "health.json"), 4096, &h) != nil ||
+		h.At.IsZero() || h.At.After(time.Now().Add(time.Minute)) || h.Web == nil || h.API == nil || h.BusinessDB == nil || h.AdminDB == nil ||
+		h.Router == nil || h.Enabled == nil || h.Available == nil || (h.Model != "" && !allowedModel.MatchString(h.Model)) ||
+		h.Free == nil || *h.Free < 0 || h.Total <= 0 || *h.Free > h.Total {
+		unavailable(w)
+		return
+	}
+	json.NewEncoder(w).Encode(h)
+}
+
+var managementID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+var managementVersion = regexp.MustCompile("^[0-9a-f]{32}$")
+var moduleName = regexp.MustCompile("^[a-z][a-z0-9_.-]{0,79}$")
+
+type managementInput struct {
+	Action  string `json:"action"`
+	Target  string `json:"target,omitempty"`
+	Module  string `json:"module,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Version string `json:"version,omitempty"`
+	Search  string `json:"search,omitempty"`
+	Page    int    `json:"page,omitempty"`
+}
+type managementCommand struct {
+	managementInput
+	Actor string `json:"actor"`
+	ID    string `json:"request_id"`
+}
+type managementItem struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Blocked  *bool  `json:"blocked"`
+	Sessions int    `json:"sessions"`
+	Module   string `json:"module"`
+	Active   bool   `json:"active"`
+	Version  string `json:"version"`
+}
+type managementReply struct {
+	Items []managementItem `json:"items"`
+	More  bool             `json:"more"`
+	OK    *bool            `json:"ok,omitempty"`
+	Error bool             `json:"error,omitempty"`
+}
+
+func (in managementInput) valid() bool {
+	if strings.IndexFunc(in.Reason+in.Search, unicode.IsControl) >= 0 {
+		return false
+	}
+	switch in.Action {
+	case "list_users", "list_apps":
+		return in.Page >= 1 && in.Page <= 1000000 && utf8.RuneCountInString(in.Search) <= 128 && in.Target == "" && in.Module == "" && in.Reason == "" && in.Version == ""
+	case "pause_module", "resume_module":
+		if !moduleName.MatchString(in.Module) {
+			return false
+		}
+	case "suspend_user", "resume_user", "revoke_sessions":
+		if in.Module != "" {
+			return false
+		}
+	default:
+		return false
+	}
+	n := utf8.RuneCountInString(strings.TrimSpace(in.Reason))
+	return in.Page == 0 && in.Search == "" && n >= 3 && n <= 256 && managementID.MatchString(in.Target) && managementVersion.MatchString(in.Version)
+}
+
+func (out managementReply) valid(action string) bool {
+	if out.Error {
+		return false
+	}
+	if !strings.HasPrefix(action, "list_") {
+		return out.OK != nil && out.Items == nil
+	}
+	if out.Items == nil || len(out.Items) > 10 || out.OK != nil {
+		return false
+	}
+	for _, item := range out.Items {
+		if !managementID.MatchString(item.ID) || !managementVersion.MatchString(item.Version) || item.Blocked == nil || item.Sessions < 0 ||
+			len(item.Label) > 1024 || (action == "list_apps" && !moduleName.MatchString(item.Module)) || (action == "list_users" && item.Module != "") {
+			return false
+		}
+	}
+	return true
+}
+
+func dispatchManagement(ctx context.Context, dir string, cmd managementCommand) (managementReply, error) {
+	var out managementReply
+	if !filepath.IsAbs(dir) {
+		return out, os.ErrInvalid
+	}
+	data, err := json.Marshal(cmd)
+	if err != nil || len(data) > 4096 {
+		return out, os.ErrInvalid
+	}
+	file, err := os.CreateTemp(filepath.Join(dir, "in"), ".pending-*")
+	if err != nil {
+		return out, err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Chmod(0640)
+	}
+	closeErr := file.Close()
+	if err != nil || closeErr != nil || ctx.Err() != nil {
+		return out, os.ErrInvalid
+	}
+	path := filepath.Join(dir, "in", cmd.ID+".json")
+	if err = os.Rename(file.Name(), path); err != nil {
+		return out, err
+	}
+	defer os.Remove(path)
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return out, ctx.Err()
+		case <-tick.C:
+			err = readReport(filepath.Join(dir, "out", cmd.ID+".json"), 32768, &out)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil || !out.valid(cmd.Action) {
+				return out, os.ErrInvalid
+			}
+			return out, nil
+		}
+	}
+}
+
+func serveManagement(w http.ResponseWriter, r *http.Request, dir, actor string) {
+	var input managementInput
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if r.Method != "POST" || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != "application/json" ||
+		dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || !input.valid() {
+		http.Error(w, "Invalid request", 400)
+		return
+	}
+	var id [16]byte
+	rand.Read(id[:])
+	id[6] = (id[6] & 15) | 64
+	id[8] = (id[8] & 63) | 128
+	cmd := managementCommand{input, actor, fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])}
+	out, err := dispatchManagement(r.Context(), dir, cmd)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	json.NewEncoder(w).Encode(out)
+}

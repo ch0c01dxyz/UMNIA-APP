@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -176,6 +177,11 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if _, err := tx.Exec(
 		`INSERT INTO sessions (subject_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
 		subject, hashToken(token), time.Now().Add(24*time.Hour)); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "U0001" {
+			writeError(w, http.StatusUnauthorized, "email atau password salah")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "sesi gagal dibuat")
 		return
 	}

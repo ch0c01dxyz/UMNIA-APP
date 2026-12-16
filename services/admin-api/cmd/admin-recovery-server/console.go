@@ -30,7 +30,7 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		return
 	}
 	digest := sha256.Sum256([]byte(token))
-	if r.URL.Path == "/console" || (r.Method == "GET" && r.URL.Path == "/auth/console/backups") {
+	if r.URL.Path == "/console" || (r.Method == "GET" && (r.URL.Path == "/auth/console/backups" || r.URL.Path == "/auth/console/health")) {
 		identity, err := s.db.whoami(r.Context(), digest)
 		if err != nil {
 			unavailable(w)
@@ -45,6 +45,10 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 			return
 		}
 		if !normal() {
+			return
+		}
+		if r.URL.Path == "/auth/console/health" {
+			serveHealth(w, s.backupDir)
 			return
 		}
 		if r.URL.Path == "/auth/console/backups" {
@@ -90,7 +94,7 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		return
 	}
 	sessions := r.URL.Path == "/auth/console/other-sessions"
-	if !(sessions && (r.Method == "GET" || r.Method == "POST")) && !(r.Method == "POST" && r.URL.Path == "/auth/console/settings") {
+	if !(sessions && (r.Method == "GET" || r.Method == "POST")) && !(r.Method == "POST" && (r.URL.Path == "/auth/console/settings" || r.URL.Path == "/auth/console/manage")) {
 		http.NotFound(w, r)
 		return
 	}
@@ -103,6 +107,26 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		}
 		hashed := sha256.Sum256([]byte(csrf))
 		proof = hashed[:]
+	}
+	if r.URL.Path == "/auth/console/manage" {
+		identity, err := s.db.whoami(r.Context(), digest)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		if identity == nil {
+			http.Error(w, "Unauthorized", 401)
+			return
+		}
+		if identity.Role != "PLATFORM_OWNER" || !managementID.MatchString(identity.PrincipalID) {
+			denied(w)
+			return
+		}
+		if !normal() {
+			return
+		}
+		serveManagement(w, r, s.managementDir, identity.PrincipalID)
+		return
 	}
 	if sessions {
 		count, err := store.otherSessions(r.Context(), digest, proof)

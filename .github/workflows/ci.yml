@@ -483,6 +483,14 @@ jobs:
             -f services/business-api/migrations/028_price_retirement.sql \
             -f services/business-api/migrations/029_workspace_staff.sql \
             -f services/business-api/migrations/030_workspace_backup.sql
+      - name: Exercise optional local Admin controls on the disposable business database
+        run: |
+          python3 -B scripts/test_umnia_management_broker.py
+          export PGPASSWORD=ci-bootstrap-only
+          psql -X -h localhost -U postgres -d umnia_e2e -v ON_ERROR_STOP=1 -1 \
+            -f services/business-api/operations/management.sql
+          psql -X -h localhost -U postgres -d umnia_e2e -v ON_ERROR_STOP=1 \
+            -f services/business-api/operations/management_test.sql
       - name: Build + start business-api
         run: |
           go build -o /tmp/umnia-business-api .

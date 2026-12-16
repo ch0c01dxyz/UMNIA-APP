@@ -49,7 +49,9 @@
           <a href="#ai" data-section="ai">AI Sandbox &amp; router</a>
           <a href="#host" data-section="host">Audit host</a>
           <a href="#operators" data-section="operators">Admin dan operator</a>
-          <a href="#business" data-section="business">Pengaturan Usaha</a>
+          <a href="#users" data-section="users">Pengguna UMNIA</a>
+          <a href="#business" data-section="business">Aplikasi Usaha</a>
+          <a href="#health" data-section="health">Kesehatan layanan</a>
         </nav>
         <p class="sidebar-note">
           Konsol ini hanya dapat dibuka dari host lokal melalui HTTPS.
@@ -82,6 +84,8 @@
               ><small id="ai-summary">Router lokal</small>
             </article>
           </div>
+          <p role="status" id="backup-alert"></p>
+          <a href="#health" id="health-alert"></a>
           <div class="quick-grid">
             <a class="quick" href="#backup" data-section="backup"
               ><b>Cadangan &amp; pemulihan</b
@@ -473,14 +477,84 @@
             <p id="operator-status" role="status"></p>
           </article>
         </section>
+        <section id="health" class="section">
+          <div class="eyebrow">Pantauan lokal</div>
+          <h2>Kesehatan layanan</h2>
+          <article class="panel">
+            <div class="panel-heading">
+              <h3 id="health-time">Menunggu laporan</h3>
+              <button id="health-refresh" class="button secondary">Muat ulang</button>
+            </div>
+            <p role="status" id="health-note"></p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Layanan</th><th>Kondisi terakhir</th><th>Keterangan</th></tr></thead>
+                <tbody id="health-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+        <section id="users" class="section">
+          <div class="eyebrow">Aplikasi UMNIA</div>
+          <h2>Pengguna UMNIA</h2>
+          <p class="lead">Kelola akses pengguna ke seluruh Usaha mereka. Pemilik tetap mengatur peran pegawai di menu Anggota.</p>
+          <article class="panel">
+            <form id="users-search" class="form-grid">
+              <label>Alamat email<input name="query" type="search" maxlength="128" /></label>
+              <button class="button secondary">Cari atau muat ulang</button>
+            </form>
+            <p role="status" id="users-notice"></p>
+            <div class="table-wrap">
+              <table class="operator-table">
+                <thead><tr><th>Pengguna</th><th>Akses</th><th>Sesi aktif</th><th>Tindakan</th></tr></thead>
+                <tbody id="users-body"></tbody>
+              </table>
+            </div>
+            <div class="panel-heading">
+              <button id="users-prev" class="button secondary" disabled>Sebelumnya</button>
+              <span id="users-page"></span>
+              <button id="users-next" class="button secondary" disabled>Berikutnya</button>
+            </div>
+          </article>
+          <form class="panel" id="users-confirm" hidden>
+            <h3></h3><p></p>
+            <label>Alasan tindakan untuk catatan audit
+              <input name="reason" minlength="3" maxlength="256" required autocomplete="off" />
+            </label>
+            <button type="submit" class="button">Konfirmasi</button>
+            <button type="button" class="button secondary">Batal</button>
+          </form>
+        </section>
         <section id="business" class="section">
-          <div class="eyebrow">Pengaturan Usaha</div>
-          <h2>Pengaturan untuk Pemilik</h2>
-          <p class="lead">
-            Masuk ke aplikasi UMNIA dengan akun Usaha. Pilih Usaha Anda, lalu
-            buka Anggota untuk mengelola akses pegawai atau Modul untuk mengatur
-            fitur usaha.
-          </p>
+          <div class="eyebrow">Aplikasi UMNIA</div>
+          <h2>Aplikasi Usaha</h2>
+          <p class="lead">Jeda transaksi per modul tanpa menghapus riwayat. Pemilik tetap menentukan modul yang digunakan dari pilihan yang tersedia.</p>
+          <article class="panel">
+            <form id="business-search" class="form-grid">
+              <label>Nama Usaha atau kode modul<input name="query" type="search" maxlength="128" /></label>
+              <button class="button secondary">Cari atau muat ulang</button>
+            </form>
+            <p role="status" id="business-notice"></p>
+            <div class="table-wrap">
+              <table class="operator-table">
+                <thead><tr><th>Usaha</th><th>Modul</th><th>Status</th><th>Tindakan</th></tr></thead>
+                <tbody id="business-body"></tbody>
+              </table>
+            </div>
+            <div class="panel-heading">
+              <button id="business-prev" class="button secondary" disabled>Sebelumnya</button>
+              <span id="business-page"></span>
+              <button id="business-next" class="button secondary" disabled>Berikutnya</button>
+            </div>
+          </article>
+          <form class="panel" id="business-confirm" hidden>
+            <h3></h3><p></p>
+            <label>Alasan tindakan untuk catatan audit
+              <input name="reason" minlength="3" maxlength="256" required autocomplete="off" />
+            </label>
+            <button type="submit" class="button">Konfirmasi</button>
+            <button type="button" class="button secondary">Batal</button>
+          </form>
         </section>
       </main>
     </div>

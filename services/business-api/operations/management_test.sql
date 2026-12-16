@@ -37,7 +37,7 @@ BEGIN
     row_data := umnia_management.dispatch(base || jsonb_build_object('action','list_users','request_id',gen_random_uuid(),'search','page.invalid'));
     ASSERT jsonb_array_length(row_data->'items')=10 AND (row_data->>'more')::boolean;
     row_data := umnia_management.dispatch(users || jsonb_build_object('request_id',gen_random_uuid()))#>'{items,0}';
-    ASSERT row_data->>'sessions'='1' AND row_data-ARRAY['id','label','sessions','blocked','version']='{}'::jsonb;
+    ASSERT row_data->>'sessions'='1' AND row_data-ARRAY['id','label','sessions','blocked','version','vip','vip_until','vip_revision']='{}'::jsonb;
     cmd := base || jsonb_build_object('request_id',gen_random_uuid(),'action','suspend_user','target',row_data->>'id',
         'version',row_data->>'version','reason','QA case');
     ASSERT umnia_management.dispatch(cmd)='{"ok":true}';
@@ -127,4 +127,62 @@ BEGIN
     ASSERT EXISTS (SELECT FROM module_installations WHERE workspace_id=current_setting('app.current_workspace_id')::uuid AND status='active');
 END
 $verify$;
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+CREATE FUNCTION pg_temp.shop(op text, data jsonb, subject uuid) RETURNS jsonb LANGUAGE sql AS $$
+    SELECT umnia_management.dispatch(jsonb_build_object('actor',current_setting('qa.actor'),'request_id',gen_random_uuid(),
+      'reason','QA commerce','action',op,'target',subject,'payload',data))
+$$;
+DO $billing$
+DECLARE
+ u uuid:=current_setting('app.current_subject_id')::uuid;
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ today date:=(now() AT TIME ZONE 'Asia/Jakarta')::date;
+ payment jsonb;
+BEGIN
+ ASSERT pg_temp.shop('register_module','{"module":"salon.basic","label":"Salon","release":"1.0.0","description":"Contoh salon"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('register_module','{"module":"salon.basic","label":"Salon","release":"2.0.0","description":"Contoh salon"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('store','{"kind":"catalog"}',u)->'records' @> '[{"module":"salon.basic","enabled":false}]';
+ ASSERT pg_temp.shop('create_offer','{"kind":"level","code":"GOLD","label":"Emas"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('create_offer','{"kind":"plan","code":"SPECIAL","label":"Emas stok","module":"inventory.basic","price":"10000","unit":"month","duration":"1","tier":"GOLD"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('create_offer','{"kind":"qris","code":"QR01","label":"QRIS QA","destination":"Merchant QA","key_ref":"UMNIA_PAY_QA","webhook":"https://qa.invalid/event","callback":"https://qa.invalid/return"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('create_offer','{"kind":"qris","code":"QR02","label":"QRIS QA","destination":"Merchant QA","key_ref":"raw-secret"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('create_offer','{"kind":"bank","code":"BANK","label":"Bank QA","destination":"Rekening QA"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('create_offer',jsonb_build_object('kind','voucher','code','TEST','label','Potongan','percent',10,'quota',1,'starts',today,'ends',today),u)='{"ok":true}';
+ payment:=jsonb_build_object('workspace',w,'reference','TX-1',
+    'id',pg_temp.shop('store','{"kind":"plan"}',u)#>>'{records,0,id}',
+    'channel',pg_temp.shop('store','{"kind":"bank"}',u)#>>'{records,0,id}',
+    'promo',pg_temp.shop('store','{"kind":"voucher"}',u)#>>'{records,0,id}');
+ ASSERT pg_temp.shop('quote',payment,u)='{"ok":false}';
+ ASSERT pg_temp.shop('set_vip',jsonb_build_object('tier','GOLD','ends',today,'revision','initial'),u)='{"ok":true}';
+ ASSERT umnia_management.dispatch(jsonb_build_object('action','pause_module','request_id',gen_random_uuid(),'actor',current_setting('qa.actor'),
+    'target',w,'module','inventory.basic','reason','QA test','version',repeat('a',32)))='{"ok":false}';
+ ASSERT pg_temp.shop('quote',payment,u)#>>'{records,0,amount}'='9000';
+ payment:=payment||jsonb_build_object('revision',pg_temp.shop('quote',payment,u)#>>'{records,0,revision}');
+ ASSERT pg_temp.shop('pay',payment||'{"amount":"9999"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('pay',payment||'{"amount":"9000"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('pay',payment||'{"amount":"9000","reference":"TX-2"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('quote',payment,u)='{"ok":false}';
+ payment:=payment-'promo';
+ payment:=payment||jsonb_build_object('revision',pg_temp.shop('quote',payment,u)#>>'{records,0,revision}');
+ ASSERT pg_temp.shop('pay',(payment-'promo')||'{"amount":"10000"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('store','{"kind":"receipts"}',u)#>>'{records,0,reference}'='TX-1';
+ ASSERT pg_temp.shop('pay',payment||'{"amount":"10000","reference":"TX-2"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('pay',payment||'{"amount":"10000","reference":"TX-3"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('set_vip','{"tier":"","revision":"initial"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('set_vip',jsonb_build_object('tier','','revision',umnia_management.dispatch(jsonb_build_object('action','list_users','request_id',gen_random_uuid(),'actor',current_setting('qa.actor'),'search','subject@qa.invalid'))#>>'{items,0,vip_revision}'),u)='{"ok":true}';
+
+ ASSERT pg_temp.shop('quote',payment-'promo',u)='{"ok":false}';
+END
+$billing$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+SELECT 1 / count(*) FROM module_entitlements WHERE module_id='inventory.basic';
+RESET SESSION AUTHORIZATION;
+UPDATE umnia_management.receipts SET valid_until=now()-interval '1 day';
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ BEGIN
+ ASSERT NOT EXISTS(SELECT FROM module_entitlements WHERE module_id='inventory.basic');
+ ASSERT EXISTS(SELECT FROM module_entitlements WHERE module_id='rental.basic');
+END $$;
+RESET SESSION AUTHORIZATION;
 ROLLBACK;

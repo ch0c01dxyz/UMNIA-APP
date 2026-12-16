@@ -15,6 +15,7 @@ ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MODULE = re.compile(r"[a-z][a-z0-9_.-]{0,79}")
 VERSION = re.compile(r"[0-9a-f]{32}")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+SHOP = {"register_module", "store", "quote", "pay", "set_vip", "create_offer", "toggle_offer"}
 LISTS = {"list_users", "list_apps"}
 USERS = {"suspend_user", "resume_user", "revoke_sessions"}
 MODULES = {"pause_module", "resume_module"}
@@ -32,12 +33,24 @@ def validate(data, request_id):
     req = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
     if not isinstance(req, dict) or req.get("request_id") != request_id:
         raise ValueError
+    if isinstance(req.get("action"), str) and req["action"] in SHOP:
+        data = req.pop("payload", None)
+        if not isinstance(data, dict) or not data or any(not isinstance(v, str) or CONTROL.search(v) or len(v.encode())>512 for v in data.values()):
+            raise ValueError
+        if req.keys() - {"action","actor","request_id","reason","target"}:
+            raise ValueError
     for key, value in req.items():
         if key != "page" and (not isinstance(value, str) or CONTROL.search(value)):
             raise ValueError
     if not ID.fullmatch(req.get("actor", "")):
         raise ValueError
     action = req.get("action")
+    if action in SHOP:
+        if ("target" in req or action in {"pay","quote","set_vip"}) and not ID.fullmatch(req.get("target", "")):
+            raise ValueError
+        if action not in {"store","quote"} and not 3 <= len(req.get("reason","").strip()) <= 256:
+            raise ValueError
+        return action
     fields = req.keys() - {"actor", "request_id", "action"}
     if action in LISTS:
         page = req.get("page")
@@ -78,13 +91,17 @@ def dispatch(argv, data, action):
     obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
     if not isinstance(obj, dict):
         raise ValueError
-    if action in LISTS:
+    if action in {"store","quote"} and "records" in obj:
+        if (obj.keys() - {"records","more"} or type(obj.get("more",False)) is not bool
+                or not isinstance(obj["records"],list) or len(obj["records"])>10):
+            raise ValueError
+    elif action in LISTS:
         if (obj.keys() != {"items", "more"} or type(obj["more"]) is not bool
                 or not isinstance(obj["items"], list) or len(obj["items"]) > 10):
             raise ValueError
         for item in obj["items"]:
             if (not isinstance(item, dict) or item.keys() - {"id", "version", "label", "blocked",
-                                                            "sessions", "module", "active"}
+                                                            "sessions", "module", "active", "vip", "vip_until", "vip_revision", "updated", "expires"}
                     or not ID.fullmatch(item.get("id", "")) or not VERSION.fullmatch(item.get("version", ""))
                     or not isinstance(item.get("label"), str) or len(item["label"].encode()) > 1024
                     or type(item.get("blocked")) is not bool or type(item.get("active", False)) is not bool

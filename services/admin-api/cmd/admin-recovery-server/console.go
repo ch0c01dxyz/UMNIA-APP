@@ -47,6 +47,10 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		if !normal() {
 			return
 		}
+		if identity.Role == "BILLING_STAFF" && r.URL.Path != "/console" {
+			denied(w)
+			return
+		}
 		if r.URL.Path == "/auth/console/health" {
 			serveHealth(w, s.backupDir)
 			return
@@ -118,14 +122,14 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 			http.Error(w, "Unauthorized", 401)
 			return
 		}
-		if identity.Role != "PLATFORM_OWNER" || !managementID.MatchString(identity.PrincipalID) {
+		if (identity.Role != "PLATFORM_OWNER" && identity.Role != "BILLING_STAFF") || !managementID.MatchString(identity.PrincipalID) {
 			denied(w)
 			return
 		}
 		if !normal() {
 			return
 		}
-		serveManagement(w, r, s.managementDir, identity.PrincipalID)
+		serveManagement(w, r, s.managementDir, identity.PrincipalID, identity.Role)
 		return
 	}
 	if sessions {

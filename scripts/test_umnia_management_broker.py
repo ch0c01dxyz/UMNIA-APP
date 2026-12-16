@@ -62,6 +62,19 @@ class BrokerTest(unittest.TestCase):
         broker.poll(self.root, self.argv)
         self.assertFalse(self.output.exists())
 
+    def test_commerce(self):
+        del self.req["page"]
+        self.req.update(action="store", payload={"kind":"catalog","page":"1"})
+        self.run_db.return_value.stdout=b'{"records":[],"more":false}'
+        self.assertEqual(self.submit(), {"records":[], "more":False})
+        self.req.update(action="register_module", reason="QA review", payload={"module":"salon.basic"})
+        self.run_db.return_value.stdout=b'{"ok":true}'
+        self.assertEqual(self.submit(), {"ok":True})
+        self.req.update(action="pay")
+        self.assertEqual(self.submit(), {"error":True})
+        self.req.update(target=self.rid,payload={"amount":"9000","revision":"a"*32})
+        self.assertEqual(self.submit(), {"ok":True})
+
     def test_actions(self):
         self.run_db.return_value.stdout = b'{"items":[],"more":false}'
         self.req["action"] = "list_apps"

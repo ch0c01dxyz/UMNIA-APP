@@ -57,6 +57,10 @@ func TestManagement(t *testing.T) {
 	post(token, randomToken(), list, 403)
 	db.role = "STAFF"
 	post(token, proof, list, 403)
+	db.role = "BILLING_STAFF"
+	post(token, proof, `{"action":"list_apps","page":1}`, 403)
+	post(token, proof, `{"action":"create_offer","reason":"staff","payload":{"kind":"level"}}`, 403)
+	post(token, proof, `{"action":"store","payload":{"api_key":"forbidden"}}`, 400)
 	db.role = "PLATFORM_OWNER"
 	for _, body := range []string{list + list, `{"action":"list_apps","page":0}`, `{"action":"list_users","page":1,"actor":"spoof"}`, `{"action":"suspend_user"}`} {
 		post(token, proof, body, 400)

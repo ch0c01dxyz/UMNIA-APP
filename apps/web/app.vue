@@ -37,9 +37,11 @@ async function refreshStockMenu() {
     if (request === stockRequest && route.path !== home.value) stockVisible.value = false
   }
 }
-const navigation = computed(() => workspaceBase.value
+const navigation = computed(() => [...(workspaceBase.value
   ? destinations.filter(([slug]) => slug !== 'inventory' || stockVisible.value).map(([slug,label,icon]) => ({to:`${workspaceBase.value}/${slug}`, label, icon}))
-  : [{to: authed.value ? '/workspaces' : '/', label: authed.value ? 'Daftar usaha' : 'Beranda', icon:destinations[0][2]}])
+  : [{to: authed.value ? '/workspaces' : '/', label: authed.value ? 'Daftar usaha' : 'Beranda', icon:destinations[0][2]}]),
+  { to: workspaceBase.value + '/panduan', label: 'Panduan & API', icon: 'M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21' }
+])
 const section = computed(() => navigation.value.find(link => link.to === route.path)?.label ??
   ({'rental-payments':'Pembayaran', 'rental-prices':'Penawaran harga', 'rental-custody':'Serah terima', 'rental-settings':'Pengaturan denda'}[route.path.split('/')[3] as string] ?? 'Usaha'))
 function toggleMenu() {

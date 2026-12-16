@@ -55,10 +55,10 @@ negative connections. Set UMNIA_MANAGEMENT_DIR on the local sign-in service to
 the queue root. Verify the sign-in account cannot write replies or read the passfile.
 Stop submissions and drain the queue before maintenance. Never replay queued files.
 
-Only a PLATFORM_OWNER can list business identities, terminate sessions, suspend
+Only a PLATFORM_OWNER can terminate sessions, suspend
 an identity across all businesses, or pause an existing grant per business.
 An in-flight request can finish. A pause preserves history and installation state.
-Rental and payment writes belong to separate modules. No new paid grant is issued.
+Rental and payment writes belong to separate modules. Legacy grants remain unchanged.
 Check umnia_management.audit for the actor, action, reason and result using the
 business bootstrap account. Treat reasons as sensitive. Never include credentials.
 
@@ -69,3 +69,34 @@ restore or migration replay and provision the dedicated broker separately. Check
 controls and audit before allowing traffic. Restoring a previous backup can revert
 recent suspensions. Reconcile access changes and invalidate restored sessions
 before reopening. Module archives must never import platform controls.
+
+## Staff and subscriptions
+
+Apply all Admin migrations through 029 before enabling staff enrollment. Upgrade
+the API and broker with the business management installer in a maintenance window.
+Never run older Admin SQL routines against staff accounts. Migrating backwards
+can remove the role restriction. Stop sign-in before restoring an older database
+and verify effective account roles and revoked sessions before reopening.
+
+A PLATFORM_OWNER can submit a billing-only enrollment request. The physical
+enrollment procedure stays mandatory. BILLING_STAFF may read the user list,
+look up options, review receipts, set VIP membership and record manual payments.
+A recovery operator requires a separate staff identity. Use a dedicated account
+per staff member. Block the account when access ends. Do not share keys.
+
+The catalog supports preview metadata only. A release needs working application
+code, simulation, backup and authorization before inclusion in the sellable list.
+Prices and promotions are immutable apart from availability. Retire an old code
+before replacing it. VIP is personal to the business owner, verified at purchase.
+One percentage promotion applies per transaction, rounded to whole rupiah.
+Voucher quota is global. Dates are inclusive in Asia/Jakarta. Subscription access
+ends at the exact timestamp. An extension begins at the later of payment time
+or current expiry. Existing non-subscription grants cannot be overwritten.
+Never retry a timed-out payment without reviewing its reference in receipts.
+Audit the actor via request_id on vip_changes or id on receipts and audit.
+Restore the full management schema, including payment and VIP history.
+
+Each bank account or QRIS merchant has a separate configuration. Store a secret
+variable name only. Do not put credentials in URLs, audit reasons or descriptions.
+These profiles support manual reconciliation. No outbound calls, signature
+verification or automatic settlement occur without a provider integration.

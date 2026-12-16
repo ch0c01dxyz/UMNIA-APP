@@ -2,7 +2,7 @@
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
 type SandboxCase = { id: string, title: string, description: string }
-type Sandbox = { configured: boolean, owner: boolean, cases: SandboxCase[] }
+type Sandbox = { configured: boolean, owner: boolean, can_manage_ai: boolean, cases: SandboxCase[] }
 const route = useRoute()
 const session = useNuxtApp().$session ?? null
 const state = shallowRef<Sandbox | null>(null)
@@ -13,6 +13,8 @@ const running = ref(false)
 const error = ref('')
 const suggestions = ref<string[]>([])
 const reload = ref(0)
+const updated = ref(false)
+watch([() => route.params.id, () => session?.token.value], () => { updated.value = false })
 const path = computed(() => `/api/workspaces/${route.params.id}/ai-sandbox`)
 let generation = 0
 useHead({ title: 'Asisten AI — UMNIA' })
@@ -65,7 +67,9 @@ async function ask() {
   <main id="konten" class="page sandbox">
     <nav class="page-nav" aria-label="Navigasi usaha"><NuxtLink :to="`/workspaces/${route.params.id}/modules`">Kembali ke usaha</NuxtLink></nav>
     <h1>Asisten AI</h1>
-    <WorkspaceChat />
+    <AiSettings v-if="state?.can_manage_ai" @saved="updated = true; reload++" />
+    <p v-if="updated" role="status">Pengaturan AI tersimpan untuk Usaha ini.</p>
+    <WorkspaceChat :key="reload" />
     <h2>AI Sandbox</h2>
     <p class="tagline">Coba cara AI membantu memeriksa barang sewa dengan data latihan.</p>
     <p v-if="loading" role="status">Memuat contoh latihan…</p>

@@ -34,7 +34,7 @@ var archiveGroups = map[string][]string{
 	"spa.standard":     strings.Fields(""),
 }
 var archiveOrder = []string{"core.data", "rental.basic", "inventory.basic", "finance.basic"}
-var archiveProtected = map[string]bool{"module_entitlements": true, "module_installations": true, "staff_invites": true, "workspace_memberships": true, "membership_roles": true, "audit_events": true, "operator_audit_events": true}
+var archiveProtected = map[string]bool{"workspace_ai_settings": true, "module_entitlements": true, "module_installations": true, "staff_invites": true, "workspace_memberships": true, "membership_roles": true, "audit_events": true, "operator_audit_events": true}
 var archiveLabels = map[string]string{"all.data": "Semua data usaha", "core.data": "Pelanggan dan barang", "rental.basic": "Persewaan sederhana", "inventory.basic": "Stok sederhana", "finance.basic": "Keuangan sederhana", "finance.advanced": "Keuangan lanjutan", "spa.standard": "Spa"}
 
 type archiveEnvelope struct {

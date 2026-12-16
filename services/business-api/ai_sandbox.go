@@ -126,6 +126,10 @@ func (cfg managedSandbox) complete(ctx context.Context, prompt string, budget in
 
 func (cfg managedSandbox) completeMessages(ctx context.Context, messages []map[string]string, budget int) ([]byte, error) {
 	payload := map[string]any{"model": cfg.model, "stream": false, "max_tokens": budget, "messages": messages}
+	if cfg.endpoint == openAIEndpoint {
+		delete(payload, "max_tokens")
+		payload["max_completion_tokens"] = budget
+	}
 	if cfg.model == defaultSandboxModel {
 		payload["thinking"] = map[string]string{"type": "disabled"}
 	}
@@ -187,11 +191,11 @@ func writeGatewayError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errModelFormat):
 		writeError(w, 502, "Jawaban model belum dapat ditampilkan. Coba kembali.")
 	case errors.As(err, &code) && (code == 401 || code == 403):
-		writeError(w, 503, "Router menolak kredensial layanan AI. Hubungi pengelola.")
+		writeError(w, 503, "Penyedia AI menolak kredensial layanan AI. Hubungi pengelola.")
 	case errors.As(err, &code) && code == 429:
-		writeError(w, 429, "Router AI sedang membatasi permintaan. Coba lagi sebentar.")
+		writeError(w, 429, "Penyedia AI sedang membatasi permintaan. Coba lagi sebentar.")
 	default:
-		writeError(w, 502, "Router AI belum dapat menyelesaikan permintaan. Coba kembali.")
+		writeError(w, 502, "Penyedia AI belum dapat menyelesaikan permintaan. Coba kembali.")
 	}
 }
 
@@ -254,20 +258,20 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "Akses usaha belum dapat diperiksa.")
 		return
 	}
-	cfg, configured := sandboxConfig(id)
+	cfg, configured, _ := workspaceAI(r.Context(), tx, id)
 	if r.Method == http.MethodGet {
 		modules, err := availableSimulationModules(r.Context(), tx, id, subject)
 		if err != nil {
 			writeError(w, 500, "Modul simulasi belum dapat dibaca.")
 			return
 		}
-		var manageData, inviteMembers bool
-		err = tx.QueryRowContext(r.Context(), "SELECT app.has_permission($1,$2,'manage_business_data'), app.has_permission($1,$2,'invite_members')", id, subject).Scan(&manageData, &inviteMembers)
+		var manageData, inviteMembers, manageAI bool
+		err = tx.QueryRowContext(r.Context(), "SELECT app.has_permission($1,$2,'manage_business_data'), app.has_permission($1,$2,'invite_members'), app.can_manage_ai($1)", id, subject).Scan(&manageData, &inviteMembers, &manageAI)
 		if err != nil {
 			writeError(w, 500, "Akses pelatihan belum dapat diperiksa.")
 			return
 		}
-		writeJSON(w, 200, map[string]any{"can_manage_data": manageData, "can_invite_members": inviteMembers, "workspace_id": id, "workspace_name": workspaceName, "simulation_modules": modules, "configured": configured, "owner": owner == subject, "cases": sandboxCases})
+		writeJSON(w, 200, map[string]any{"can_manage_ai": manageAI, "can_manage_data": manageData, "can_invite_members": inviteMembers, "workspace_id": id, "workspace_name": workspaceName, "simulation_modules": modules, "configured": configured, "owner": owner == subject, "cases": sandboxCases})
 		return
 	}
 	if owner != subject {
@@ -323,7 +327,7 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !configured {
-		writeError(w, 503, "Pengelola layanan belum mengaktifkan model AI untuk usaha ini.")
+		writeError(w, 503, "AI belum tersedia. Minta Pemilik atau Pengelola memeriksa Pengaturan AI.")
 		return
 	}
 	select {

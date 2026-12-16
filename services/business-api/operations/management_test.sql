@@ -17,6 +17,10 @@ INSERT INTO module_entitlements(workspace_id,module_id,version,granted_by,source
 INSERT INTO module_installations(workspace_id,module_id,version,status)
     VALUES(:'ws','rental.basic','0.1.0','active');
 
+INSERT INTO audit_events(workspace_id,actor_subject_id,action,created_at)
+    VALUES (:'ws',:'subject','rental_contract_created',now()),(:'ws',:'subject','rental_handed_over',now()),
+           (:'ws',:'subject','rental_contract_created',now()-interval '10 days'),(:'ws',:'subject','ignore_me',now());
+
 SET LOCAL app.current_subject_id=:'subject';
 SET LOCAL app.current_workspace_id=:'ws';
 SET LOCAL qa.actor=:'actor';
@@ -30,6 +34,14 @@ DECLARE
     row_data jsonb;
     cmd jsonb;
 BEGIN
+    ASSERT NOT has_any_column_privilege(current_user,'public.audit_events','SELECT');
+    ASSERT NOT has_column_privilege('umnia_management_exec','public.audit_events','details','SELECT');
+    row_data := umnia_management.dispatch(base || jsonb_build_object('action','analytics','days',7,'request_id',gen_random_uuid()));
+    ASSERT row_data->'usage' @> '[{"category":"rental.basic","feature":"","events":2,"businesses":1},
+        {"category":"rental.basic","feature":"rental_contract_created","events":1,"businesses":1}]'::jsonb;
+    ASSERT row_data::text NOT LIKE '%ignore_me%';
+    row_data := umnia_management.dispatch(base || jsonb_build_object('action','analytics','days',30,'request_id',gen_random_uuid()));
+    ASSERT row_data->'usage' @> '[{"category":"rental.basic","feature":"","events":3,"businesses":1}]'::jsonb;
     ASSERT NOT has_table_privilege(current_user,'public.identity_subjects','SELECT');
     ASSERT NOT has_table_privilege(current_user,'umnia_management.audit','SELECT');
     ASSERT NOT has_table_privilege(current_user,'umnia_management.controls','UPDATE');

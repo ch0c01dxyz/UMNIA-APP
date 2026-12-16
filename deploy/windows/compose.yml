@@ -187,11 +187,18 @@ services:
       - /migrations/024_rental_exchanges.sql
       - -f
       - /migrations/025_rental_late_charges.sql
+      - -f
       - /migrations/026_customer_deposit_adjustments.sql
+      - -f
       - /migrations/027_master_data_maintenance.sql
+      - -f
       - /migrations/028_price_retirement.sql
+      - -f
       - /migrations/029_workspace_staff.sql
+      - -f
       - /migrations/030_workspace_backup.sql
+      - -f
+      - /migrations/031_ai_settings.sql
     depends_on:
       postgres-business:
         condition: service_healthy
@@ -227,6 +234,7 @@ services:
       UMNIA_WORKSPACE_BACKUP_KEY: ${UMNIA_WORKSPACE_BACKUP_KEY:-}
       UMNIA_WORKSPACE_BACKUP_DATABASE_URL: ${UMNIA_WORKSPACE_BACKUP_DATABASE_URL:-}
       UMNIA_AI_ROUTER_KEY: ${UMNIA_AI_ROUTER_KEY:-}
+      UMNIA_BYOK_MASTER_KEY: ${UMNIA_BYOK_MASTER_KEY:-}
       UMNIA_AI_MODEL: ${UMNIA_AI_MODEL:-}
       BUSINESS_DATABASE_URL: postgres://umnia_business:${UMNIA_BUSINESS_DB_PASSWORD:-umnia-dev-only}@postgres-business:5432/umnia_business?sslmode=disable
       STORAGE_ENDPOINT: http://rustfs:9000

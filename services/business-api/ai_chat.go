@@ -252,6 +252,7 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Message string   `json:"message"`
+		Route   string   `json:"route"`
 		History []string `json:"history"`
 	}
 	if r.Method == "POST" {
@@ -283,14 +284,18 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeChatAccessError(w, err)
 		return
 	}
-	cfg, configured := sandboxConfig(ws)
+	cfg, configured, route := workspaceAI(ctx, tx, ws)
 	if r.Method == "GET" {
 		manage, err := s.hasPermission(tx, ws, subject, "manage_business_data")
 		if err != nil {
 			writeChatAccessError(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"configured": configured, "sources": sources, "can_manage_data": manage})
+		writeJSON(w, 200, map[string]any{"route": route, "configured": configured, "sources": sources, "can_manage_data": manage})
+		return
+	}
+	if input.Route != route {
+		writeError(w, 409, "Layanan AI berubah. Muat ulang halaman sebelum melanjutkan percakapan.")
 		return
 	}
 	if !configured {

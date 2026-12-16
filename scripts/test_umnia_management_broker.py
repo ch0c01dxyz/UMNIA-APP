@@ -38,6 +38,20 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(list(self.output.parent.iterdir()), [self.output])
         return json.loads(self.output.read_bytes())
 
+    def test_analytics(self):
+        del self.req["page"]
+        self.req.update(action="analytics", days=30)
+        item = dict(category="ai", feature="", events=4, businesses=2)
+        reply = dict(usage=[item])
+        self.run_db.return_value.stdout = json.dumps(reply).encode()
+        self.assertEqual(self.submit(), reply)
+        self.req["days"] = 0
+        self.assertEqual(self.submit(), {"error": True})
+        self.req["days"] = 7
+        item["workspace_id"] = self.rid
+        self.run_db.return_value.stdout = json.dumps(reply).encode()
+        self.assertEqual(self.submit(), {"error": True})
+
     def test_transport(self):
         self.req["search"] = "Nur' Aini"
         reply = dict(items=[dict(id=self.rid, label="Nur", version="a"*32,

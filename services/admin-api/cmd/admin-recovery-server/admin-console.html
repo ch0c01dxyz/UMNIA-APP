@@ -51,6 +51,7 @@
           <a href="#host" data-section="host">Audit host</a>
           <a href="#operators" data-section="operators">Admin dan operator</a>
           <a href="#users" data-section="users">Pengguna UMNIA</a>
+          <a href="#analytics" data-section="analytics">Analytics</a>
           <a href="#business" data-section="business">Aplikasi Usaha</a>
           <a href="#commerce" data-section="commerce">Harga &amp; Promo</a>
           <a href="#gateway" data-section="gateway">Payment Gateway</a>
@@ -141,6 +142,11 @@
               <li>Berikan nama Usaha, nama modul dan pesan kesalahan melalui jalur internal. Jangan menyertakan kata sandi, kode, cookie, data pelanggan atau bukti pembayaran lengkap.</li>
               <li>Sesudah akses diperbaiki, masuk kembali lalu buka menu yang sama. Periksa riwayat sebelum mengulangi transaksi.</li>
             </ol>
+          </details>
+          <details class="panel" data-guide="admin">
+            <summary class="quick"><b>Analytics penggunaan UMNIA</b><span>Modul dan fitur yang paling sering dipakai</span></summary>
+            <p>Buka <a href="#analytics">Analytics</a>, pilih periode lalu bandingkan jumlah aktivitas dengan jumlah Usaha. Satu Usaha dapat memakai banyak fitur sehingga jumlah Usaha per fitur tidak dapat dijumlahkan.</p>
+            <p>Khusus Admin utama. Kirim <code>POST /auth/console/manage</code> dengan sesi dan token CSRF, misalnya <code>{"action":"analytics","days":30}</code>. Pilih 7, 30 atau 90 hari terakhir. Daftar usage memuat category, feature, events dan businesses. Feature kosong menandai total kelompok. Jika tidak ada aktivitas, usage dapat tidak muncul.</p>
           </details>
           <details class="panel" data-guide="admin">
             <summary class="quick"><b>Kelola pengguna dan aplikasi Usaha</b><span>Akhiri sesi, tangguhkan akun, atau jeda modul</span></summary>
@@ -631,6 +637,37 @@
               </table>
             </div>
             <p id="operator-status" role="status"></p>
+          </article>
+        </section>
+        <section id="analytics" class="section">
+          <div class="eyebrow">Analytics</div>
+          <h2>Penggunaan UMNIA</h2>
+          <p class="lead">Lihat modul dan fitur yang paling sering dipakai di seluruh Usaha.</p>
+          <article class="panel">
+            <div class="panel-heading">
+              <label>Periode<select id="analytics-days">
+                <option value="7">7 hari terakhir</option>
+                <option value="30" selected>30 hari terakhir</option>
+                <option value="90">90 hari terakhir</option>
+              </select></label>
+              <button class="button secondary" id="analytics-refresh">Muat ulang</button>
+            </div>
+            <p role="status" id="analytics-note"></p>
+            <p>Aktivitas dihitung dari tindakan yang tercatat, termasuk permintaan AI meski jawaban gagal. Kunjungan halaman tidak dihitung. Setiap Usaha dihitung sekali per baris.</p>
+          </article>
+          <article class="panel">
+            <h3>Modul dan layanan</h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Modul atau layanan</th><th>Aktivitas</th><th>Usaha</th></tr></thead>
+              <tbody id="analytics-modules"></tbody>
+            </table></div>
+          </article>
+          <article class="panel">
+            <h3>Fitur terpopuler</h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Fitur</th><th>Modul atau layanan</th><th>Aktivitas</th><th>Usaha</th></tr></thead>
+              <tbody id="analytics-body"></tbody>
+            </table></div>
           </article>
         </section>
         <section id="commerce" class="section">

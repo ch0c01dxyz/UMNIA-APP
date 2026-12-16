@@ -61,12 +61,14 @@ GRANT SELECT(id,email) ON public.identity_subjects TO umnia_management_exec;
 GRANT SELECT(id,name), UPDATE(id) ON public.workspaces TO umnia_management_exec;
 GRANT SELECT(subject_id,expires_at), DELETE ON public.sessions TO umnia_management_exec;
 GRANT SELECT ON public.module_installations, public.module_entitlements, public.module_registry TO umnia_management_exec;
+GRANT SELECT(workspace_id,action,created_at) ON public.audit_events TO umnia_management_exec;
+CREATE INDEX IF NOT EXISTS management_usage_time ON public.audit_events(created_at) INCLUDE (workspace_id,action);
 CREATE INDEX IF NOT EXISTS management_subject_sessions ON public.sessions(subject_id,expires_at);
 
 DO $policies$
 DECLARE rel text;
 BEGIN
-    FOREACH rel IN ARRAY ARRAY['identity_subjects','workspaces','sessions','module_installations','module_entitlements'] LOOP
+    FOREACH rel IN ARRAY ARRAY['identity_subjects','workspaces','sessions','audit_events','module_installations','module_entitlements'] LOOP
         EXECUTE format('DROP POLICY IF EXISTS management_read ON public.%I',rel);
         EXECUTE format('CREATE POLICY management_read ON public.%I FOR SELECT TO umnia_management_exec USING (true)',rel);
     END LOOP;
@@ -395,7 +397,7 @@ DECLARE
     expected text := coalesce(request->>'version','');
     term text := lower(btrim(coalesce(request->>'search','')));
     page_num int := coalesce((request->>'page')::int,1);
-    listing boolean := op IN ('list_users','list_apps');
+    listing boolean := op IN ('list_users','list_apps','analytics');
     application boolean := op IN ('pause_module','resume_module');
     commercial boolean := op IN ('register_module','store','create_offer','toggle_offer','set_vip','quote','pay');
     prior umnia_management.audit%ROWTYPE;
@@ -415,7 +417,9 @@ BEGIN
         OR current_setting('transaction_isolation')<>'read committed'
         OR (commercial AND (request - ARRAY['action','actor','request_id','target','reason','payload'] <> '{}' OR NOT request?'payload'
            OR op NOT IN ('store','quote') AND length(explanation) NOT BETWEEN 3 AND 256))
-        OR (NOT commercial AND request - ARRAY['action','actor','request_id','target','module','reason','search','page','version'] <> '{}'::jsonb)
+        OR (op='analytics' AND (request - ARRAY['action','actor','request_id','days'] <> '{}'
+            OR NOT request?'days' OR request->'days' NOT IN ('7'::jsonb,'30'::jsonb,'90'::jsonb)))
+        OR (NOT commercial AND op<>'analytics' AND request - ARRAY['action','actor','request_id','target','module','reason','search','page','version'] <> '{}'::jsonb)
         OR (listing AND (page_num NOT BETWEEN 1 AND 1000000 OR length(term)>128 OR dest IS NOT NULL OR app_id<>''))
         OR (NOT listing AND NOT commercial AND (dest IS NULL OR length(explanation) NOT BETWEEN 3 AND 256
             OR expected !~ '^[0-9a-f]{32}$' OR application<>(app_id<>'') OR length(app_id)>128
@@ -435,6 +439,36 @@ BEGIN
         entries:=umnia_management.commerce(op,request->'payload',dest,rid,explanation);
         IF op IN ('store','quote') THEN RETURN entries; END IF;
         accepted:=(entries->>'ok')::boolean;
+    ELSIF op='analytics' THEN
+        -- Only fixed categories and counts cross the broker. One event belongs to one group.
+        WITH features(feature,category) AS (VALUES
+            ('workspace_created','core'),('invite_created','core'),('invite_accepted','core'),
+            ('staff_updated','core'),('module_activated','core'),('module_deactivated','core'),
+            ('workspace_backup_restored','core'),('ai_settings_changed','core'),
+            ('ai_chat_requested','ai'),('ai_sandbox_requested','ai'),
+            ('customer_created','customer'),('customer_updated','customer'),('customer_deleted','customer'),
+            ('catalog_item_created','catalog'),('catalog_item_updated','catalog'),('catalog_item_deleted','catalog'),
+            ('asset_registered','catalog'),('asset_components_saved','catalog'),
+            ('inventory_movement_posted','inventory.basic'),
+            ('customer_deposit_adjusted','finance.basic'),('rental_payment_proposed','finance.basic'),
+            ('rental_payment_posted','finance.basic'),('rental_payment_reversal_proposed','finance.basic'),
+            ('rental_payment_reversal_posted','finance.basic'),
+            ('price_version_created','rental.basic'),('price_version_replaced','rental.basic'),
+            ('price_version_removed','rental.basic'),('agreed_price_recorded','rental.basic'),
+            ('hold_created','rental.basic'),('hold_released','rental.basic'),
+            ('rental_contract_created','rental.basic'),('rental_handed_over','rental.basic'),
+            ('rental_returned','rental.basic'),('rental_returned_damaged','rental.basic'),
+            ('rental_loss_declared','rental.basic'),('rental_component_receipt_recorded','rental.basic'),
+            ('rental_late_fee_settings_saved','rental.basic')
+        ), counts AS (
+            SELECT category, coalesce(feature,'') AS feature, count(*) AS events,
+                count(DISTINCT e.workspace_id) AS businesses
+            FROM public.audit_events e JOIN features f ON e.action=f.feature
+            WHERE e.created_at BETWEEN now() - (request->>'days')::int * interval '24 hours' AND now()
+            GROUP BY GROUPING SETS ((category),(category,feature))
+        )
+        SELECT jsonb_agg(to_jsonb(c) ORDER BY events DESC, category, feature) INTO entries FROM counts c;
+        accepted := true;
     ELSIF listing THEN
         IF op='list_users' THEN
             SELECT jsonb_agg(to_jsonb(d) || jsonb_build_object('vip_revision',coalesce((SELECT request_id::text FROM umnia_management.vip_changes WHERE subject=d.id ORDER BY changed_at DESC LIMIT 1),'initial'),'vip',(SELECT m.tier FROM umnia_management.members m JOIN umnia_management.offers l
@@ -499,6 +533,9 @@ BEGIN
     IF prior.request_id IS NULL THEN
         INSERT INTO umnia_management.audit(request_id,actor,action,target,module,reason,fingerprint,outcome)
             VALUES(rid,actor_id,op,dest,app_id,CASE WHEN listing THEN '' ELSE explanation END,digest,accepted);
+    END IF;
+    IF op='analytics' THEN
+        RETURN jsonb_build_object('usage',coalesce(entries,'[]'::jsonb));
     END IF;
     IF listing THEN
         entries := coalesce(entries,'[]'::jsonb);

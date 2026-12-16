@@ -52,6 +52,13 @@ try {
         }
         const payload = req.postDataJSON();
         if (path === "/auth/console/manage") {
+          if (payload.action === "analytics") {
+            assert.ok([7,30,90].includes(payload.days));
+            return route.fulfill({json: {usage: payload.days === 7 ? [] : [
+              {category:"rental.basic",feature:"",events:1200,businesses:42},
+              {category:"rental.basic",feature:"rental_contract_created",events:875,businesses:40},
+            ]}});
+          }
           if (payload.action==="store"){
             const kind=payload.payload.kind;
             return route.fulfill({json:{records:[{
@@ -206,7 +213,7 @@ try {
         await page.click("#theme");
       for (const id of [
         "overview",
-        "guide", "commerce", "gateway",
+        "guide", "commerce", "gateway", "analytics",
         "access",
         "backup",
         "ai",
@@ -219,14 +226,14 @@ try {
         await page.waitForSelector("#" + id + ".active", { timeout: 2000 });
         if (["gateway","commerce"].includes(id))
           await page.waitForSelector("#"+id+" tbody tr", {timeout:3000});
-        if (["users","business","health"].includes(id))
+        if (["users","business","health","analytics"].includes(id))
           await page.waitForSelector("#"+id+"-body tr", {timeout:3000});
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
           width,
           id + " " + width,
         );
-        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business", "commerce", "gateway"].includes(id)) {
+        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business", "commerce", "gateway", "analytics"].includes(id)) {
           assert.ok(
             await page
               .locator("#" + id + " .table-wrap")
@@ -238,7 +245,7 @@ try {
         }
         if (
           process.env.CAPTURE &&
-          ["overview", "guide", "access", "operators", "ai", "host", "backup", "users", "health", "business", "commerce", "gateway"].includes(id)
+          ["overview", "guide", "access", "operators", "ai", "host", "backup", "users", "health", "business", "commerce", "gateway", "analytics"].includes(id)
         ) {
           await page.waitForTimeout(230);
           await page.screenshot({
@@ -249,6 +256,13 @@ try {
       }
     }
   }
+  await page.click('nav a[href="#analytics"]');
+  await page.waitForSelector("#analytics-body tr");
+  assert.match(await page.innerText("#analytics-body"), /Membuat kontrak sewa/);
+  assert.match(await page.innerText("#analytics-modules"), /1\.200/);
+  await page.selectOption("#analytics-days", "7");
+  await page.locator("#analytics-note").filter({hasText:"Belum ada aktivitas"}).waitFor();
+  assert.equal(await page.locator("#analytics tbody tr").count(), 0);
   assert.match(await page.textContent("#health-alert"), /Penyimpanan/);
   await page.click('nav a[href="#guide"]');
   await page.fill("#guide-query", "list_apps");
@@ -528,7 +542,7 @@ try {
   await page.waitForURL(base + "/", { timeout: 3000 });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS 96 layouts, guide, business management, health, retention, router export, directory and escaped audit",
+    "PASS 104 layouts, guide, business management, health, retention, router export, directory and escaped audit",
   );
 } finally {
   await browser.close();

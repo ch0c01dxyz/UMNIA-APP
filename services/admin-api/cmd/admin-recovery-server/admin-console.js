@@ -709,6 +709,50 @@ const moduleLabels = {
   "inventory.basic": "Stok Sederhana",
   "finance.basic": "Keuangan Sederhana",
 };
+function analytics() {
+  const categories = { ...moduleLabels, core: "Pengelolaan Usaha", ai: "AI", customer: "Pelanggan", catalog: "Barang dan unit" };
+  const features = {
+    workspace_created: "Membuat Usaha", invite_created: "Mengundang pegawai", invite_accepted: "Menerima undangan",
+    staff_updated: "Mengubah data pegawai", module_activated: "Mengaktifkan modul", module_deactivated: "Menonaktifkan modul",
+    workspace_backup_restored: "Memulihkan cadangan", ai_settings_changed: "Mengatur AI",
+    ai_chat_requested: "Bertanya ke Asisten AI", ai_sandbox_requested: "Mencoba AI Sandbox",
+    customer_created: "Menambah pelanggan", customer_updated: "Mengubah pelanggan", customer_deleted: "Menghapus pelanggan",
+    catalog_item_created: "Menambah barang", catalog_item_updated: "Mengubah barang", catalog_item_deleted: "Menghapus barang",
+    asset_registered: "Mendaftarkan unit", asset_components_saved: "Mencatat kelengkapan unit",
+    inventory_movement_posted: "Mencatat perubahan stok", customer_deposit_adjusted: "Menyesuaikan deposit",
+    rental_payment_proposed: "Mengajukan pembayaran", rental_payment_posted: "Mengonfirmasi pembayaran",
+    rental_payment_reversal_proposed: "Mengajukan koreksi pembayaran", rental_payment_reversal_posted: "Mengonfirmasi koreksi pembayaran",
+    price_version_created: "Menambah tarif", price_version_replaced: "Mengubah tarif", price_version_removed: "Menghapus tarif",
+    agreed_price_recorded: "Menyepakati harga", hold_created: "Memesan unit", hold_released: "Melepas pesanan unit",
+    rental_contract_created: "Membuat kontrak sewa", rental_handed_over: "Menyerahkan unit",
+    rental_returned: "Menerima pengembalian", rental_returned_damaged: "Mencatat kerusakan", rental_loss_declared: "Mencatat kehilangan",
+    rental_component_receipt_recorded: "Memeriksa kelengkapan", rental_late_fee_settings_saved: "Mengatur denda keterlambatan",
+  };
+  const days = $("analytics-days"), refresh = $("analytics-refresh"), notice = $("analytics-note");
+  async function load() {
+    if (location.hash !== "#analytics" || refresh.disabled) return;
+    refresh.disabled = days.disabled = true;
+    $("analytics-body").replaceChildren();
+    $("analytics-modules").replaceChildren();
+    notice.textContent = "Memuat aktivitas…";
+    try {
+      const { usage = [] } = await request("console/manage", { action: "analytics", days: Number(days.value) });
+      for (const { category, feature, events, businesses } of usage) {
+        const counts = [events.toLocaleString("id-ID"), businesses.toLocaleString("id-ID")];
+        if (feature) row("analytics-body", features[feature], categories[category], ...counts);
+        else row("analytics-modules", categories[category], ...counts);
+      }
+      notice.textContent = usage.length ? "Dimuat pada " + date(Date.now()) : "Belum ada aktivitas tercatat pada periode ini.";
+    } catch {
+      notice.textContent = "Aktivitas belum dapat dimuat. Periksa penghubung UMNIA lalu muat ulang.";
+    } finally {
+      refresh.disabled = days.disabled = false;
+    }
+  }
+  days.onchange = refresh.onclick = load;
+  window.addEventListener("hashchange", load);
+  load();
+}
 function management(key) {
   const apps = key === "business";
   const part = (name) => $(key + "-" + name);
@@ -837,6 +881,7 @@ try {
   management("users");
   if(!billingOnly){
     management("business");
+    analytics();
     setInterval(() => {
       if (!document.hidden) {
         health();

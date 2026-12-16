@@ -242,6 +242,14 @@ try {
         await page.waitForSelector("#" + id + ".active", { timeout: 2000 });
         if (["gateway","commerce"].includes(id))
           await page.waitForSelector("#"+id+" tbody tr", {timeout:3000});
+        if (id==="gateway") {
+          await page.click("#payment-demo summary");
+          await page.selectOption("#demo-case","duplicate");
+          await page.click("#demo-run");
+          assert.equal(await page.locator("#demo-rows tr").count(),2);
+          assert.match(await page.innerText("#demo-rows"),/berulang diabaikan/);
+          assert.match(await page.innerText("#demo-result"),/Satu bukti.*12\.000,00/);
+        }
         if (["users","business","health","analytics","income"].includes(id))
           await page.waitForSelector("#"+id+"-body tr", {timeout:3000});
         assert.equal(
@@ -359,6 +367,30 @@ try {
   assert.equal(actions[4].action,"register_module");
   await page.click('nav a[href="#gateway"]');
   assert.deepEqual(await page.locator("#gateway-kind option").allTextContents(),["Transfer bank","QRIS"]);
+  await page.locator("#gateway-rows tr").first().waitFor();
+  const demoRequests=[];
+  const trackDemo=request=>demoRequests.push(request.method());
+  page.on("request",trackDemo);
+  await page.click("#payment-demo summary");
+  for(const method of ["bank","qris"]){
+    await page.selectOption("#demo-method",method);
+    for(const [scenario,expected] of Object.entries({
+      paid:/nominal cocok/,pending:/Tunggu konfirmasi/,short:/kurang .*5\.000,00/,
+      wrong:/tidak cocok/,expired:/sudah berakhir/,duplicate:/berulang diabaikan/
+    })){
+      await page.selectOption("#demo-case",scenario);
+      assert.equal(await page.locator("#demo-rows tr").count(),0);
+      await page.click("#demo-run");
+      assert.match(await page.innerText("#demo-invoice"),new RegExp(method.toUpperCase()+"-001"));
+      assert.match(await page.innerText("#demo-rows"),expected);
+      assert.match(await page.innerText("#demo-result"),["paid","duplicate"].includes(scenario)?/Satu bukti/:/Belum ada bukti/);
+    }
+  }
+  await page.click("#demo-reset");
+  assert.equal(await page.locator("#demo-log").isVisible(),false);
+  assert.equal(await page.inputValue("#demo-method"),"bank");
+  page.off("request",trackDemo);
+  assert.deepEqual(demoRequests,[]);
   await page.click("#gateway-edit summary");
   await page.locator("#gateway-form [name=destination]").waitFor();
   assert.equal(await page.locator("#gateway-form [name=price]").count(),0);

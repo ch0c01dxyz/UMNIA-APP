@@ -1,5 +1,6 @@
 import './moduleBackupCases'
 import './chatMasterActionCases'
+import './subscriptionCases'
 import { formatRateAmount } from '../lib/billingPeriod'
 // Alur pemilik end-to-end di browser NYATA melawan web + business-api +
 // PG native terisolasi (umnia_e2e). Langkah pengguna memakai UI +

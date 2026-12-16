@@ -12,7 +12,7 @@ const UPSTREAM_TIMEOUT_MS = 10000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
 
-type Route = { method: 'GET' | 'POST' | 'PUT', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote', noStore?: boolean }
+type Route = { method: 'GET' | 'POST' | 'PUT', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote' | 'page', noStore?: boolean }
 const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'summary'] }
 const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true }
 const AI_CHAT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true }
@@ -33,6 +33,9 @@ const ALLOWLIST: Route[] = [
   PAYMENT_SUMMARY_ROUTE,
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'subscriptions'], query: 'page', noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'quote'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'checkout'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-settings'], noStore: true },
   { method: 'PUT', segments: ['workspaces', 'uuid', 'ai-settings'], noStore: true },
   AI_CHAT,
@@ -223,6 +226,7 @@ export default defineEventHandler(async (event) => {
       : want === segments[i]))
   if (queryPart !== null && !(matched?.query === 'quote'
     ? queryPart === 'price_basis=current'
+    : matched?.query === 'page' ? /^page=([1-9][0-9]{0,5}|1000000)$/.test(queryPart)
     : matched?.query && validListQuery(queryPart))) {
     return fail(event, 400, 'permintaan tidak valid')
   }

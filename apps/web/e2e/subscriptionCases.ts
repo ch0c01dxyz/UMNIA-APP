@@ -1,0 +1,70 @@
+import { randomUUID } from 'node:crypto'
+import { test, expect } from '@playwright/test'
+
+test('Owner subscription reviews a quote before submitting proof and respects access changes', async ({ page }) => {
+  const ws = randomUUID()
+  const base = '/api/workspaces/' + ws
+  const id = randomUUID(), channel = randomUUID(), discount = randomUUID()
+  const module = 'rental.basic'
+  const valid_from = '2026-01-01T00:00:00Z', valid_until = '2026-02-01T00:00:00Z'
+  const quote = { module, amount: 9000, valid_from, valid_until, code: 'BULAN', destination: 'Bank uji 123', revision: 'abc' }
+  const writes: Record<string,string>[] = []
+  const quotes: Record<string,string>[] = []
+  let allowed = true
+  await page.route('**/api/**', route => {
+    const request = route.request()
+    const { pathname, search } = new URL(request.url())
+    if (pathname === '/api/auth/login') return route.fulfill({ json: { token: 'qa-session', subject_id: 'owner' } })
+    if (pathname === base) return route.fulfill({ json: { id: ws, name: 'Usaha uji', owner_subject_id: 'owner' } })
+    if (!allowed) return route.fulfill({ status: 403, json: {} })
+    if (pathname === base + '/subscriptions' && search === '?page=1') return route.fulfill({ json: {
+      vip: 'GOLD', more: false,
+      plans: [{ id, module, label: 'Bulanan', tier: 'GOLD', price: 10000, duration: 1, unit: 'month' }],
+      channels: [{ id: channel, kind: 'bank', label: 'Bank uji' }],
+      discounts: [{ id: discount, label: 'Promo', percent: 10, module }],
+      pending: writes.map(w => ({ ...w, status: 'pending', module, created_at: valid_from })),
+      receipts: [{ ...quote, paid_at: valid_from, reference: 'LAMA' }],
+      expiries: [{ module, valid_until }]
+    } })
+    if (pathname === base + '/subscriptions/quote') {
+      quotes.push(request.postDataJSON())
+      return route.fulfill({ json: quote })
+    }
+    if (pathname === base + '/subscriptions/checkout') {
+      writes.push(request.postDataJSON())
+      return route.fulfill({ json: { id: randomUUID(), status: 'pending' } })
+    }
+    return route.fulfill({ status: 404, json: {} })
+  })
+  await page.goto('/login?next=' + encodeURIComponent('/workspaces/' + ws + '/subscriptions'))
+  await page.getByLabel('Email', { exact: true }).fill('qa@example.test')
+  await page.getByLabel('Kata sandi', { exact: true }).fill('dummy-password')
+  await page.locator('form button[type="submit"]').click()
+  await page.locator('#plan').selectOption(id)
+  await page.locator('#method').selectOption(channel)
+  await page.locator('#promo').selectOption(discount)
+  const preview = page.getByRole('button', { name: 'Periksa tagihan' })
+  await preview.click()
+  await expect(page.getByText('Total tagihan Rp 9.000,00')).toBeVisible()
+  await page.locator('#promo').selectOption('voucher')
+  await expect(page.locator('#proof')).toHaveCount(0)
+  await page.locator('#voucher').fill('hemat')
+  await preview.click()
+  await expect(page.getByText('Bank uji 123')).toBeVisible()
+  expect(quotes).toEqual([{ id, channel, discount }, { id, channel, voucher: 'HEMAT' }])
+  expect(writes).toEqual([])
+  await page.locator('#proof').fill('qa/001-1')
+  await page.getByRole('button', { name: 'Kirim bukti ke Admin' }).click()
+  await expect(page.getByText('Bukti diterima.', { exact: false })).toBeVisible()
+  expect(writes).toEqual([{ id, channel, voucher: 'HEMAT', reference: 'QA/001-1', revision: 'abc', amount: '9000' }])
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByText('QA/001-1')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cetak bukti' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  allowed = false
+  await page.locator('.subscriptions').getByRole('button', { name: 'Muat ulang' }).click()
+  await expect(page.getByText('Hanya Pemilik Usaha yang dapat melihat langganan.')).toBeVisible()
+  await expect(page.getByText('QA/001-1')).toHaveCount(0)
+})

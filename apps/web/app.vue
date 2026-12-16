@@ -43,7 +43,7 @@ const navigation = computed(() => [...(workspaceBase.value
   { to: workspaceBase.value + '/panduan', label: 'Panduan & API', icon: 'M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21' }
 ])
 const section = computed(() => navigation.value.find(link => link.to === route.path)?.label ??
-  ({'rental-payments':'Pembayaran', 'rental-prices':'Penawaran harga', 'rental-custody':'Serah terima', 'rental-settings':'Pengaturan denda'}[route.path.split('/')[3] as string] ?? 'Usaha'))
+  ({'subscriptions':'Langganan modul','rental-payments':'Pembayaran', 'rental-prices':'Penawaran harga', 'rental-custody':'Serah terima', 'rental-settings':'Pengaturan denda'}[route.path.split('/')[3] as string] ?? 'Usaha'))
 function toggleMenu() {
   if (mobile.value ? !menuOpen.value : collapsed.value) void refreshStockMenu()
   if (mobile.value) { menuOpen.value = !menuOpen.value; return }

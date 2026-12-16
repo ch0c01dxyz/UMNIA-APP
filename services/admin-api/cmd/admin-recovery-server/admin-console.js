@@ -1181,7 +1181,58 @@ function settingsTable(section, prefix, kinds) {
   window.addEventListener("hashchange",openOffers);
   openOffers();
 }
+// Browser-only training. Never submit these examples to the management broker.
+function paymentDemo(){
+  const method=$("demo-method"), scenario=$("demo-case");
+  const due=12000;
+  const order=()=>method.value==="bank"?"BANK-001":"QRIS-001";
+  function clear(){
+    $("demo-invoice").textContent="Tagihan contoh "+order()+" · "+rupiah(due)+" · Stok sederhana selama 1 bulan";
+    $("demo-rows").replaceChildren();
+    $("demo-log").hidden=true;
+    $("demo-result").textContent="";
+  }
+  function reset(){
+    method.selectedIndex=scenario.selectedIndex=0;
+    clear();
+  }
+  method.onchange=scenario.onchange=clear;
+  $("demo-reset").onclick=reset;
+  $("demo-run").onclick=()=>{
+    clear();
+    const choice=scenario.value;
+    const event={
+      reference:choice==="wrong"?order().replace("001","002"):order(),
+      amount:choice==="short"?due-5000:choice==="pending"?0:due,
+      status:choice==="pending"?"Menunggu":"Lunas",
+    };
+    let paid=false;
+    for(let n=1;n<=(choice==="duplicate"?2:1);n++){
+      let result;
+      if(event.status!=="Lunas")result="Tunggu konfirmasi lunas.";
+      else if(choice==="expired")result="Tagihan sudah berakhir. Periksa pembayaran secara manual.";
+      else if(event.reference!==order())result="Nomor pesanan tidak cocok. Periksa bukti.";
+      else if(event.amount!==due)result="Pembayaran kurang "+rupiah(due-event.amount)+".";
+      else if(paid)result="Notifikasi berulang diabaikan.";
+      else{
+        paid=true;
+        result="Nomor pesanan dan nominal cocok.";
+      }
+      row("demo-rows",n+" · "+event.status,event.reference,rupiah(event.amount),result);
+    }
+    $("demo-log").hidden=false;
+    $("demo-result").textContent=paid?"Simulasi berhasil. Satu bukti pembayaran contoh senilai "+rupiah(due)+".":"Simulasi selesai. Belum ada bukti pembayaran yang diterbitkan.";
+  };
+  window.addEventListener("hashchange",()=>{
+    if(location.hash!=="#gateway"){
+      $("payment-demo").open=false;
+      reset();
+    }
+  });
+  reset();
+}
 if(!billingOnly){
+  paymentDemo();
   settingsTable("commerce","offer",["level","plan","discount","voucher"]);
   settingsTable("gateway","gateway",["bank","qris"]);
 }

@@ -251,6 +251,7 @@
             <summary>Paket sewa, VIP, voucher dan pembayaran manual</summary>
             <p>Admin utama membuka Aplikasi Usaha → Katalog dan pendaftaran modul baru untuk melihat status dan waktu pembaruan. Gunakan store dengan kind catalog untuk membaca katalog. register_module menerima module, release, label, description serta reason di luar payload. Ini hanya membuat entri pratinjau, tanpa menjalankan kode atau membuka penjualan.</p>
             <p>Di <a href="#commerce">Harga &amp; Promo</a>, pilih Level VIP lalu Tambah data. Buat paket di Harga &amp; durasi, pilih modul, level dan periode kalender. Harga nol berarti gratis. Buka <a href="#gateway">Payment Gateway</a>, pilih Transfer bank atau QRIS, lalu tambahkan setiap rekening atau merchant secara terpisah. Referensi kunci memakai awalan UMNIA_PAY_. Jangan masukkan rahasia.</p>
+            <p>Untuk latihan, buka Payment Gateway → Simulasi verifikasi pembayaran. Pilih metode dan kondisi, lalu tekan Jalankan simulasi. Bandingkan nomor pesanan dan nominal dengan tagihan contoh. Atur ulang untuk menghapus hasil.</p>
             <p>Di Pengguna UMNIA pilih Atur VIP untuk menetapkan level dan tanggal terakhir, atau Tanpa VIP untuk menghapusnya. Pilih Catat pembayaran, Usaha milik akun, paket, metode, satu promo opsional dan nomor bukti. Periksa nominal dengan mutasi bank sebelum konfirmasi. Riwayat menunjukkan bukti dan akhir sewa. Pembayaran tidak dapat diubah. Masa perpanjangan dihitung dari akhir akses yang belum habis.</p>
             <p>Untuk bukti dari Pemilik, buka Pengguna UMNIA → Pesanan. Cocokkan Usaha, paket, nomor bukti dan jumlah yang benar-benar masuk ke rekening atau QRIS. Pilih pesanan, isi catatan, lalu setujui atau tolak. Hindari mencatat transaksi yang sama lewat Catat pembayaran. Setelah persetujuan, Pemilik dapat mengaktifkan modul baru di Fitur.</p>
             <p>Gunakan store dengan target akun dan payload <code>{"kind":"orders","page":"1"}</code>. Kirim review_order dengan target yang sama, reason dan payload berisi id, revision serta decision bernilai approve atau reject. Jika hasil belum pasti, periksa Pesanan dan Riwayat sebelum mengulang.</p>
@@ -739,7 +740,36 @@
           <div class="eyebrow">Penerimaan pembayaran</div>
           <h2>Payment Gateway</h2>
           <p class="lead">Pilih Transfer bank atau QRIS. Tambahkan setiap rekening atau merchant secara terpisah.</p>
-          <p>Pembayaran diperiksa manual. Menyimpan alamat dan nama variabel kunci belum mengaktifkan verifikasi otomatis penyedia.</p>
+          <p>Pembayaran asli masih diperiksa manual. Menyimpan alamat dan nama variabel kunci belum mengaktifkan verifikasi otomatis.</p>
+          <details class="panel" id="payment-demo">
+            <summary>Simulasi verifikasi pembayaran</summary>
+            <p>Latihan di browser dengan data contoh. Tidak ada uang yang dikirim, pemasukan yang dicatat, atau langganan yang diaktifkan.</p>
+            <div class="form-grid">
+              <label>Metode contoh<select id="demo-method">
+                <option value="bank">Transfer bank</option><option value="qris">QRIS</option>
+              </select></label>
+              <label>Kondisi pembayaran<select id="demo-case">
+                <option value="paid">Lunas sesuai tagihan</option>
+                <option value="pending">Menunggu pembayaran</option>
+                <option value="short">Kurang Rp5.000,00</option>
+                <option value="wrong">Nomor pesanan berbeda</option>
+                <option value="expired">Tagihan kedaluwarsa</option>
+                <option value="duplicate">Notifikasi lunas dua kali</option>
+              </select></label>
+            </div>
+            <p id="demo-invoice"></p>
+            <div class="panel-heading">
+              <button type="button" class="button" id="demo-run">Jalankan simulasi</button>
+              <button type="button" class="button secondary" id="demo-reset">Atur ulang</button>
+            </div>
+            <p id="demo-result" role="status"></p>
+            <div class="table-wrap" id="demo-log" hidden>
+              <table aria-label="Hasil simulasi pembayaran">
+                <thead><tr><th>Notifikasi</th><th>Pesanan</th><th>Nominal</th><th>Hasil pemeriksaan</th></tr></thead>
+                <tbody id="demo-rows"></tbody>
+              </table>
+            </div>
+          </details>
         </section>
         <template id="settings-table">
           <article class="panel">

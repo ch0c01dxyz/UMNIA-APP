@@ -12,6 +12,10 @@ import (
 
 func TestAISettings(t *testing.T) {
 	env := setupActivation(t, nil)
+	var exposed bool
+	if err := env.boot.QueryRow("SELECT has_table_privilege('umnia_workspace_archive','workspace_ai_settings','SELECT,INSERT,UPDATE,DELETE')").Scan(&exposed); err != nil || exposed || !archiveProtected["workspace_ai_settings"] {
+		t.Fatal("provider credentials must stay out of module backups", err)
+	}
 	base := "/workspaces/" + env.wsA
 	path := base + "/ai-settings"
 	const key = "sk-test-key-123456789"

@@ -149,6 +149,26 @@ GRANT INSERT ON public.module_entitlements TO umnia_management_exec;
 DROP POLICY IF EXISTS commerce_grant ON public.module_entitlements;
 CREATE POLICY commerce_grant ON public.module_entitlements FOR INSERT TO umnia_management_exec
     WITH CHECK (source='subscription' AND module_id IN ('rental.basic','inventory.basic','finance.basic') AND version='0.1.0');
+CREATE TABLE IF NOT EXISTS umnia_management.subscription_orders (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    subject uuid NOT NULL REFERENCES public.identity_subjects(id),
+    workspace uuid NOT NULL REFERENCES public.workspaces(id),
+    module text NOT NULL,
+    reference text NOT NULL CHECK(reference ~ '^[A-Z0-9._/-]{3,80}$'),
+    payment jsonb NOT NULL,
+    status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    decision_id uuid UNIQUE,
+    UNIQUE(workspace,reference)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS subscription_pending_module
+    ON umnia_management.subscription_orders(workspace,module) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS subscription_pending_subject
+    ON umnia_management.subscription_orders(subject,created_at,id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS subscription_history
+    ON umnia_management.subscription_orders(workspace,created_at DESC,id);
+REVOKE ALL ON umnia_management.subscription_orders FROM PUBLIC,umnia_management,umnia_business;
+GRANT SELECT,INSERT,UPDATE(status,decision_id) ON umnia_management.subscription_orders TO umnia_management_exec;
 CREATE OR REPLACE FUNCTION umnia_management.current_access(ws uuid, app_id text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $access$
     SELECT NOT EXISTS(SELECT FROM public.module_entitlements WHERE workspace_id=ws AND module_id=app_id AND source='subscription')
@@ -159,6 +179,7 @@ REVOKE ALL ON FUNCTION umnia_management.current_access(uuid,text) FROM PUBLIC;
 CREATE OR REPLACE FUNCTION umnia_management.commerce(op text, payload jsonb, subject_id uuid, rid uuid, explanation text)
 RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp SET timezone='Asia/Jakarta' AS $shop$
 DECLARE
+    purchase umnia_management.subscription_orders%ROWTYPE;
     o umnia_management.offers%ROWTYPE;
     p umnia_management.offers%ROWTYPE;
     ch umnia_management.offers%ROWTYPE;
@@ -193,10 +214,21 @@ BEGIN
     END IF;
     IF jsonb_typeof(payload) IS DISTINCT FROM 'object' OR offset_rows NOT BETWEEN 0 AND 9999990
         OR payload - ARRAY['kind','code','label','module','tier','price','duration','unit','percent','starts','ends','quota',
-            'destination','key_ref','webhook','callback','workspace','id','promo','channel','reference','amount','page','updated','revision','description','edition','release'] <> '{}'
+            'destination','key_ref','webhook','callback','workspace','id','promo','channel','reference','amount','page','updated','revision','description','edition','release','decision'] <> '{}'
     THEN RAISE EXCEPTION 'invalid fields'; END IF;
     IF op='store' THEN
-        IF payload->>'kind'='catalog' THEN
+        IF payload->>'kind'='orders' THEN
+            SELECT jsonb_agg(to_jsonb(x) ORDER BY x.updated,x.id) INTO results FROM (
+                SELECT r.id,r.workspace,w.name AS label,r.module,plan.code,r.reference,(r.payment->>'amount')::bigint AS amount,
+                    channel.label AS destination,r.created_at AS updated,r.payment->>'revision' AS revision
+                FROM umnia_management.subscription_orders r
+                JOIN public.workspaces w ON w.id=r.workspace
+                JOIN umnia_management.offers plan ON plan.id=(r.payment->>'id')::uuid
+                JOIN umnia_management.offers channel ON channel.id=(r.payment->>'channel')::uuid
+                WHERE r.subject=subject_id AND r.status='pending'
+                ORDER BY r.created_at,r.id LIMIT 11 OFFSET offset_rows
+            ) x;
+        ELSIF payload->>'kind'='catalog' THEN
             SELECT jsonb_agg(to_jsonb(x)) INTO results FROM (
                 SELECT module_id AS module,version AS release,registered_at AS updated,manifest#>>'{display,name_id}' AS label,
                     module_id IN ('finance.basic','inventory.basic','rental.basic') AND version='0.1.0' AS enabled
@@ -224,7 +256,22 @@ BEGIN
     END IF;
     -- Serialize the low-volume administrative writes, including quota checks.
     PERFORM pg_advisory_xact_lock(810041228);
-    IF op='register_module' THEN
+    IF op='review_order' THEN
+        SELECT * INTO purchase FROM umnia_management.subscription_orders
+            WHERE id=item_id AND subject=subject_id AND status='pending'
+              AND payment->>'revision'=payload->>'revision' FOR UPDATE;
+        IF NOT FOUND OR payload - ARRAY['id','revision','decision'] <> '{}'
+            OR coalesce(payload->>'decision','') NOT IN ('approve','reject')
+        THEN RETURN '{"ok":false}'; END IF;
+        UPDATE umnia_management.subscription_orders
+            SET status=CASE WHEN payload->>'decision'='approve' THEN 'approved' ELSE 'rejected' END,decision_id=rid
+            WHERE id=item_id;
+        -- A stale quote or duplicate receipt rolls back the status change too.
+        IF payload->>'decision'='approve' THEN
+            IF umnia_management.commerce('pay',purchase.payment,subject_id,rid,explanation) IS DISTINCT FROM '{"ok":true}'::jsonb
+            THEN RAISE EXCEPTION 'payment no longer valid'; END IF;
+        END IF;
+    ELSIF op='register_module' THEN
         app_code:=payload->>'module';
         IF app_code IS NULL OR app_code !~ '^[a-z][a-z0-9]{1,39}[.](basic|standard|advanced)$'
             OR coalesce(payload->>'release','') !~ '^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$'
@@ -313,7 +360,8 @@ BEGIN
         SELECT greatest(now(),max(valid_until)) INTO start_at FROM umnia_management.receipts WHERE workspace=ws AND module=o.module;
         end_at:=start_at+(o.duration::text||' '||o.unit)::interval;
         IF op='quote' THEN RETURN jsonb_build_object('records',jsonb_build_array(jsonb_build_object('revision',revision,'amount',due,'valid_from',start_at,'valid_until',end_at,'module',o.module))); END IF;
-        IF revision IS DISTINCT FROM payload->>'revision' OR due IS DISTINCT FROM (payload->>'amount')::bigint THEN RETURN '{"ok":false}'; END IF;
+        IF EXISTS (SELECT FROM umnia_management.subscription_orders WHERE workspace=ws AND module=o.module AND status='pending')
+            OR revision IS DISTINCT FROM payload->>'revision' OR due IS DISTINCT FROM (payload->>'amount')::bigint THEN RETURN '{"ok":false}'; END IF;
         IF origin IS NULL THEN
             INSERT INTO public.module_entitlements(workspace_id,module_id,version,granted_by,source,reason)
                 VALUES(ws,o.module,'0.1.0','admin:'||rid,'subscription',explanation);
@@ -329,6 +377,102 @@ $shop$;
 GRANT DELETE ON umnia_management.members TO umnia_management_exec;
 REVOKE ALL ON FUNCTION umnia_management.commerce(text,jsonb,uuid,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION umnia_management.commerce(text,jsonb,uuid,uuid,text) TO umnia_management_exec;
+-- The owner can request review but cannot choose a subject, post a receipt or activate a module.
+CREATE OR REPLACE FUNCTION app.owner_subscription(ws uuid, op text, payload jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='Asia/Jakarta' AS $owner$
+DECLARE
+    uid uuid:=nullif(current_setting('app.current_subject_id',true),'')::uuid;
+    tier_code text;
+    skip_rows int;
+    plans jsonb;
+    orders jsonb;
+    history jsonb;
+    quote jsonb;
+    payment jsonb;
+    promo_id uuid;
+    ref text:=upper(btrim(payload->>'reference'));
+    purchase umnia_management.subscription_orders%ROWTYPE;
+BEGIN
+    IF uid IS NULL OR ws IS NULL OR ws IS DISTINCT FROM nullif(current_setting('app.current_workspace_id',true),'')::uuid
+        OR NOT app.is_member(ws,uid) OR NOT EXISTS (SELECT FROM public.workspaces WHERE id=ws AND owner_subject_id=uid)
+        OR EXISTS (SELECT FROM umnia_management.controls WHERE target=uid AND module='' AND blocked)
+        OR jsonb_typeof(payload) IS DISTINCT FROM 'object'
+    THEN RETURN '{"ok":false}'; END IF;
+    IF op='catalog' THEN
+        skip_rows:=(coalesce((payload->>'page')::int,1)-1)*10;
+        IF skip_rows NOT BETWEEN 0 AND 9999990 OR payload-'page'<>'{}' THEN RETURN '{"ok":false}'; END IF;
+        SELECT m.tier INTO tier_code FROM umnia_management.members m JOIN umnia_management.offers l
+            ON l.kind='level' AND l.code=m.tier AND l.enabled WHERE m.subject=uid AND m.valid_until>=current_date;
+        SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.module,x.id),'[]') INTO plans FROM (
+            SELECT o.id,o.label,o.module,o.price,o.duration,o.unit,o.tier FROM umnia_management.offers o
+            WHERE o.kind='plan' AND o.enabled AND (o.tier='' OR o.tier=tier_code)
+                AND NOT EXISTS (SELECT FROM public.module_entitlements e WHERE e.workspace_id=ws AND e.module_id=o.module AND e.source<>'subscription')
+                AND NOT EXISTS (SELECT FROM umnia_management.controls c WHERE c.target=ws AND c.module=o.module AND c.blocked)
+            ORDER BY o.module,o.id LIMIT 11 OFFSET skip_rows
+        ) x;
+        SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.paid_at DESC,x.reference),'[]') INTO history FROM (
+            SELECT r.reference,r.amount,r.module,r.paid_at,r.valid_from,r.valid_until,r.plan->>'code' AS code,
+                r.channel->>'label' AS destination FROM umnia_management.receipts r
+            WHERE r.workspace=ws AND r.subject=uid ORDER BY r.paid_at DESC,r.reference LIMIT 11 OFFSET skip_rows
+        ) x;
+        SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id),'[]') INTO orders FROM (
+            SELECT id,module,(r.payment->>'amount')::bigint AS amount,reference,created_at,status
+            FROM umnia_management.subscription_orders r WHERE workspace=ws AND subject=uid
+            ORDER BY created_at DESC,id LIMIT 11 OFFSET skip_rows
+        ) x;
+        RETURN jsonb_build_object('vip',coalesce(tier_code,''),'plans',plans-10,'receipts',history-10,'pending',orders-10,
+            'more',greatest(jsonb_array_length(plans),jsonb_array_length(history),jsonb_array_length(orders))>10,
+            'expiries',coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.module) FROM (
+                SELECT module,max(valid_until) AS valid_until FROM umnia_management.receipts
+                WHERE workspace=ws AND subject=uid GROUP BY module) x),'[]'),
+            'channels',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'label',label,'kind',kind) ORDER BY code)
+                FROM umnia_management.offers WHERE enabled AND kind IN ('bank','qris')),'[]'),
+            'discounts',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'label',label,'percent',percent,'module',module) ORDER BY code)
+                FROM umnia_management.offers WHERE enabled AND kind='discount' AND current_date BETWEEN starts AND ends),'[]'));
+    END IF;
+    IF op IS NULL OR op NOT IN ('quote','checkout') OR payload ?& ARRAY['discount','voucher']
+        OR payload - ARRAY['id','channel','discount','voucher','reference','revision','amount'] <> '{}'
+    THEN RETURN '{"ok":false}'; END IF;
+    IF payload?'voucher' OR payload?'discount' THEN
+        IF payload?'voucher' THEN
+            SELECT id INTO promo_id FROM umnia_management.offers WHERE kind='voucher' AND code=upper(btrim(payload->>'voucher'));
+        ELSE
+            SELECT id INTO promo_id FROM umnia_management.offers WHERE kind='discount' AND id=(payload->>'discount')::uuid;
+        END IF;
+        IF promo_id IS NULL THEN RETURN '{"ok":false}'; END IF;
+    END IF;
+    payment:=jsonb_strip_nulls(jsonb_build_object('workspace',ws,'id',(payload->>'id')::uuid,
+        'channel',(payload->>'channel')::uuid,'promo',promo_id));
+    IF op='checkout' THEN
+        IF ref IS NULL OR ref !~ '^[A-Z0-9._/-]{3,80}$' THEN RETURN '{"ok":false}'; END IF;
+        payment:=payment||jsonb_build_object('reference',ref,'revision',payload->>'revision','amount',payload->>'amount');
+        PERFORM pg_advisory_xact_lock(810041228);
+        SELECT * INTO purchase FROM umnia_management.subscription_orders r WHERE r.workspace=ws AND r.reference=ref;
+        IF FOUND THEN
+            IF purchase.subject<>uid OR purchase.payment<>payment THEN RETURN '{"ok":false}'; END IF;
+            RETURN jsonb_build_object('id',purchase.id,'status',purchase.status);
+        END IF;
+    END IF;
+    quote:=umnia_management.commerce('quote',payment,uid,NULL,'')#>'{records,0}';
+    IF quote IS NULL THEN RETURN '{"ok":false}'; END IF;
+    IF op='quote' THEN
+        RETURN quote||jsonb_build_object(
+            'destination',(SELECT destination FROM umnia_management.offers WHERE id=(payment->>'channel')::uuid),
+            'code',(SELECT code FROM umnia_management.offers WHERE id=(payment->>'id')::uuid));
+    END IF;
+    IF quote->>'revision' IS DISTINCT FROM payment->>'revision' OR quote->>'amount' IS DISTINCT FROM payment->>'amount'
+        OR EXISTS (SELECT FROM umnia_management.receipts WHERE reference=ref)
+    THEN RETURN '{"ok":false}'; END IF;
+    INSERT INTO umnia_management.subscription_orders(subject,workspace,module,reference,payment)
+        VALUES(uid,ws,quote->>'module',ref,payment) RETURNING * INTO purchase;
+    RETURN jsonb_build_object('id',purchase.id,'status',purchase.status);
+EXCEPTION WHEN integrity_constraint_violation OR data_exception THEN RETURN '{"ok":false}';
+END
+$owner$;
+ALTER FUNCTION app.owner_subscription(uuid,text,jsonb) OWNER TO umnia_management_exec;
+REVOKE ALL ON FUNCTION app.owner_subscription(uuid,text,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.owner_subscription(uuid,text,jsonb) TO umnia_business;
+
 CREATE OR REPLACE FUNCTION umnia_management.module_allowed(ws uuid, app_id text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $allowed$
     SELECT ws=NULLIF(current_setting('app.current_workspace_id',true),'')::uuid
@@ -416,7 +560,7 @@ DECLARE
     page_num int := coalesce((request->>'page')::int,1);
     listing boolean := op IN ('list_users','list_apps','analytics');
     application boolean := op IN ('pause_module','resume_module');
-    commercial boolean := op IN ('register_module','store','create_offer','toggle_offer','set_vip','quote','pay');
+    commercial boolean := op IN ('review_order','register_module','store','create_offer','toggle_offer','set_vip','quote','pay');
     prior umnia_management.audit%ROWTYPE;
     digest bytea := sha256(convert_to(request::text,'UTF8'));
     entries jsonb;
@@ -509,6 +653,7 @@ BEGIN
         IF op='list_users' THEN
             SELECT jsonb_agg(to_jsonb(d) || jsonb_build_object('vip_revision',coalesce((SELECT request_id::text FROM umnia_management.vip_changes WHERE subject=d.id ORDER BY changed_at DESC LIMIT 1),'initial'),'vip',(SELECT m.tier FROM umnia_management.members m JOIN umnia_management.offers l
                     ON l.kind='level' AND l.code=m.tier AND l.enabled WHERE subject=d.id AND valid_until>=(now() AT TIME ZONE 'Asia/Jakarta')::date),
+                'pending_orders',(SELECT count(*) FROM umnia_management.subscription_orders WHERE subject=d.id AND status='pending'),
                 'vip_until',(SELECT m.valid_until FROM umnia_management.members m WHERE subject=d.id),'sessions',
                 (SELECT count(*) FROM public.sessions WHERE subject_id=d.id AND expires_at>now())) ORDER BY d.id)
             INTO entries FROM (SELECT * FROM umnia_management.directory

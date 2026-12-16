@@ -52,9 +52,13 @@ class BrokerTest(unittest.TestCase):
         del self.req["page"]
         self.req.update(action="analytics", days=1)
         item = dict(category="ai", feature="", events=4, businesses=2)
-        reply = dict(usage=[item], as_of="2026-12-16T00:00:00Z", businesses=2, daily=[dict(day="2026-12-16",events=4,businesses=2,receipts=1,income="10000")])
+        model = dict(model="test:free",service="managed",requests=4,businesses=2,reported=2,tokens="200")
+        reply = dict(models=[model],usage=[item], as_of="2026-12-16T00:00:00Z", businesses=2, daily=[dict(day="2026-12-16",ai_requests=4,events=4,businesses=2,receipts=1,income="10000")])
         self.run_db.return_value.stdout = json.dumps(reply).encode()
         self.assertEqual(self.submit(), reply)
+        for patch in (dict(prompt="hidden"),dict(model="sk-private"),dict(reported=5),dict(tokens=-1)):
+            self.run_db.return_value.stdout = json.dumps(dict(reply,models=[dict(model,**patch)])).encode()
+            self.assertEqual(self.submit(), {"error": True})
         self.req["days"] = 0
         self.assertEqual(self.submit(), {"error": True})
         self.req["days"] = 1

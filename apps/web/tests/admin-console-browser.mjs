@@ -57,9 +57,12 @@ try {
             const daily=Array.from({length:payload.days},(_,i)=>({
               day:new Date(Date.UTC(2026,11,16-i)).toISOString().slice(0,10),
               events:i||payload.days===7?0:1200,businesses:i||payload.days===7?0:42,
-              receipts:i?0:1,income:i?"0":"19000"
+              ai_requests:i||payload.days===7?0:125,receipts:i?0:1,income:i?"0":"19000"
             }));
-            return route.fulfill({json: {as_of:"2026-12-16T01:00:00Z",daily,businesses:daily[0].businesses,usage: payload.days === 7 ? [] : [
+            return route.fulfill({json: {as_of:"2026-12-16T01:00:00Z",daily,businesses:daily[0].businesses,models:payload.days===7?[]:[
+              {service:"managed",model:"bansosmontera/deepseek-v4.1-flash:free",requests:100,businesses:15,reported:97,tokens:"142000"},
+              {service:"openai",model:"model-qa",requests:25,businesses:3,reported:0,tokens:"0"}
+            ],usage: payload.days === 7 ? [] : [
               {category:"rental.basic",feature:"",events:1200,businesses:42},
               {category:"rental.basic",feature:"rental_contract_created",events:875,businesses:40},
             ]}});
@@ -284,10 +287,19 @@ try {
   await page.waitForSelector("#analytics-body tr");
   assert.match(await page.innerText("#analytics-body"), /Membuat kontrak sewa/);
   assert.match(await page.innerText("#analytics-modules"), /1\.200/);
+  assert.match(await page.innerText("#ai-period"),/125 permintaan/);
+  assert.match(await page.innerText("#ai-models"),/142\.000/);
+  assert.match(await page.innerText("#ai-models"),/97 dari 100/);
+  assert.match(await page.innerText("#ai-models"),/Belum tersedia/);
+  await page.click("#ai-trend-link");
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"daily-title");
+  assert.equal(await page.locator("#daily-body tr").first().locator("td").nth(2).innerText(),"125");
   await page.selectOption("#analytics-days", "7");
   await page.locator("#analytics-note").filter({hasText:"Belum ada aktivitas"}).waitFor();
   assert.equal(await page.locator("#analytics-body tr").count(), 0);
   assert.equal(await page.locator("#daily-body tr").count(), 7);
+  assert.equal(await page.locator("#ai-models tr").count(),0);
+  assert.match(await page.innerText("#ai-period"),/Belum ada permintaan AI/);
   await page.selectOption("#analytics-days", "1");
   await page.locator("#analytics-body tr").waitFor();
   assert.equal(await page.locator("#daily-body tr").count(),1);

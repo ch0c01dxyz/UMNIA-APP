@@ -547,6 +547,25 @@ CREATE OR REPLACE VIEW umnia_management.applications WITH (security_invoker=true
     LEFT JOIN umnia_management.controls c ON c.target=w.id AND c.module=e.module_id;
 GRANT SELECT ON umnia_management.directory, umnia_management.applications TO umnia_management_exec;
 
+-- Project only the approved AI fields. Keep audit details inaccessible to the broker and dispatcher.
+DO $$ BEGIN
+    IF row_security_active('public.audit_events') THEN
+        RAISE EXCEPTION 'install as the bootstrap owner with complete audit visibility';
+    END IF;
+END $$;
+CREATE OR REPLACE VIEW umnia_management.ai_meter WITH (security_barrier=true) AS
+    SELECT workspace_id,created_at,id,entity_id,action,
+        CASE WHEN details->>'service' IN ('managed','openai','deepseek') THEN details->>'service' ELSE 'unknown' END AS service,
+        CASE WHEN jsonb_typeof(details->'model')='string' AND details->>'model' ~ '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$'
+                   AND details->>'model' !~* '^sk-' THEN details->>'model' ELSE 'unknown' END AS model,
+        CASE WHEN action='ai_tokens_reported' AND jsonb_typeof(details->'input')='number'
+                  AND jsonb_typeof(details->'output')='number' AND details->>'input' ~ '^[0-9]{1,10}$'
+                  AND details->>'output' ~ '^[0-9]{1,10}$'
+             THEN (details->>'input')::bigint+(details->>'output')::bigint END AS tokens
+    FROM public.audit_events WHERE action IN ('ai_chat_requested','ai_sandbox_requested','ai_tokens_reported');
+REVOKE ALL ON umnia_management.ai_meter FROM PUBLIC,umnia_management,umnia_business;
+GRANT SELECT ON umnia_management.ai_meter TO umnia_management_exec;
+
 CREATE OR REPLACE FUNCTION umnia_management.dispatch(request jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $dispatch$
 DECLARE
@@ -628,23 +647,36 @@ BEGIN
         ), counts AS (
             SELECT category,coalesce(feature,'') AS feature,
                 (e.created_at AT TIME ZONE 'Asia/Jakarta')::date AS day,
-                count(*) AS events,count(DISTINCT e.workspace_id) AS businesses
+                count(*) AS events,count(DISTINCT e.workspace_id) AS businesses,
+                count(*) FILTER (WHERE f.category='ai') AS ai_requests
             FROM public.audit_events e JOIN features f ON e.action=f.feature
             WHERE e.created_at BETWEEN since_wib AND now()
             GROUP BY GROUPING SETS ((category),(category,feature),(day),())
+        ), meter AS MATERIALIZED (
+            SELECT * FROM umnia_management.ai_meter WHERE created_at BETWEEN since_wib AND now()
+        ), reports AS (
+            SELECT workspace_id,entity_id,max(tokens) AS tokens FROM meter
+            WHERE action='ai_tokens_reported' GROUP BY workspace_id,entity_id HAVING count(*)=1
+        ), models AS (
+            SELECT m.service,m.model,count(*) AS requests,count(DISTINCT m.workspace_id) AS businesses,
+                   count(r.tokens) AS reported,coalesce(sum(r.tokens),0)::text AS tokens
+            FROM meter m LEFT JOIN reports r ON r.entity_id=m.id AND r.workspace_id=m.workspace_id
+            WHERE m.action IN ('ai_chat_requested','ai_sandbox_requested')
+            GROUP BY m.service,m.model ORDER BY requests DESC,m.service,m.model LIMIT 10
         ), payments AS (
             SELECT (paid_at AT TIME ZONE 'Asia/Jakarta')::date AS day,
                 count(*) AS receipts,sum(amount)::text AS income
             FROM umnia_management.receipts WHERE paid_at BETWEEN since_wib AND now() GROUP BY day
         ), daily AS (
-            SELECT today_wib-i AS day,coalesce(c.events,0) AS events,coalesce(c.businesses,0) AS businesses,
+            SELECT today_wib-i AS day,coalesce(c.ai_requests,0) AS ai_requests,coalesce(c.events,0) AS events,coalesce(c.businesses,0) AS businesses,
                 coalesce(p.receipts,0) AS receipts,coalesce(p.income,'0') AS income
             FROM generate_series(0,(request->>'days')::int-1) i
             LEFT JOIN counts c ON c.day=today_wib-i LEFT JOIN payments p ON p.day=today_wib-i
         )
         SELECT jsonb_build_object(
             'as_of',now(),
-            'usage',coalesce((SELECT jsonb_agg(to_jsonb(c)-'day' ORDER BY events DESC,category,feature)
+            'models',coalesce((SELECT jsonb_agg(m ORDER BY requests DESC,service,model) FROM models m),'[]'),
+            'usage',coalesce((SELECT jsonb_agg(to_jsonb(c)-'day'-'ai_requests' ORDER BY events DESC,category,feature)
                 FROM counts c WHERE category IS NOT NULL),'[]'),
             'businesses',(SELECT businesses FROM counts WHERE day IS NULL AND category IS NULL),
             'daily',(SELECT jsonb_agg(to_jsonb(d) ORDER BY day DESC) FROM daily d)

@@ -743,10 +743,27 @@ function analytics() {
       button.onclick = () => loadPage(page+step);
     }
   }
+  $("ai-trend-link").onclick=()=>{
+    $("daily-title").focus({preventScroll:true});
+    $("daily-title").scrollIntoView({block:"center"});
+  };
+  function modelRows(models,daily){
+    const services={managed:"AI UMNIA",openai:"BYOK · OpenAI",deepseek:"BYOK · DeepSeek",unknown:"Layanan belum tercatat"};
+    const requests=daily.reduce((sum,d)=>sum+d.ai_requests,0);
+    $("ai-period").textContent=requests ? number(requests)+" permintaan selama periode ini · "+number(daily[0].ai_requests)+" hari ini" : "Belum ada permintaan AI pada periode ini.";
+    $("ai-ranking").hidden=!models.length;
+    for(const [i,m] of models.entries()){
+      const title=document.createElement("div");
+      const name=document.createElement("strong");
+      name.textContent=(i+1)+". "+(m.model==="unknown"?"Model belum tercatat":m.model);
+      title.append(name,document.createElement("br"),services[m.service]);
+      row("ai-models",title,number(m.requests),number(m.businesses),m.reported?number(BigInt(m.tokens)):"Belum tersedia",number(m.reported)+" dari "+number(m.requests));
+    }
+  }
   function dailyRows(days,page=1) {
     $("daily-body").replaceChildren();
     for (const d of days.slice((page-1)*10,page*10))
-      row("daily-body",dayName(d.day),number(d.events),number(d.businesses),number(d.receipts),money(d.income));
+      row("daily-body",dayName(d.day),number(d.events),number(d.ai_requests ?? 0),number(d.businesses),number(d.receipts),money(d.income));
     pageControls("daily",page,page*10<days.length,n=>dailyRows(days,n));
   }
   let epoch=0;
@@ -764,7 +781,11 @@ function analytics() {
       $(pager+"-page").textContent="";
     }
     const scope=view==="analytics"?"period":prefix;
-    const rows=income?["income-body"]:view==="analytics"?["daily-body","analytics-body","analytics-modules"]:[];
+    const rows=income?["income-body"]:view==="analytics"?["daily-body","analytics-body","analytics-modules","ai-models"]:[];
+    if(view==="analytics"){
+      $("ai-ranking").hidden=true;
+      $("ai-period").textContent="";
+    }
     for(const id of rows)$(id).replaceChildren();
     for(const field of income?["income","count","today"]:["events","businesses","income"])
       metric(scope+"-"+field,"—","");
@@ -803,6 +824,7 @@ function analytics() {
           if(feature)row("analytics-body",features[feature],categories[category],...counts);
           else row("analytics-modules",categories[category],...counts);
         }
+        modelRows(report.models||[],daily);
         dailyRows(daily);
       }
     } catch {

@@ -105,7 +105,19 @@ type usageRow struct {
 	Events     int64  `json:"events"`
 	Businesses int64  `json:"businesses"`
 }
+type modelUsage struct {
+	Model      string `json:"model"`
+	Service    string `json:"service"`
+	Requests   int64  `json:"requests"`
+	Businesses int64  `json:"businesses"`
+	Reported   int64  `json:"reported"`
+	Tokens     string `json:"tokens"`
+}
+
+var usageModel = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$")
+
 type dailyUsage struct {
+	AIRequests int64  `json:"ai_requests"`
 	Day        string `json:"day"`
 	Events     int64  `json:"events"`
 	Businesses int64  `json:"businesses"`
@@ -116,6 +128,7 @@ type dailyUsage struct {
 var incomeDigits = regexp.MustCompile("^[0-9]{1,32}$")
 
 type managementReply struct {
+	Models     []modelUsage     `json:"models,omitempty"`
 	AsOf       string           `json:"as_of,omitempty"`
 	Daily      []dailyUsage     `json:"daily,omitempty"`
 	Businesses *int64           `json:"businesses,omitempty"`
@@ -203,11 +216,23 @@ func (out managementReply) valid(action string) bool {
 		return false
 	}
 	if action == "analytics" {
-		if !validCutoff(out.AsOf) || out.Businesses == nil || *out.Businesses < 0 || len(out.Daily) < 1 || len(out.Daily) > 90 {
+		if out.Models == nil || len(out.Models) > 10 || !validCutoff(out.AsOf) || out.Businesses == nil || *out.Businesses < 0 || len(out.Daily) < 1 || len(out.Daily) > 90 {
 			return false
 		}
+		for _, m := range out.Models {
+			switch m.Service {
+			case "managed", "openai", "deepseek", "unknown":
+			default:
+				return false
+			}
+			if !usageModel.MatchString(m.Model) || strings.HasPrefix(strings.ToLower(m.Model), "sk-") ||
+				!incomeDigits.MatchString(m.Tokens) || m.Businesses < 1 || m.Businesses > *out.Businesses ||
+				m.Requests < m.Businesses || m.Reported < 0 || m.Reported > m.Requests || (m.Reported == 0 && m.Tokens != "0") {
+				return false
+			}
+		}
 		for _, d := range out.Daily {
-			if _, err := time.Parse("2006-01-02", d.Day); err != nil || d.Events < d.Businesses || d.Businesses < 0 || d.Businesses > *out.Businesses || d.Receipts < 0 || !incomeDigits.MatchString(d.Income) {
+			if _, err := time.Parse("2006-01-02", d.Day); err != nil || d.AIRequests < 0 || d.AIRequests > d.Events || d.Events < d.Businesses || d.Businesses < 0 || d.Businesses > *out.Businesses || d.Receipts < 0 || !incomeDigits.MatchString(d.Income) {
 				return false
 			}
 		}
@@ -222,7 +247,7 @@ func (out managementReply) valid(action string) bool {
 		}
 		return true
 	}
-	if out.AsOf != "" || out.Usage != nil || out.Daily != nil || out.Businesses != nil {
+	if out.Models != nil || out.AsOf != "" || out.Usage != nil || out.Daily != nil || out.Businesses != nil {
 		return false
 	}
 	if action == "store" || action == "quote" {

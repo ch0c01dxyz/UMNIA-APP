@@ -118,7 +118,7 @@ SELECT admin_signin.enrollment_requests(sha256('racing session'))->0->>'id' AS o
 SELECT public.signin_assert(NOT admin_signin.change_enrollment_request(sha256('second live'),sha256('second csrf'),
     jsonb_build_object('action','cancel','id',:'old_id')),'Other Admin cancelled request');
 SELECT public.signin_assert(admin_signin.change_enrollment_request(sha256('racing session'),sha256('racing session csrf'),
-    jsonb_build_object('action','edit','id',:'old_id','login','new.admin','label','Edited Admin')),'Edit failed');
+    jsonb_build_object('action','edit','id',:'old_id','login','new.admin','label','Edited Admin','billing',true)),'Edit failed');
 SELECT admin_signin.enrollment_requests(sha256('racing session'))->0->>'id' AS new_id
 \gset
 SELECT public.signin_assert(:'new_id'<>:'old_id' AND NOT admin_signin.change_enrollment_request(
@@ -156,6 +156,7 @@ SELECT admin_provision.accept_request(:'new_id','Edited Admin',sha256('new handl
 \connect umnia_admin :bootstrap_user :bootstrap_host
 DROP FUNCTION public.expect_unavailable(uuid,text,text);
 DELETE FROM admin_signin.enrollment_requests WHERE id IN (:'expired_id',:'stale_id');
+SELECT public.signin_assert(EXISTS(SELECT FROM admin_signin.billing_staff WHERE principal_id=:'new_id'),'Staff access lost during enrollment');
 SELECT public.signin_assert((SELECT status='pending' FROM admin_auth.principals WHERE id=:'new_id')
     AND NOT EXISTS (SELECT FROM admin_signin.enrollment_requests)
     AND NOT EXISTS (SELECT FROM admin_auth.enrollment_grants WHERE principal_id=:'new_id'),'Unexpected grant or stale request');
@@ -163,6 +164,18 @@ DELETE FROM admin_auth.audit_events WHERE target_principal_id=:'new_id' OR actio
 DELETE FROM admin_signin.password_profiles WHERE principal_id=:'new_id';
 DELETE FROM admin_auth.principals WHERE id=:'new_id';
 DROP ROLE umnia_enroll_request_ci;
+INSERT INTO admin_signin.billing_staff VALUES(:'second_admin');
+\connect umnia_admin umnia_admin_signin :issuer_host
+BEGIN;
+SELECT public.signin_assert((SELECT platform_role='BILLING_STAFF' FROM admin_signin.whoami(sha256('second live')))
+    AND admin_signin.console_settings(sha256('second live')) IS NULL
+    AND admin_signin.console_audit(sha256('second live')) IS NULL
+    AND NOT admin_signin.change_enrollment_request(sha256('second live'),sha256('second csrf'),
+        '{"action":"create","login":"staff.test","label":"Escalation"}')
+    AND admin_signin.logout(sha256('second live'),sha256('second csrf')),'Staff access isolation');
+ROLLBACK;
+\connect umnia_admin :bootstrap_user :bootstrap_host
+DELETE FROM admin_signin.billing_staff WHERE principal_id=:'second_admin';
 \connect umnia_admin umnia_admin_signin :issuer_host
 BEGIN;
 SELECT jsonb_build_object('id',:'second_admin','version','1','previous','Second Admin') AS target

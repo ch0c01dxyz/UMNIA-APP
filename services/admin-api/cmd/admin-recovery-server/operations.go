@@ -68,13 +68,14 @@ var managementVersion = regexp.MustCompile("^[0-9a-f]{32}$")
 var moduleName = regexp.MustCompile("^[a-z][a-z0-9_.-]{0,79}$")
 
 type managementInput struct {
-	Action  string `json:"action"`
-	Target  string `json:"target,omitempty"`
-	Module  string `json:"module,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-	Version string `json:"version,omitempty"`
-	Search  string `json:"search,omitempty"`
-	Page    int    `json:"page,omitempty"`
+	Payload map[string]string `json:"payload,omitempty"`
+	Action  string            `json:"action"`
+	Target  string            `json:"target,omitempty"`
+	Module  string            `json:"module,omitempty"`
+	Reason  string            `json:"reason,omitempty"`
+	Version string            `json:"version,omitempty"`
+	Search  string            `json:"search,omitempty"`
+	Page    int               `json:"page,omitempty"`
 }
 type managementCommand struct {
 	managementInput
@@ -82,23 +83,51 @@ type managementCommand struct {
 	ID    string `json:"request_id"`
 }
 type managementItem struct {
-	ID       string `json:"id"`
-	Label    string `json:"label"`
-	Blocked  *bool  `json:"blocked"`
-	Sessions int    `json:"sessions"`
-	Module   string `json:"module"`
-	Active   bool   `json:"active"`
-	Version  string `json:"version"`
+	VIPRevision string `json:"vip_revision,omitempty"`
+	VIP         string `json:"vip,omitempty"`
+	VIPUntil    string `json:"vip_until,omitempty"`
+	Updated     string `json:"updated,omitempty"`
+	Expires     string `json:"expires,omitempty"`
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Blocked     *bool  `json:"blocked"`
+	Sessions    int    `json:"sessions"`
+	Module      string `json:"module"`
+	Active      bool   `json:"active"`
+	Version     string `json:"version"`
 }
 type managementReply struct {
-	Items []managementItem `json:"items"`
-	More  bool             `json:"more"`
-	OK    *bool            `json:"ok,omitempty"`
-	Error bool             `json:"error,omitempty"`
+	Records []map[string]any `json:"records,omitempty"`
+	Items   []managementItem `json:"items"`
+	More    bool             `json:"more"`
+	OK      *bool            `json:"ok,omitempty"`
+	Error   bool             `json:"error,omitempty"`
 }
 
 func (in managementInput) valid() bool {
 	if strings.IndexFunc(in.Reason+in.Search, unicode.IsControl) >= 0 {
+		return false
+	}
+	if in.Payload != nil {
+		if len(in.Payload) == 0 || in.Page != 0 || in.Search != "" || in.Version != "" || in.Module != "" {
+			return false
+		}
+		for k, v := range in.Payload {
+			if strings.IndexFunc(v, unicode.IsControl) >= 0 || len(v) > 512 || !strings.Contains(" kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback workspace id promo channel reference amount page updated revision description edition release ", " "+k+" ") || strings.Contains(k, " ") {
+				return false
+			}
+		}
+		n := utf8.RuneCountInString(strings.TrimSpace(in.Reason))
+		switch in.Action {
+		case "store":
+			return n == 0 && (in.Target == "" || managementID.MatchString(in.Target))
+		case "quote":
+			return n == 0 && managementID.MatchString(in.Target)
+		case "set_vip", "pay":
+			return n >= 3 && n <= 256 && managementID.MatchString(in.Target)
+		case "create_offer", "toggle_offer", "register_module":
+			return n >= 3 && n <= 256 && in.Target == ""
+		}
 		return false
 	}
 	switch in.Action {
@@ -121,6 +150,30 @@ func (in managementInput) valid() bool {
 
 func (out managementReply) valid(action string) bool {
 	if out.Error {
+		return false
+	}
+	if action == "store" || action == "quote" {
+		if out.OK != nil {
+			return !*out.OK && out.Records == nil
+		}
+		if out.Records == nil || len(out.Records) > 10 {
+			return false
+		}
+		for _, rec := range out.Records {
+			for key, v := range rec {
+				if !strings.Contains(" id kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback enabled updated used reference amount paid_at valid_from valid_until promo revision release ", " "+key+" ") || strings.Contains(key, " ") {
+					return false
+				}
+				switch v.(type) {
+				case nil, string, bool, float64:
+				default:
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if out.Records != nil {
 		return false
 	}
 	if !strings.HasPrefix(action, "list_") {
@@ -184,13 +237,25 @@ func dispatchManagement(ctx context.Context, dir string, cmd managementCommand) 
 	}
 }
 
-func serveManagement(w http.ResponseWriter, r *http.Request, dir, actor string) {
+func serveManagement(w http.ResponseWriter, r *http.Request, dir, actor, role string) {
 	var input managementInput
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
 	if r.Method != "POST" || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != "application/json" ||
 		dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || !input.valid() {
 		http.Error(w, "Invalid request", 400)
+		return
+	}
+	if role == "BILLING_STAFF" {
+		switch input.Action {
+		case "list_users", "store", "quote", "pay", "set_vip":
+		default:
+			denied(w)
+			return
+		}
+	}
+	if role == "BILLING_STAFF" && input.Action == "store" && input.Payload["kind"] == "catalog" {
+		denied(w)
 		return
 	}
 	var id [16]byte
@@ -202,6 +267,13 @@ func serveManagement(w http.ResponseWriter, r *http.Request, dir, actor string) 
 	if err != nil {
 		unavailable(w)
 		return
+	}
+	if role == "BILLING_STAFF" {
+		for _, r := range out.Records {
+			delete(r, "key_ref")
+			delete(r, "callback")
+			delete(r, "webhook")
+		}
 	}
 	json.NewEncoder(w).Encode(out)
 }

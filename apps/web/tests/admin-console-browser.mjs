@@ -34,6 +34,7 @@ try {
   };
   let revocations = 0;
   let requests = [];
+  let role="PLATFORM_OWNER";
   const actions = [];
   const errors = [],
     changes = [];
@@ -51,13 +52,23 @@ try {
         }
         const payload = req.postDataJSON();
         if (path === "/auth/console/manage") {
+          if (payload.action==="store"){
+            const kind=payload.payload.kind;
+            return route.fulfill({json:{records:[{
+              id:colleague.id,code:"TEST",label:"Contoh",enabled:true,kind,
+              module:"rental.basic",price:10000,unit:"month",duration:1,
+              updated:"2026-12-15T19:00:05Z",
+            }]}});
+          }
+          if (payload.action==="quote")
+            return route.fulfill({json:{records:[{amount:9000,revision:"test-revision",module:"rental.basic",valid_until:"2027-01-20T00:00:00Z"}]}});
           if (!payload.action.startsWith("list_")) {
             actions.push(payload);
             return route.fulfill({ json: {ok:true} });
           }
           const app = payload.action === "list_apps";
           return route.fulfill({json:{more:payload.page === 1,items:[{
-            id:colleague.id, version:"a".repeat(32), sessions:2,
+            id:colleague.id, version:"a".repeat(32), sessions:2, vip_revision:"initial",
             label:app ? "Sewa Nusantara" : "pengguna@example.test",
             module:app ? "rental.basic" : "", active:true, blocked:false,
           }]}});
@@ -109,6 +120,7 @@ try {
       const data = {
         "/auth/session": {
           display_label: "Ayu Pratama",
+          platform_role:role,
           expires_at: new Date(Date.now() + 900000).toISOString(),
         },
         "/auth/console/other-sessions": { count: revocations ? 0 : 2 },
@@ -121,6 +133,7 @@ try {
               id: "self",
               version: "1",
               display_label: "Ayu Pratama",
+          platform_role:role,
               status: "active",
               credentials: 1,
               created_at: "2026-01-01",
@@ -193,6 +206,7 @@ try {
         await page.click("#theme");
       for (const id of [
         "overview",
+        "guide", "commerce",
         "access",
         "backup",
         "ai",
@@ -210,7 +224,7 @@ try {
           width,
           id + " " + width,
         );
-        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business"].includes(id)) {
+        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business", "commerce"].includes(id)) {
           assert.ok(
             await page
               .locator("#" + id + " .table-wrap")
@@ -222,7 +236,7 @@ try {
         }
         if (
           process.env.CAPTURE &&
-          ["overview", "access", "operators", "ai", "host", "backup", "users", "health", "business"].includes(id)
+          ["overview", "guide", "access", "operators", "ai", "host", "backup", "users", "health", "business", "commerce"].includes(id)
         ) {
           await page.waitForTimeout(230);
           await page.screenshot({
@@ -234,6 +248,15 @@ try {
     }
   }
   assert.match(await page.textContent("#health-alert"), /Penyimpanan/);
+  await page.click('nav a[href="#guide"]');
+  await page.fill("#guide-query", "list_apps");
+  assert.equal(await page.locator("#guide details:visible").count(), 1);
+  assert.match(await page.innerText("#guide details[open]"), /list_apps/);
+  await page.selectOption("#guide-role", "staff");
+  assert.match(await page.innerText("#guide-count"), /tidak ditemukan/);
+  await page.click("#guide-filter button");
+  assert.ok(await page.locator("#guide details:visible").count() > 5);
+  await page.click('nav a[href="#business"]');
   await page.click("#business-body button");
   await page.click('#business-confirm [type="button"]');
   assert.equal(actions.length,0);
@@ -251,6 +274,39 @@ try {
   assert.deepEqual(actions.map(x=>x.action),["pause_module","suspend_user"]);
   assert.equal(actions[0].module,"rental.basic");
   assert.equal(actions[1].target,colleague.id);
+  await page.getByRole("button",{name:"Catat pembayaran",exact:true}).click();
+  await page.fill("#member-form [name=reference]","TX-100");
+  await page.fill("#member-form [name=reason]","Bukti diperiksa");
+  await page.click("#member-form button");
+  await page.getByText(/Pastikan.*9.000/).waitFor();
+  assert.equal(actions.length,2);
+  await page.click("#member-form button");
+  await page.getByText(/Pembayaran tercatat/).waitFor();
+  assert.equal(actions[2].payload.amount,"9000");
+  assert.equal(actions[2].payload.revision,"test-revision");
+  await page.click('nav a[href="#commerce"]');
+  await page.selectOption("#offer-kind","plan");
+  await page.click("#offer-edit summary");
+  await page.fill("#offer-form [name=code]","STOK01");
+  await page.fill("#offer-form [name=label]","Stok bulanan");
+  await page.fill("#offer-form [name=duration]","1");
+  await page.fill("#offer-form [name=price]","10000");
+  await page.fill("#offer-form [name=reason]","Harga baru");
+  await page.click("#offer-form button");
+  await page.getByText("Perubahan tersimpan.", {exact:true}).waitFor();
+  assert.equal(actions[3].payload.price,"10000");
+  assert.equal(await page.isVisible("#offer-toggle"),false);
+  await page.click('nav a[href="#business"]');
+  await page.click("#module-catalog summary");
+  await page.fill("#catalog-form [name=module]","salon.basic");
+  await page.fill("#catalog-form [name=label]","Salon");
+  await page.fill("#catalog-form [name=description]","Daftar layanan");
+  await page.fill("#catalog-form [name=release]","1.0.0");
+  await page.fill("#catalog-form [name=reason]","Contoh QA");
+  await page.click("#catalog-form button");
+  await page.getByText("Modul terdaftar sebagai pratinjau.").waitFor();
+  assert.equal(actions[4].action,"register_module");
+
   await page.click('nav a[href="#backup"]');
   async function refreshHistory(value) {
     history = value;
@@ -429,6 +485,19 @@ try {
     .getByText(/Pengaturan lama mungkin masih digunakan/)
     .waitFor({ timeout: 3000 });
   assert.equal(await page.locator("#ai-state").textContent(), "Belum sinkron");
+  role="BILLING_STAFF";
+  await page.reload();
+  await page.locator("#users-body tr").waitFor({timeout:5000});
+  assert.equal(await page.locator("nav a").count(),2);
+  assert.equal(await page.getByRole("button",{name:"Tangguhkan"}).count(),0);
+  await page.getByRole("button",{name:"Atur VIP"}).click();
+  await page.selectOption("#member-form [name=tier]","TEST");
+  await page.fill("#member-form [name=ends]","2030-01-31");
+  await page.fill("#member-form [name=reason]","Verifikasi VIP");
+  await page.click("#member-form button");
+  await page.getByRole("button",{name:"Simpan level"}).click();
+  await page.getByText("Level tersimpan.", {exact:true}).waitFor();
+  assert.equal(actions.at(-1).payload.revision,"initial");
   await page.route(base + "/", (route) =>
     route.fulfill({ contentType: "text/html", body: "Signed out" }),
   );
@@ -438,7 +507,7 @@ try {
   await page.waitForURL(base + "/", { timeout: 3000 });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS 72 layouts, business management, health, retention, router export, directory and escaped audit",
+    "PASS 88 layouts, guide, business management, health, retention, router export, directory and escaped audit",
   );
 } finally {
   await browser.close();

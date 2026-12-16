@@ -44,6 +44,7 @@
           <a href="#overview" data-section="overview" class="active"
             >Ringkasan</a
           >
+          <a href="#guide" data-section="guide">Panduan &amp; API</a>
           <a href="#access" data-section="access">Akses &amp; kunci</a>
           <a href="#backup" data-section="backup">Cadangan &amp; pemulihan</a>
           <a href="#ai" data-section="ai">AI Sandbox &amp; router</a>
@@ -51,6 +52,7 @@
           <a href="#operators" data-section="operators">Admin dan operator</a>
           <a href="#users" data-section="users">Pengguna UMNIA</a>
           <a href="#business" data-section="business">Aplikasi Usaha</a>
+          <a href="#commerce" data-section="commerce">Harga &amp; pembayaran</a>
           <a href="#health" data-section="health">Kesehatan layanan</a>
         </nav>
         <p class="sidebar-note">
@@ -85,6 +87,7 @@
             </article>
           </div>
           <p role="status" id="backup-alert"></p>
+          <a href="#commerce" data-section="commerce">Harga &amp; pembayaran</a>
           <a href="#health" id="health-alert"></a>
           <div class="quick-grid">
             <a class="quick" href="#backup" data-section="backup"
@@ -98,6 +101,150 @@
               ><span>Periksa status pemulihan dan aktivitas.</span></a
             >
           </div>
+        </section>
+        <section id="guide" class="section" aria-labelledby="guide-title">
+          <div class="eyebrow">Bantuan lokal</div>
+          <h2 id="guide-title">Panduan kerja dan API Admin</h2>
+          <p class="lead">Pilih tugas untuk melihat langkah kerja. Bagian API menjelaskan permintaan yang dikirim aplikasi. Semua contoh memakai data rekaan.</p>
+          <article class="panel">
+            <form class="form-grid" id="guide-filter">
+              <label>Cari topik atau alamat API
+                <input type="search" id="guide-query" placeholder="Contoh: YubiKey atau /auth/session" autocomplete="off" />
+              </label>
+              <label>Peran atau materi
+                <select id="guide-role">
+                  <option value="">Semua panduan</option>
+                  <option value="admin">Admin utama</option>
+                  <option value="staff">Staf dan karyawan</option>
+                  <option value="operator">Operator lokal</option>
+                  <option value="api">Referensi API</option>
+                </select>
+              </label>
+              <button class="button secondary" type="reset">Tampilkan semua</button>
+            </form>
+            <p id="guide-count" role="status"></p>
+          </article>
+          <details class="panel" data-guide="admin staff operator" open>
+            <summary class="quick"><b>Mulai dari peran Anda</b><span>Siapa yang boleh melakukan apa</span></summary>
+            <p><strong>Admin utama</strong> masuk di komputer layanan melalui https://rootumnia.localhost:8443/. Gunakan akun Admin lokal. Untuk profil satu YubiKey, ketik nama akun dan kata sandi, lalu sentuh kunci saat diminta. Periksa nama di Ringkasan. Jika muncul peringatan sertifikat, hentikan dan hubungi pengelola komputer.</p>
+            <p><strong>Staf dan karyawan Usaha</strong> menggunakan aplikasi UMNIA. Pilih Usaha yang sesuai. Untuk perubahan peran, minta Pemilik membuka Anggota. Akun pegawai tidak memberi akses ke konsol lokal. Jangan meminjam akun Admin.</p>
+            <p><strong>Operator pemulihan</strong> memeriksa identitas dan menyetujui kasus melalui alat lokal sesuai penugasan. Administrator sistem operasi menerbitkan kode di konsol fisik. Izin operator tidak memberi hak mengelola seluruh pengguna.</p>
+          </details>
+          <details class="panel" data-guide="staff admin">
+            <summary class="quick"><b>Staf tidak bisa masuk atau modul hilang</b><span>Periksa Usaha, peran, dan status sebelum melapor</span></summary>
+            <ol>
+              <li>Pastikan alamat email dan Usaha yang dipilih benar. Jika masih bisa masuk, catat menu yang hilang dan waktu kejadian dalam WIB.</li>
+              <li>Minta Pemilik memeriksa keanggotaan dan status modul di Usaha tersebut. Jika masalah terjadi di semua Usaha, teruskan ke Admin utama.</li>
+              <li>Berikan nama Usaha, nama modul dan pesan kesalahan melalui jalur internal. Jangan menyertakan kata sandi, kode, cookie, data pelanggan atau bukti pembayaran lengkap.</li>
+              <li>Sesudah akses diperbaiki, masuk kembali lalu buka menu yang sama. Periksa riwayat sebelum mengulangi transaksi.</li>
+            </ol>
+          </details>
+          <details class="panel" data-guide="admin">
+            <summary class="quick"><b>Kelola pengguna dan aplikasi Usaha</b><span>Akhiri sesi, tangguhkan akun, atau jeda modul</span></summary>
+            <p><a href="#users">Pengguna UMNIA</a> → cari email → buka ID di bawah nama → cocokkan dengan laporan. Pilih <strong>Akhiri sesi</strong> untuk mengeluarkan pengguna dari semua perangkat. Pengguna masih dapat masuk kembali. <strong>Tangguhkan</strong> juga mencegah login ke seluruh Usaha. Gunakan <strong>Buka akses</strong> setelah pemeriksaan selesai.</p>
+            <p><a href="#business">Aplikasi Usaha</a> → cari nama Usaha → cocokkan ID serta modul → pilih <strong>Jeda modul</strong>. Jeda menghentikan transaksi baru di modul itu. Riwayat tetap ada. Pembayaran diatur melalui Keuangan. Pilih <strong>Buka jeda</strong> untuk mengizinkan penggunaan kembali jika Pemilik sudah mengaktifkannya.</p>
+            <p>Masukkan alasan yang jelas tanpa informasi rahasia. Konfirmasi satu kali dan periksa status terbaru. Jika hasil belum diketahui, muat ulang dan minta operator memeriksa audit bisnis sebelum mencoba lagi.</p>
+          </details>
+          <details class="panel" data-guide="admin operator">
+            <summary class="quick"><b>Daftarkan Admin dan atur izin pemulihan</b><span>Bedakan akun lokal dengan akun pengguna UMNIA</span></summary>
+            <p><a href="#operators">Admin dan operator</a> → Pengajuan Admin baru → isi nama lengkap, nama akun unik dan hak akses → simpan. Berikan nomor pengajuan terbaru kepada petugas pendaftaran. Jika diedit, pakai nomor pengganti. Batalkan pengajuan yang keliru sebelum diproses.</p>
+            <p>Petugas menjalankan pendaftaran di komputer lokal. Pemilik akun menggunakan kode sekali pakai, mendaftarkan dan membuktikan kunci sesuai profil, lalu menyelesaikan aktivasi. Pastikan akun dapat masuk sebelum memblokir akun lama.</p>
+            <p>Di daftar Admin, pilih akun yang tepat untuk memperbarui nama atau memblokir akses. Di Izin operator pemulihan, jeda persetujuan baru hanya setelah ada petugas pengganti. Persetujuan lama tetap berlaku. Periksa hasil di <a href="#host">Audit host</a>.</p>
+          </details>
+          <details class="panel" data-guide="admin operator">
+            <summary class="quick"><b>Amankan sesi dan tangani YubiKey hilang</b><span>Pemulihan satu akun saat database sehat</span></summary>
+            <p><a href="#access">Akses &amp; kunci</a> → Sesi lain pada akun Anda → periksa jumlahnya → akhiri sesi lain bila perlu. Gunakan Keluar untuk menutup sesi saat ini.</p>
+            <p>Untuk profil dua kunci, buka halaman keamanan. Buktikan kunci yang tersisa untuk mencabut kunci hilang, lalu daftarkan dan uji penggantinya sesuai petunjuk layar.</p>
+            <p>Jika satu-satunya YubiKey hilang, laporkan ke operator. Operator memeriksa identitas dan ID akun, menyetujui kasus khusus akun tersebut, lalu meminta administrator komputer menerbitkan kode baru di konsol fisik. Gunakan halaman pemulihan akun yang telah diaktifkan petugas. Daftarkan kunci, buktikan kepemilikan, dan buat kata sandi baru. Pastikan akun lain tetap dapat digunakan. Jangan memulai pemulihan seluruh host untuk satu akun.</p>
+          </details>
+          <details class="panel" data-guide="admin operator">
+            <summary class="quick"><b>Cadangan, pemulihan database dan audit</b><span>Periksa jadwal, masa simpan, dan hasil pemulihan</span></summary>
+            <p><a href="#backup">Cadangan &amp; pemulihan</a> → periksa waktu terakhir dan jadwal berikutnya. Masukkan jumlah hari, misalnya 7, 30 atau 90, lalu Simpan masa simpan. Memperpendek masa simpan dapat menghapus arsip lama pada jadwal berikutnya.</p>
+            <p>“Terverifikasi” berarti arsip dapat dibaca. Operator perlu memulihkan arsip pada lingkungan terpisah, membandingkan data dengan sumber, lalu mencocokkan nomor arsip pada baris pencadangan dan pemulihan. Jika gagal, pertahankan cadangan lama dan periksa tugas terjadwal, kapasitas serta akses ke penyimpanan.</p>
+            <p>Untuk pemulihan database Admin, ikuti prosedur host Windows atau Linux yang disetujui. Pertahankan pembatasan akses selama proses. Setelah persetujuan kasus, terbitkan kode baru hanya di konsol lokal, daftarkan ulang kunci, verifikasi dan buka kembali akses melalui alat operator. Di <a href="#host">Audit host</a>, cocokkan nomor kasus, waktu, pelaksana, hasil dan ID korelasi. Halaman riwayat tidak menjalankan pemulihan.</p>
+          </details>
+          <details class="panel" data-guide="admin operator">
+            <summary class="quick"><b>Atur AI Sandbox dan periksa layanan</b><span>Router, model, database dan kapasitas komputer</span></summary>
+            <p><a href="#ai">AI Sandbox &amp; router</a> → pilih alamat router lokal → ketik ID model persis seperti pada router → centang izin penggunaan → Simpan kebijakan. Periksa pesan sinkronisasi. Jika pemasangan manual, unduh kebijakan tersimpan dan serahkan kepada pengelola komputer layanan bisnis. Simpan kunci API secara terpisah.</p>
+            <p><a href="#health">Kesehatan layanan</a> → Muat ulang → periksa waktu laporan. Jika lebih dari tiga menit, periksa tugas pemantauan. Jika ruang kosong di bawah 10%, laporkan ke pengelola penyimpanan. Jangan hapus arsip secara sembarang.</p>
+            <p>Periksa web, API, kedua database, router dan daftar model. Model terdaftar belum membuktikan chat berhasil. Uji pertanyaan sederhana tanpa data sensitif dari Usaha yang mengizinkan AI.</p>
+          </details>
+          <details class="panel" data-guide="api">
+            <summary class="quick"><b>API · Koneksi, login dan sesi</b><span>HTTPS lokal, WebAuthn dan perlindungan permintaan</span></summary>
+            <p>Alamat dasar https://rootumnia.localhost:8443. Gunakan browser di komputer layanan. GET / membuka halaman sesuai mode. GET /console membutuhkan sesi Admin. API ini tidak memakai akun atau token Usaha.</p>
+            <p>Semua POST berasal dari halaman lokal dengan Origin yang sama. Untuk JSON, gunakan Content-Type persis application/json. Biarkan browser mengurus cookie. Jangan salin kata sandi, token atau respons kunci ke log. Contoh disediakan untuk membaca alur, tanpa mengirim permintaan.</p>
+            <ol>
+              <li><code>POST /auth/password-key/options</code> menerima <code>{"account":"admin.contoh","password":"[dirahasiakan]"}</code>. Untuk profil dua kunci gunakan <code>POST /auth/login/options</code> tanpa isi. Respons memuat opsi WebAuthn beserta challenge.</li>
+              <li>Browser membaca opsi melalui PublicKeyCredential.parseRequestOptionsFromJSON lalu memanggil navigator.credentials.get. Kirim hasil credential.toJSON() ke <code>POST /auth/password-key/finish</code> atau <code>POST /auth/login/finish</code> sesuai langkah awal. Jika berhasil, 204 dan cookie sesi aman.</li>
+              <li><code>GET /auth/session</code> mengembalikan principal_id, display_label, platform_role, expires_at dan penanda password_key bila berlaku. Ambil X-CSRF-Token dari header respons. Sertakan header ini bersama cookie pada POST konsol, masa simpan, pengelolaan kunci dan keluar.</li>
+              <li><code>GET /auth/console/other-sessions</code> menghitung sesi lain. <code>POST /auth/console/other-sessions</code> tanpa isi mengakhiri sesi lain dan mengembalikan jumlah yang diakhiri, misalnya <code>{"count":2}</code>. <code>POST /auth/logout</code> tanpa isi menutup sesi ini dengan 204.</li>
+            </ol>
+          </details>
+          <details class="panel" data-guide="api">
+            <summary class="quick"><b>API · Pengguna dan modul Usaha</b><span>Daftar, pencarian, versi data dan tindakan Admin utama</span></summary>
+            <p><code>POST /auth/console/manage</code> memerlukan sesi Admin utama atau staf pembayaran sesuai izin tindakan. JSON maksimal 4.096 byte. Server menentukan identitas pelaksana dan nomor permintaan. Jangan mengirim keduanya dari browser.</p>
+            <p>Cari pengguna dengan <code>{"action":"list_users","page":1,"search":"contoh"}</code>. Untuk modul, gunakan <code>{"action":"list_apps","page":1,"search":"rental.basic"}</code>. Pencarian opsional maksimal 128 karakter. Halaman dimulai dari 1, maksimal 1.000.000, berisi hingga 10 baris. Contoh hasil kosong <code>{"items":[],"more":false}</code>. Lanjut ke halaman berikutnya jika more bernilai true.</p>
+            <p>Setiap baris berisi id, label, blocked dan version. Untuk pengguna, lihat sessions. Untuk Usaha, lihat module dan active. Gunakan ID lengkap dan versi terbaru dari baris yang dipilih. Versi terdiri dari 32 karakter heksadesimal kecil.</p>
+            <p>Tindakan pengguna <code>suspend_user</code>, <code>resume_user</code> atau <code>revoke_sessions</code>. Contoh <code>{"action":"revoke_sessions","target":"[ID pengguna]","version":"[versi]","reason":"Perangkat hilang"}</code>.</p>
+            <p>Tindakan modul <code>pause_module</code> atau <code>resume_module</code>. Contoh <code>{"action":"pause_module","target":"[ID Usaha]","module":"rental.basic","version":"[versi]","reason":"Pemeriksaan data"}</code>. Ganti tanda kurung siku dengan nilai dari daftar. Isi alasan 3–256 karakter. Jangan sertakan page atau search saat mengubah akses.</p>
+            <p><code>{"ok":true}</code> berarti perubahan diterapkan. Jika ok bernilai false, periksa ulang versi, status dan ketergantungan modul. Jika koneksi terputus, periksa hasil pada data terbaru dan audit bisnis sebelum mengirim tindakan lain.</p>
+          </details>
+          <details class="panel" data-guide="api">
+            <summary class="quick"><b>API · Pengaturan dan audit host</b><span>Akun Admin, izin operator, AI Sandbox dan status pemulihan</span></summary>
+            <p><code>GET /auth/console/settings</code> mengembalikan admins, operators, requests, ai_router, ai_sync, restore_case, pending_recoveries dan activations. Baca ulang sebelum mengubah data. <code>POST /auth/console/settings</code> menerima satu objek JSON maksimal 8.192 byte dengan key dan value. Respons sukses <code>{"saved":true}</code>, ditambah ai_sync untuk router.</p>
+            <ul>
+              <li><code>{"key":"enrollment_request","value":{"action":"create","label":"Petugas Uji","login":"petugas.uji"}}</code>. Untuk edit tambahkan id pengajuan dan gunakan action edit. Untuk cancel cukup action dan id.</li>
+              <li><code>admin_account</code> memakai value berisi id, version, previous (nama tampilan sebelumnya) dan action block, unblock atau rename. Tambahkan label baru untuk rename.</li>
+              <li><code>loss_permission</code> memakai login, role_id dan paused berupa boolean. Gunakan nilai dari operators. Pertahankan petugas yang berwenang.</li>
+              <li><code>{"key":"ai_router","value":{"enabled":true,"model":"bansosmontera/glm-5.3-flash","base_url":"http://localhost:20127/v1"}}</code>. Alamat lain yang tersedia http://localhost:20128/v1. Periksa ai_sync. synced menandakan berkas cocok, pending memerlukan pemeriksaan, unset menunggu pengaturan awal.</li>
+            </ul>
+            <p><code>GET /auth/console/audit</code> mengembalikan larik kegiatan host. Cocokkan recorded_at, actor, action, outcome dan correlation_id. Periksa target_principal_id atau operator_login sesuai tindakan. Perubahan pengguna Usaha diperiksa pada audit bisnis terpisah.</p>
+          </details>
+          <details class="panel" data-guide="api">
+            <summary class="quick"><b>API · Cadangan dan kesehatan layanan</b><span>Masa simpan, hasil kegiatan dan laporan terakhir</span></summary>
+            <p><code>GET /auth/backup-retention</code> membaca masa simpan. <code>POST /auth/backup-retention</code> menerima dan mengembalikan <code>{"days":30}</code>. Gunakan bilangan bulat positif hingga 2.147.483.647. Periksa dampak pada arsip sebelum mengurangi durasi.</p>
+            <p><code>GET /auth/console/backups</code> mengembalikan jadwal next dan events berisi at, action (backup atau restore), result dan tag. Hasil bisa berupa verified, success, failed atau retention_failed. Jika configured bernilai false, laporan belum tersambung.</p>
+            <p><code>GET /auth/console/health</code> membaca laporan terakhir. Periksa waktu at, lalu web, api, business_db dan admin_db. Untuk AI lihat ai_enabled, router, model dan model_available. Hitung persentase ruang tersisa dengan disk_free dibagi disk_total lalu dikali 100. Nilai kapasitas dalam byte.</p>
+          </details>
+          <details class="panel" data-guide="api operator">
+            <summary class="quick"><b>API · Pencabutan dan penggantian kunci</b><span>Profil dua kunci dengan sesi aktif</span></summary>
+            <p>Gunakan X-CSRF-Token. Untuk mencabut kunci hilang, kirim <code>POST /auth/key-loss/options</code> tanpa isi. Buktikan kunci yang tersisa melalui navigator.credentials.get lalu kirim hasil toJSON() ke <code>POST /auth/key-loss/finish</code>. Periksa sesi kembali setelah berhasil.</p>
+            <p>Untuk penggantian, kirim <code>POST /auth/replacement/options</code> tanpa isi. Buktikan kunci yang dipegang dan kirim hasil ke <code>POST /auth/replacement/authorize</code>. Gunakan opsi pembuatan yang diterima untuk navigator.credentials.create. Kirim hasilnya ke <code>POST /auth/replacement/register</code>. Buktikan kunci baru sesuai opsi respons lalu kirim hasil ke <code>POST /auth/replacement/finish</code>. Setiap hasil kunci menggunakan JSON WebAuthn baru.</p>
+          </details>
+          <details class="panel" data-guide="api operator">
+            <summary class="quick"><b>API · Pendaftaran dan pemulihan</b><span>Mode khusus, kode sekali pakai dan sesi sementara</span></summary>
+            <p>Gunakan halaman resmi sesuai mode yang telah dibuka operator. Pemulihan satu akun menggunakan awalan <code>/recover-account</code> pada semua rute pemulihan, misalnya <code>GET /recover-account/</code>, <code>POST /recover-account/redeem</code> dan <code>GET /recover-account/session</code>. Untuk pemulihan host dan pendaftaran awal, mulai di GET /.</p>
+            <ol>
+              <li><code>POST /redeem</code> menerima satu kolom code dengan Content-Type application/x-www-form-urlencoded. Hasil sukses berupa teks token sementara. Simpan hanya dalam memori halaman. Khusus VM Linux uji yang mendukung PIN, halaman terlebih dahulu mengirim <code>POST /vm-pin-request</code> tanpa isi. Gunakan tab dan cookie yang sama serta X-Umnia-Recovery-Tab untuk permintaan dan penukaran PIN.</li>
+              <li>Gunakan Authorization berupa Bearer diikuti token sementara untuk langkah berikut. <code>GET /session</code> menghasilkan 204 dengan X-UMNIA-Admin-Profile bernilai dual-key atau password-key.</li>
+              <li>Untuk pendaftaran awal, kirim <code>POST /enrollment/registration/options</code> tanpa isi. Buat kunci dengan navigator.credentials.create lalu kirim JSON ke <code>POST /enrollment/registration/finish</code>. Minta <code>POST /enrollment/proof/options</code> tanpa isi, buktikan dengan navigator.credentials.get dan kirim JSON ke <code>POST /enrollment/proof/finish</code>. Ikuti permintaan kunci kedua jika diperlukan.</li>
+              <li>Untuk profil password-key, kirim kata sandi baru 15–128 karakter sebagai text/plain ke <code>POST /enrollment/password</code>. Selesaikan pendaftaran awal dengan <code>POST /enrollment/activate</code> tanpa isi.</li>
+              <li>Untuk pemulihan, urutan serupa memakai <code>POST /registration/options</code>, <code>POST /registration/finish</code>, <code>POST /proof/options</code>, <code>POST /proof/finish</code> dan bila perlu <code>POST /password</code>. Tambahkan awalan khusus untuk pemulihan satu akun. Aktivasi pendaftaran awal tidak berlaku di sini.</li>
+            </ol>
+          </details>
+          <details class="panel" data-guide="admin staff operator api">
+            <summary>Akses staf pembayaran dan manajemen</summary>
+            <p>Admin utama membuka Admin dan operator, memilih pengajuan akun lalu memilih Staf pembayaran. Pastikan peran pada daftar pengajuan sesuai sebelum petugas mendaftarkan kunci lokal. Blokir akun melalui Kelola jika tugasnya berakhir.</p>
+            <p>Staf pembayaran membuka Pengguna UMNIA untuk mengatur VIP, memeriksa riwayat atau mencatat pembayaran. Mereka tidak dapat memblokir akun, mengedit harga atau mengubah pengaturan host. Operator pemulihan memerlukan akun staf terpisah.</p>
+            <p>API staf mengizinkan list_users, store, quote, pay dan set_vip. Admin mengirim billing bernilai true pada value pengajuan enrollment_request untuk membatasi hak akun. Sesi staf memiliki platform_role BILLING_STAFF.</p>
+          </details>
+          <details class="panel" data-guide="admin staff api">
+            <summary>Paket sewa, VIP, voucher dan pembayaran manual</summary>
+            <p>Admin utama membuka Aplikasi Usaha → Katalog dan pendaftaran modul baru untuk melihat status dan waktu pembaruan. Gunakan store dengan kind catalog untuk membaca katalog. register_module menerima module, release, label, description serta reason di luar payload. Ini hanya membuat entri pratinjau, tanpa menjalankan kode atau membuka penjualan.</p>
+            <p>Di Harga &amp; pembayaran, pilih Level VIP lalu Tambah data. Buat paket di Harga &amp; durasi, pilih modul, level dan periode kalender. Harga nol berarti gratis. Tambahkan setiap rekening atau merchant QRIS secara terpisah. Referensi kunci memakai awalan UMNIA_PAY_. Jangan masukkan rahasia.</p>
+            <p>Di Pengguna UMNIA pilih Atur VIP untuk menetapkan level dan tanggal terakhir, atau Tanpa VIP untuk menghapusnya. Pilih Catat pembayaran, Usaha milik akun, paket, metode, satu promo opsional dan nomor bukti. Periksa nominal dengan mutasi bank sebelum konfirmasi. Riwayat menunjukkan bukti dan akhir sewa. Pembayaran tidak dapat diubah. Masa perpanjangan dihitung dari akhir akses yang belum habis.</p>
+            <p>Kuota voucher berlaku untuk semua pengguna. Tanggal promo dan VIP termasuk hari terakhir dalam WIB. Paket khusus membutuhkan VIP aktif saat transaksi. Perubahan VIP tidak membatalkan sewa yang sudah dibayar.</p>
+            <p>API lokal Admin utama memakai POST /auth/console/manage dengan sesi dan token yang sama. Kirim objek JSON dengan action, payload berisi pasangan teks, target berupa ID pengguna untuk transaksi, serta reason untuk perubahan.</p>
+            <code>{"action":"store","payload":{"kind":"plan","page":"1"}}</code>
+            <p>store membaca records dan more untuk level, plan, discount, voucher, bank, qris, businesses atau receipts. Dua jenis terakhir membutuhkan target. create_offer menambahkan kind, code dan label. Paket juga memakai module, tier, price, duration dan unit (day, week, month, year). Promo memakai percent, starts, ends dan quota untuk voucher. Metode memakai destination serta key_ref, webhook dan callback opsional. toggle_offer membutuhkan id dan updated terakhir.</p>
+            <p>set_vip membutuhkan revision dari vip_revision pengguna, serta tier dan ends berformat YYYY-MM-DD, atau tier kosong untuk melepas VIP. quote memakai workspace, id paket, channel dan promo opsional. Periksa records[0].amount. pay menambahkan revision dari hasil quote, amount dan reference unik. Jika ok bernilai false periksa masa berlaku, akses lama dan nomor bukti. Bila waktu habis, baca receipts sebelum mencoba lagi.</p>
+          </details>
+          <details class="panel" data-guide="api admin operator staff">
+            <summary class="quick"><b>Jika muncul kesalahan</b><span>Arti kode HTTP dan langkah berikutnya</span></summary>
+            <p><strong>400</strong> Periksa isian, format dan jenis data. <strong>401</strong> Periksa login atau masuk lagi jika sesi berakhir. <strong>403</strong> Periksa hak akses, asal halaman, token sesi dan status persetujuan. Jangan mencoba memakai akun lain.</p>
+            <p><strong>404</strong> Cocokkan alamat, metode dan mode layanan. <strong>429</strong> Tunggu sesuai Retry-After sebelum mencoba lagi. <strong>503</strong> Periksa status host, database dan sambungan lokal. Jika hasil simpan belum jelas, periksa data terbaru lebih dahulu.</p>
+            <p>Jika kendala berlanjut, catat waktu WIB, langkah terakhir dan ID korelasi bila tersedia. Sampaikan ke petugas berwenang tanpa menyertakan rahasia.</p>
+          </details>
         </section>
         <section id="access" class="section" aria-labelledby="access-title">
           <div class="eyebrow">Keamanan</div>
@@ -393,6 +540,12 @@
                   required
                   maxlength="128"
               /></label>
+              <label>Hak akses lokal
+                <select id="enrollment-role">
+                  <option value="billing">Staf pembayaran</option>
+                  <option value="owner">Admin utama · akses penuh</option>
+                </select>
+              </label>
               <label
                 >Nama akun<input
                   id="enrollment-login"
@@ -477,6 +630,36 @@
             <p id="operator-status" role="status"></p>
           </article>
         </section>
+        <section id="commerce" class="section">
+          <div class="eyebrow">Langganan UMNIA</div>
+          <h2>Harga &amp; pembayaran</h2>
+          <p class="lead">Buat level VIP, lalu tambahkan paket sewa modul. Untuk mencatat pembayaran, pilih akun di Pengguna UMNIA.</p>
+          <article class="panel">
+            <div class="panel-heading">
+              <label>Kelola data<select id="offer-kind"></select></label>
+              <button class="button secondary" id="offer-refresh">Muat ulang</button>
+            </div>
+            <p role="status" id="offer-note"></p>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Nama dan kode</th><th>Rincian</th><th>Status</th><th>Terakhir diubah</th><th>Tindakan</th></tr></thead>
+              <tbody id="offers"></tbody>
+            </table></div>
+            <div class="panel-heading">
+              <button class="button secondary" id="offer-prev">Sebelumnya</button><span id="offer-page"></span>
+              <button class="button secondary" id="offer-next">Berikutnya</button>
+            </div>
+            <form id="offer-toggle" hidden><div class="form-grid">
+              <h3></h3><label>Alasan<input name="reason" required minlength="3" maxlength="256"/></label>
+              <button class="button">Konfirmasi</button><button type="button" class="button secondary">Batal</button>
+            </div></form>
+          </article>
+          <details class="panel" id="offer-edit">
+            <summary>Tambah data</summary>
+            <p>Untuk mengubah harga, nonaktifkan paket lama lalu buat kode baru. Pembayaran terdahulu tetap mengikuti harga saat dicatat.</p>
+            <form id="offer-form" class="form-grid"></form>
+          </details>
+          <p>Pembayaran diperiksa manual. Menyimpan alamat dan nama variabel kunci belum mengaktifkan verifikasi otomatis penyedia.</p>
+        </section>
         <section id="health" class="section">
           <div class="eyebrow">Pantauan lokal</div>
           <h2>Kesehatan layanan</h2>
@@ -516,6 +699,15 @@
               <button id="users-next" class="button secondary" disabled>Berikutnya</button>
             </div>
           </article>
+          <article class="panel" id="member-panel" hidden>
+            <div class="panel-heading"><h3 id="member-title"></h3><button class="button secondary" id="member-close">Tutup</button></div>
+            <p id="member-note" role="status"></p>
+            <div class="table-wrap" id="receipt-table" hidden><table>
+              <thead><tr><th>Usaha</th><th>Modul</th><th>Bukti dan metode</th><th>Total</th><th>Dicatat</th><th>Berlaku sampai</th></tr></thead>
+              <tbody id="receipt-body"></tbody>
+            </table></div>
+            <form id="member-form" class="form-grid"></form>
+          </article>
           <form class="panel" id="users-confirm" hidden>
             <h3></h3><p></p>
             <label>Alasan tindakan untuk catatan audit
@@ -528,6 +720,28 @@
         <section id="business" class="section">
           <div class="eyebrow">Aplikasi UMNIA</div>
           <h2>Aplikasi Usaha</h2>
+          <details class="panel" id="module-catalog">
+            <summary>Katalog dan pendaftaran modul baru</summary>
+            <p>Modul baru muncul di Fitur lain sebagai pratinjau. Modul baru dapat dijual setelah fungsi, simulasi dan pencadangannya tersedia.</p>
+            <p role="status" id="catalog-note"></p>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Modul</th><th>Versi</th><th>Status</th><th>Terakhir diperbarui</th></tr></thead>
+              <tbody id="catalog-list"></tbody>
+            </table></div>
+            <div class="panel-heading">
+              <button class="button secondary" id="catalog-prev">Sebelumnya</button>
+              <button class="button secondary" id="catalog-next">Berikutnya</button>
+            </div>
+            <h3>Daftarkan modul</h3>
+            <form id="catalog-form" class="form-grid">
+              <label>Nama modul<input name="label" required minlength="2" maxlength="100"></label>
+              <label>Kode modul<input name="module" required pattern="[a-z][a-z0-9]{1,39}[.](basic|standard|advanced)" placeholder="salon.basic"><small>Gunakan huruf kecil dan akhiran .basic, .standard atau .advanced.</small></label>
+              <label>Versi<input name="release" required pattern="[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}" placeholder="1.0.0"></label>
+              <label>Penjelasan untuk pengguna<input name="description" required minlength="3" maxlength="250"></label>
+              <label>Alasan pendaftaran<input name="reason" required minlength="3" maxlength="256"></label>
+              <button class="button">Daftarkan pratinjau</button>
+            </form>
+          </details>
           <p class="lead">Jeda transaksi per modul tanpa menghapus riwayat. Pemilik tetap menentukan modul yang digunakan dari pilihan yang tersedia.</p>
           <article class="panel">
             <form id="business-search" class="form-grid">
@@ -537,7 +751,7 @@
             <p role="status" id="business-notice"></p>
             <div class="table-wrap">
               <table class="operator-table">
-                <thead><tr><th>Usaha</th><th>Modul</th><th>Status</th><th>Tindakan</th></tr></thead>
+                <thead><tr><th>Usaha</th><th>Modul</th><th>Status</th><th>Terakhir diubah</th><th>Tindakan</th></tr></thead>
                 <tbody id="business-body"></tbody>
               </table>
             </div>

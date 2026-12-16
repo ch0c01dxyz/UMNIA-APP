@@ -85,7 +85,9 @@ async function showSession() {
   csrf = response.headers.get("X-CSRF-Token");
   document.querySelector("#name").textContent = info.display_label;
   document.querySelector("#principal").textContent = info.principal_id;
-  document.querySelector("#role").textContent = info.platform_role;
+  const billing = info.platform_role === "BILLING_STAFF";
+  document.querySelector("#role").textContent = billing ? "Staf pembayaran" : "Admin utama";
+  document.querySelector("#retention").hidden = billing;
   expires.dateTime = info.expires_at;
   expires.textContent = new Date(info.expires_at).toLocaleString("id-ID");
   login.hidden = true;

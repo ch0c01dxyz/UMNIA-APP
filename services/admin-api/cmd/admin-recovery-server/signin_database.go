@@ -63,7 +63,7 @@ func (db signinDatabase) setConsoleSetting(ctx context.Context, session [32]byte
 	} else if key == "admin_account" {
 		row = db.pool.QueryRow(ctx, "SELECT admin_signin.change_account($1,$2,$3::jsonb)", session[:], csrf, []byte(value))
 	} else if key == "enrollment_request" {
-		row = db.pool.QueryRow(ctx, "SELECT admin_signin.change_enrollment_request($1,$2,$3::jsonb)", session[:], csrf, []byte(value))
+		row = db.pool.QueryRow(ctx, "SELECT CASE WHEN to_regclass('admin_signin.billing_staff') IS NOT NULL THEN admin_signin.change_enrollment_request($1,$2,$3::jsonb) ELSE false END", session[:], csrf, []byte(value))
 	} else {
 		row = db.pool.QueryRow(ctx, "SELECT admin_signin.set_console_setting($1,$2,$3,$4::jsonb)", session[:], csrf, key, []byte(value))
 	}

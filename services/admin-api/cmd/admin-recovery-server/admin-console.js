@@ -15,7 +15,11 @@ document.addEventListener("keydown", (e) => {
     $("menu").focus();
   }
 });
+let billingOnly=false;
 function show() {
+  if(billingOnly && !["#users","#guide"].includes(location.hash)){
+    history.replaceState(null,"","#users");
+  }
   const target =
     document.querySelector(
       '.section[id="' + CSS.escape(location.hash.slice(1)) + '"]',
@@ -294,6 +298,7 @@ const enrollment = $("enrollment-form");
 let editing;
 function editRequest(item) {
   editing = item?.id;
+  $("enrollment-role").value=item && !item.billing?"owner":"billing";
   $("enrollment-label").value = item?.label || "";
   $("enrollment-login").value = item?.login || "";
   $("enrollment-submit").textContent = editing
@@ -326,7 +331,7 @@ function enrollmentList(items) {
     } else actions.textContent = "Diajukan Admin lain";
     row(
       "enrollment-list",
-      item.label + " (" + item.login + ")",
+      item.label + " (" + item.login + ") · " + (item.billing?"Staf pembayaran":"Admin utama"),
       item.id,
       date(item.expires_at),
       actions,
@@ -369,6 +374,7 @@ enrollment.onsubmit = (event) => {
     id: editing,
     label,
     login: $("enrollment-login").value,
+    billing: $("enrollment-role").value==="billing",
   });
 };
 
@@ -389,7 +395,7 @@ function renderAdmins(admins) {
     } else action.textContent = "—";
     row(
       "admins",
-      identifiedName(admin.display_label, admin.id),
+      identifiedName(admin.display_label+(admin.billing?" · Staf pembayaran":""), admin.id),
       admin.blocked
         ? "Diblokir"
         : {
@@ -771,16 +777,21 @@ function management(key) {
         const label = identifiedName(item.label, item.id);
         if (apps) {
           row(part("body").id, label, moduleLabels[item.module] || item.module,
-            item.blocked ? "Dijeda Admin" : item.active ? "Aktif" : "Belum aktif",
+            (item.blocked ? "Dijeda Admin" : Date.parse(item.expires)<=Date.now() ? "Kedaluwarsa" : item.active ? "Aktif" : "Belum aktif")+
+              (item.expires ? " · Batas sewa "+date(item.expires) : ""),
+            item.updated ? date(item.updated) : "—",
             item.blocked
               ? action(item, "resume_module", "Buka jeda", "Modul dapat digunakan kembali jika diaktifkan Pemilik.")
               : action(item, "pause_module", "Jeda modul", "Hanya transaksi baru di modul ini yang dihentikan. Pembayaran diatur terpisah melalui Keuangan. Riwayat tetap tersimpan."));
         } else {
           const buttons = document.createElement("div");
-          buttons.append(item.blocked
+          if(!billingOnly)buttons.append(item.blocked
             ? action(item, "resume_user", "Buka akses", "Pengguna dapat masuk kembali.")
             : action(item, "suspend_user", "Tangguhkan", "Semua sesi berakhir dan pengguna tidak dapat masuk ke Usaha mana pun."));
-          if (item.sessions) buttons.append(" ", action(item, "revoke_sessions", "Akhiri sesi", "Pengguna keluar dari semua perangkat dan dapat masuk kembali."));
+          if (!billingOnly && item.sessions) buttons.append(" ", action(item, "revoke_sessions", "Akhiri sesi", "Pengguna keluar dari semua perangkat dan dapat masuk kembali."));
+          for(const title of ["Atur VIP","Catat pembayaran","Riwayat"])
+            buttons.append(" ",control(title,()=>memberPanel(item,title)));
+          label.append(document.createElement("br"),item.vip ? "VIP "+item.vip+" · "+calendar(item.vip_until) : "Reguler");
           row(part("body").id, label, item.blocked ? "Ditangguhkan" : "Diizinkan", item.sessions, buttons);
         }
       }
@@ -815,24 +826,32 @@ try {
   const info = await request("session");
   $("operator-name").textContent = $("access-name").textContent =
     info.display_label;
-  $("operator-role").textContent = $("access-role").textContent = "Admin utama";
+  billingOnly=info.platform_role==="BILLING_STAFF";
+  $("operator-role").textContent = $("access-role").textContent = billingOnly?"Staf pembayaran":"Admin utama";
+  if(billingOnly){
+    for(const link of document.querySelectorAll("nav a"))
+      if(!["users","guide"].includes(link.dataset.section))link.remove();
+    show();
+  }
   scheduleExpiry(info);
   management("users");
-  management("business");
-  setInterval(() => {
-    if (!document.hidden) {
-      health();
-      if (!$("backup-refresh").disabled) backupHistory();
-    }
-  }, 60000);
-  await Promise.all([
-    health(),
-    settings(),
-    backupHistory(),
-    checkSessions(false),
-    audit(),
-    request("backup-retention").then((v) => retention(v.days)),
-  ]);
+  if(!billingOnly){
+    management("business");
+    setInterval(() => {
+      if (!document.hidden) {
+        health();
+        if (!$("backup-refresh").disabled) backupHistory();
+      }
+    }, 60000);
+    await Promise.all([
+      health(),
+      settings(),
+      backupHistory(),
+      checkSessions(false),
+      audit(),
+      request("backup-retention").then((v) => retention(v.days)),
+    ]);
+  }
   $("notice").textContent = "";
 } catch {
   $("notice").textContent =
@@ -840,3 +859,351 @@ try {
 } finally {
   $("notice").className = "";
 }
+
+const guideTopics = [...document.querySelectorAll("#guide [data-guide]")];
+function filterGuide() {
+  const role = $("guide-role").value;
+  const words = $("guide-query").value.toLowerCase().trim().split(/\s+/);
+  let count = 0;
+  for (const topic of guideTopics) {
+    const content = topic.textContent.toLowerCase();
+    topic.hidden = (role && !topic.dataset.guide.split(" ").includes(role)) ||
+      !words.every((word) => content.includes(word));
+    if (!topic.hidden) count++;
+    topic.open = !topic.hidden && (words[0] ? count === 1 : topic === guideTopics[0]);
+  }
+  $("guide-count").textContent = count
+    ? count + " topik tersedia. Pilih judul untuk membuka atau menutup."
+    : "Topik tidak ditemukan. Coba kata lain atau tampilkan semua.";
+}
+$("guide-filter").oninput = filterGuide;
+$("guide-filter").onsubmit = (e) => e.preventDefault();
+$("guide-filter").onreset = (event) => {
+  event.preventDefault();
+  $("guide-query").value = $("guide-role").value = "";
+  filterGuide();
+  $("guide-query").focus();
+};
+filterGuide();
+
+const offerKinds = {
+  level:"Level VIP", plan:"Harga & durasi", discount:"Diskon", voucher:"Voucher",
+  bank:"Transfer bank", qris:"QRIS",
+};
+const units = {day:"hari",week:"minggu",month:"bulan",year:"tahun"};
+const rupiah = (n) => Number(n).toLocaleString("id-ID",{style:"currency",currency:"IDR",minimumFractionDigits:2});
+const calendar = (value) => new Date(value+"T00:00:00+07:00").toLocaleDateString("id-ID",{timeZone:"Asia/Jakarta",dateStyle:"long"});
+const shop = (action,payload,target,reason) => request("console/manage",{action,payload,target,reason});
+async function records(kind,target,page=1) {
+  const result = await shop("store",{kind,page:String(page)},target);
+  if (result.ok === false) throw Error();
+  return result;
+}
+async function choices(kind,target) {
+  const rows=[];
+  for(let page=1;;page++){
+    const result=await records(kind,target,page);
+    rows.push(...(result.records||[]).filter(x=>x.enabled!==false));
+    if(!result.more)return rows;
+  }
+}
+function field(form,name,title,options,optional=false) {
+  const label=document.createElement("label");
+  label.append(title);
+  const select=typeof options==="object";
+  const el=document.createElement(select?"select":"input");
+  el.name=name;
+  el.required=!optional;
+  if(select){
+    for(const [key,value] of Object.entries(options))el.add(new Option(value,key));
+  }else{
+    el.type=options||"text";
+    el.maxLength=100;
+    if(el.type==="number"){el.min=1;el.step=1;}
+    el.autocomplete="off";
+  }
+  label.append(el);
+  form.append(label);
+  return el;
+}
+function control(title,fn) {
+  const btn=document.createElement("button");
+  btn.type=fn?"button":"submit";
+  btn.className=fn?"button secondary":"button";
+  btn.textContent=title;
+  if(fn)btn.onclick=fn;
+  return btn;
+}
+const master=$("offer-form"), kindPicker=$("offer-kind");
+for(const [key,value] of Object.entries(offerKinds))kindPicker.add(new Option(value,key));
+let offerPage=1, offerEpoch=0;
+function offerDetail(r) {
+  switch(r.kind){
+    case "plan":return [moduleLabels[r.module],rupiah(r.price)+" / "+r.duration+" "+units[r.unit],r.tier||"Semua pengguna"].join(" · ");
+    case "discount":case "voucher":return [r.percent+"%",moduleLabels[r.module]||"Semua modul",
+      calendar(r.starts)+" – "+calendar(r.ends),r.quota?r.used+" dari "+r.quota+" penggunaan":"Tanpa kuota"].join(" · ");
+    case "bank":case "qris":return [r.destination,r.key_ref,r.webhook,r.callback].filter(Boolean).join(" · ");
+    default:return "Pilih level ini saat membuat paket khusus.";
+  }
+}
+async function offers(page=1) {
+  const epoch=++offerEpoch, kind=kindPicker.value;
+  const status=$("offer-note");
+  master.replaceChildren();
+  $("offers").replaceChildren();
+  $("offer-prev").disabled=$("offer-next").disabled=true;
+  $("offer-page").textContent="";
+  status.textContent="Memuat…";
+  try{
+    const result=await records(kind,undefined,page);
+    const tiers=kind==="plan"?await choices("level"):[];
+    if(epoch!==offerEpoch)return;
+    offerPage=page;
+    $("offer-page").textContent="Halaman "+page;
+    $("offer-prev").disabled=page===1;
+    $("offer-next").disabled=!result.more;
+    for(const r of result.records||[]){
+      const toggle=control(r.enabled?"Nonaktifkan":"Aktifkan",()=>{
+        $("offer-edit").open=false;
+        const form=$("offer-toggle");
+        form.reset();
+        form.hidden=false;
+        form.querySelector("h3").textContent=toggle.textContent+" "+r.label+" ("+r.code+")";
+        form.elements.reason.focus();
+        form.onsubmit=async e=>{
+          e.preventDefault();
+          form.hidden=true;
+          await saveOffer("toggle_offer",{id:r.id,updated:r.updated},form.elements.reason.value.trim());
+        };
+      });
+      row("offers",r.label+" · "+r.code,offerDetail(r),r.enabled?"Aktif":"Nonaktif",date(r.updated),toggle);
+    }
+    status.textContent=result.records?.length?"":"Belum ada data. Buka formulir di bawah untuk menambahkan.";
+    const code=field(master,"code","Kode unik, misalnya EMAS01");
+    code.pattern="[A-Za-z0-9_\\-]{2,32}";
+    field(master,"label","Nama yang ditampilkan").minLength=2;
+    if(kind==="plan"){
+      field(master,"module","Modul",moduleLabels);
+      field(master,"tier","Akses VIP",{"":"Semua pengguna",...Object.fromEntries(tiers.map(t=>[t.code,t.label]))},true);
+      const price=field(master,"price","Harga dalam rupiah","number");
+      price.min=0;price.max=999999999999;
+      const display=document.createElement("small");
+      master.append(display);
+      price.oninput=()=>display.textContent=rupiah(price.value);
+      field(master,"duration","Lama sewa","number").max=3650;
+      field(master,"unit","Satuan waktu",units);
+    }
+    if(["voucher","discount"].includes(kind)){
+      field(master,"module","Berlaku untuk",{"":"Semua modul",...moduleLabels},true);
+      field(master,"percent","Potongan (%)","number").max=100;
+      const starts=field(master,"starts","Tanggal mulai (WIB)","date");
+      const ends=field(master,"ends","Berlaku sampai (WIB)","date");
+      starts.onchange=()=>ends.min=starts.value;
+      if(kind==="voucher")field(master,"quota","Batas penggunaan total","number");
+    }
+    if(["bank","qris"].includes(kind)){
+      field(master,"destination",kind==="bank"?"Bank, nomor rekening dan penerima":"Penyedia dan ID merchant QRIS").minLength=3;
+      const ref=field(master,"key_ref","Nama variabel kunci (opsional). Jangan masukkan kunci asli.","text",true);
+      ref.pattern="UMNIA_PAY_[A-Z0-9_]{2,64}";
+      ref.placeholder="UMNIA_PAY_BANK01";
+      for(const name of ["webhook","callback"]){
+        const url=field(master,name,"URL HTTPS "+name+" tanpa token (opsional)","url",true);
+        url.placeholder="https://contoh.id/"+name;
+        url.maxLength=200;
+      }
+    }
+    field(master,"reason","Alasan penambahan").minLength=3;
+    master.append(control("Simpan "+offerKinds[kind]));
+  }catch{
+    if(epoch===offerEpoch)status.textContent="Data belum tersedia. Periksa sambungan lalu muat ulang.";
+  }
+}
+async function saveOffer(action,payload,reason){
+  const note=$("offer-note");
+  kindPicker.disabled=true;
+  master.querySelector("button").disabled=true;
+  try{
+    const result=await shop(action,payload,undefined,reason);
+    if(!result.ok){note.textContent="Belum disimpan. Periksa kode unik, tanggal dan isian Anda.";return;}
+    $("offer-edit").open=false;
+    await offers(offerPage);
+    note.textContent="Perubahan tersimpan.";
+  }catch{note.textContent="Hasil belum diketahui. Muat ulang sebelum mencoba kembali.";}
+  finally{
+    kindPicker.disabled=false;
+    const btn=master.querySelector("button");
+    if(btn)btn.disabled=false;
+    note.scrollIntoView({block:"center"});
+  }
+}
+master.onsubmit=e=>{
+  e.preventDefault();
+  const {reason,...data}=Object.fromEntries(new FormData(master));
+  data.code=data.code.toUpperCase();
+  saveOffer("create_offer",{kind:kindPicker.value,...data},reason.trim());
+};
+$("offer-prev").onclick=()=>offers(offerPage-1);
+$("offer-next").onclick=()=>offers(offerPage+1);
+$("offer-toggle").querySelector('[type="button"]').onclick=()=>$("offer-toggle").hidden=true;
+function openOffers(){
+  $("offer-toggle").hidden=true;
+  $("offer-edit").open=false;
+  if(!billingOnly&&location.hash==="#commerce"&&csrf)offers();
+}
+kindPicker.onchange=openOffers;
+$("offer-refresh").onclick=openOffers;
+window.addEventListener("hashchange",openOffers);
+openOffers();
+
+let memberEpoch=0;
+async function memberPanel(item,mode,page=1){
+  const epoch=++memberEpoch, form=$("member-form"), status=$("member-note");
+  const box=$("member-panel");
+  box.hidden=false;
+  $("member-title").textContent=mode+" · "+item.label;
+  status.textContent="Memuat…";
+  form.replaceChildren();
+  form.onsubmit=null;
+  $("receipt-body").replaceChildren();
+  $("receipt-table").hidden=true;
+  box.scrollIntoView({block:"start"});
+  try{
+    if(mode==="Riwayat"){
+      const data=await records("receipts",item.id,page);
+      if(epoch!==memberEpoch)return;
+      for(const r of data.records||[])row("receipt-body",r.label,moduleLabels[r.module],r.reference+" · "+r.destination,rupiah(r.amount),date(r.paid_at),date(r.valid_until));
+      $("receipt-table").hidden=!data.records?.length;
+      status.textContent=data.records?.length?"Halaman "+page:"Belum ada pembayaran sewa modul.";
+      if(page>1)form.append(control("Sebelumnya",()=>memberPanel(item,mode,page-1)));
+      if(data.more)form.append(control("Berikutnya",()=>memberPanel(item,mode,page+1)));
+      return;
+    }
+    const vip=mode==="Atur VIP";
+    const all=await Promise.all((vip?["level"]:["businesses","plan","bank","qris","discount","voucher"]).map(k=>choices(k,item.id)));
+    if(epoch!==memberEpoch)return;
+    status.textContent="";
+    if(vip){
+      const tiers=all[0];
+      const level=field(form,"tier","Level VIP",{"":"Tanpa VIP",...Object.fromEntries(tiers.map(t=>[t.code,t.label]))},true);
+      level.value=item.vip||"";
+      const end=field(form,"ends","Berlaku sampai (WIB)","date");
+      end.value=item.vip_until||"";
+      level.onchange=()=>end.disabled=!level.value;
+      level.onchange();
+    }else{
+      const [businesses,plans,banks,qris,discounts,vouchers]=all;
+      const visible=plans.filter(p=>!p.tier||p.tier===item.vip);
+      if(!businesses.length||!visible.length||!banks.length&&!qris.length){
+        status.textContent=!businesses.length?"Akun ini belum memiliki Usaha.":"Tambahkan paket yang sesuai dan metode pembayaran aktif di Harga & pembayaran.";
+        return;
+      }
+      const options=(rows,details=false)=>Object.fromEntries(rows.map(r=>[r.id,r.label+" · "+(r.code||r.id.slice(0,8))+(details?" · "+offerDetail(r):"")]));
+      field(form,"workspace","Usaha milik pengguna",options(businesses));
+      field(form,"id","Paket sewa modul",options(visible,true));
+      field(form,"channel","Metode pembayaran",options([...banks,...qris]));
+      field(form,"promo","Diskon atau voucher",{"":"Tanpa potongan",...options([...discounts,...vouchers],true)},true);
+      const reference=field(form,"reference","Nomor bukti pembayaran unik");
+      reference.pattern="[a-zA-Z0-9._\\/\\-]{3,80}";
+      reference.maxLength=80;
+    }
+    field(form,"reason","Alasan atau catatan pemeriksaan").minLength=3;
+    const review=document.createElement("p"), submit=control("Periksa");
+    form.append(review,submit);
+    let confirmation=null, revision=0;
+    form.oninput=()=>{
+      revision++;
+      confirmation=null;
+      review.textContent="";
+      submit.textContent="Periksa";
+    };
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(submit.disabled)return;
+      const {reason,...payload}=Object.fromEntries(new FormData(form));
+      if(!payload.promo)delete payload.promo;
+      if(reason.trim().length<3){status.textContent="Isi alasan minimal tiga karakter.";return;}
+      const snapshot=JSON.stringify({reason,payload});
+      submit.disabled=true;
+      try{
+        if(confirmation?.snapshot!==snapshot){
+          let amount,version;
+          if(vip){
+            review.textContent=payload.tier?"Tetapkan "+payload.tier+" sampai "+calendar(payload.ends)+"?":"Hapus level VIP pengguna ini?";
+          }else{
+            const before=revision;
+            const quote=await shop("quote",payload,item.id);
+            if(epoch!==memberEpoch||revision!==before)return;
+            const detail=quote.records?.[0];
+            if(!detail){review.textContent="Periksa VIP, masa promo dan kuota. Akses lama tanpa batas tidak dapat ditimpa.";return;}
+            amount=String(detail.amount);
+            version=detail.revision;
+            review.textContent="Pastikan "+rupiah(amount)+" sudah diterima untuk "+moduleLabels[detail.module]+". Perkiraan masa sewa sampai "+date(detail.valid_until)+". Catatan ini permanen.";
+          }
+          confirmation={snapshot,amount,version};
+          submit.textContent=vip?"Simpan level":"Konfirmasi pembayaran";
+          return;
+        }
+        payload.revision=vip?item.vip_revision:confirmation.version;
+        if(!vip)payload.amount=confirmation.amount;
+        const result=await shop(vip?"set_vip":"pay",payload,item.id,reason.trim());
+        if(epoch!==memberEpoch)return;
+        if(result.ok){
+          status.textContent=vip?"Level tersimpan.":"Pembayaran tercatat. Pemilik dapat mengaktifkan modul di Usaha.";
+          form.replaceChildren();
+          $("users-search").requestSubmit();
+        }else{
+          review.textContent="Belum tersimpan. Periksa data, nomor bukti, kuota dan tanggal.";
+          confirmation=null;
+          submit.textContent="Periksa";
+        }
+      }catch{
+        status.textContent="Hasil belum diketahui. Periksa riwayat sebelum mengulangi tindakan.";
+        confirmation=null;
+        submit.textContent="Periksa";
+      }finally{submit.disabled=false;}
+    };
+  }catch{
+    if(epoch===memberEpoch)status.textContent="Data belum dapat dimuat. Periksa sambungan ke UMNIA.";
+  }
+}
+function closeMember(){
+  memberEpoch++;
+  $("member-panel").hidden=true;
+  $("member-form").replaceChildren();
+}
+$("member-close").onclick=closeMember;
+window.addEventListener("hashchange",closeMember);
+
+let catalogPage=1;
+async function loadCatalog(page=1){
+  const note=$("catalog-note");
+  $("catalog-prev").disabled=$("catalog-next").disabled=true;
+  $("catalog-list").replaceChildren();
+  try{
+    const data=await records("catalog",undefined,page);
+    catalogPage=page;
+    for(const r of data.records||[])
+      row("catalog-list",r.label+" · "+r.module,r.release,r.enabled?"Tersedia":"Pratinjau",date(r.updated));
+    $("catalog-prev").disabled=page===1;
+    $("catalog-next").disabled=!data.more;
+    note.textContent="Halaman "+page;
+  }catch{note.textContent="Gagal memuat katalog. Buka kembali untuk mencoba lagi.";}
+}
+$("module-catalog").ontoggle=e=>{if(e.target.open&&!billingOnly)loadCatalog();};
+$("catalog-prev").onclick=()=>loadCatalog(catalogPage-1);
+$("catalog-next").onclick=()=>loadCatalog(catalogPage+1);
+$("catalog-form").onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.target, btn=form.querySelector("button"), note=$("catalog-note");
+  const {reason,...payload}=Object.fromEntries(new FormData(form));
+  btn.disabled=true;
+  try{
+    const result=await shop("register_module",payload,undefined,reason.trim());
+    if(result.ok){
+      form.reset();
+      await loadCatalog();
+      note.textContent="Modul terdaftar sebagai pratinjau.";
+    }else note.textContent="Periksa isian dan pastikan kode modul belum terdaftar.";
+  }catch{note.textContent="Hasil belum diketahui. Periksa katalog sebelum mengulangi.";}
+  finally{btn.disabled=false;note.scrollIntoView({block:"center"});}
+};

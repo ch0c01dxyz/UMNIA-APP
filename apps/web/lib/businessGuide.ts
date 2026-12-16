@@ -1,0 +1,217 @@
+// Paths beginning with / are relative to /api. Other paths are scoped to the selected business.
+export interface Guide {
+  group: string
+  title: string
+  menu: string
+  steps: string[]
+  check: string
+  endpoints: [string, string][]
+  sample: [string, string, string]
+}
+
+export const guides: Guide[] = [
+  {
+    group: 'Sistem utama', title: 'Masuk dan memilih Usaha', menu: 'Masuk → Usaha saya',
+    steps: [
+      'Masukkan email dan kata sandi akun UMNIA. Jika baru pertama kali menggunakan aplikasi, daftarkan akun terlebih dahulu.',
+      'Buka Usaha saya dan pilih nama yang sesuai. Pilih Tambah usaha hanya saat membuat Usaha baru.',
+      'Jika Anda pegawai, gunakan email yang diundang Pemilik. Terima undangan sebelum mencari nama Usaha di daftar.'
+    ],
+    check: 'Saat berpindah akun, periksa nama Usaha di halaman Fitur agar transaksi tidak tercatat di tempat yang salah.',
+    endpoints: [
+      ['GET /healthz', 'Memeriksa apakah layanan menjawab.'],
+      ['POST /auth/register', 'Kirim email dan password akun baru.'],
+      ['POST /auth/login', 'Kirim email dan password. Simpan token hanya selama sesi.'],
+      ['GET /workspaces', 'Daftar Usaha yang dapat diakses akun aktif.'],
+      ['POST /workspaces', 'Kirim name untuk membuat Usaha.'],
+      ['GET /workspaces/{id}', 'Lihat nama, ID dan Pemilik Usaha.']
+    ],
+    sample: ['POST /auth/login', '{"email":"demo@example.invalid","password":"<kata sandi akun uji>"}','{"subject_id":"<UUID>","token":"<rahasia sesi>"}']
+  },
+  {
+    group: 'Sistem utama', title: 'Undang dan kelola pegawai', menu: 'Anggota → Undang',
+    steps: [
+      'Sebagai Pemilik, isi email pegawai dan pilih peran sesuai tugasnya. Periksa hak akses sebelum mengirim undangan.',
+      'Pengelola dapat mengundang staf. Staf operasional mengelola transaksi. Kasir melihat data. Pemeriksa dapat melihat anggota dan riwayat. Hanya Pemilik mengonfirmasi pembayaran.',
+      'Berikan kode secara pribadi kepada penerima. Penerima masuk dengan email yang dituju lalu mengisi ID Usaha dan kode undangan.',
+      'Di Anggota, pilih Edit pegawai untuk mengubah nama, peran atau status. Nonaktifkan akses pegawai yang berhenti lalu periksa status barunya.'
+    ],
+    check: 'Perubahan di sini berlaku untuk Usaha yang dipilih. Jika daftar berubah saat Anda mengeditnya, muat ulang daftar sebelum menyimpan lagi.',
+    endpoints: [
+      ['GET members?limit=20&offset=0','Baca members dan current_role. Ambil subject_id dan revision dari data terbaru.'],
+      ['POST invites','Kirim email dan role berupa manager, operations, cashier atau auditor. Bagikan token hanya kepada penerima.'],
+      ['POST /invites/accept','Penerima mengirim workspace_id dan token undangan.'],
+      ['POST members/{subject_id}/update','Kirim display_name, role, status dan revision.']
+    ],
+    sample: ['POST invites', '{"email":"pegawai@example.invalid","role":"manager"}','{"id":"<UUID>","role":"manager","token":"<kode undangan>"}']
+  },
+  {
+    group: 'Sistem utama', title: 'Periksa dan aktifkan modul', menu: 'Fitur → Pengaturan modul',
+    steps: [
+      'Baca deskripsi setiap fitur. Pilih Persewaan untuk mencatat sewa, Keuangan untuk pembayaran atau Stok untuk mencatat barang masuk dan keluar.',
+      'Untuk berlangganan, minta pengelola memeriksa paket sesuai level VIP akun Pemilik. Sebutkan nama Usaha, modul, lama sewa dan kode voucher jika ada. Pastikan jumlah dan tujuan transfer sesuai sebelum membayar. Simpan nomor bukti untuk verifikasi.',
+      'Sewa berlaku untuk satu Usaha. Perpanjangan menambah waktu dari akhir sewa aktif. Ketika sewa habis, hubungi pengelola untuk memperpanjangnya. Data lama tetap tersimpan.',
+      'Modul di Fitur lain masih berupa pratinjau. Hanya modul yang tersedia bagi Usaha yang bisa diaktifkan.',
+      'Sebagai Pemilik, pilih modul yang sudah tersedia bagi Usaha. Periksa versinya lalu aktifkan.',
+      'Pastikan status berubah menjadi aktif. Untuk pencatatan pembayaran sewa, periksa juga modul Keuangan.'
+    ],
+    check: 'Jika belum tersedia, hubungi pengelola layanan dengan nama Usaha dan nama modul. Membuat Usaha baru tidak menyelesaikan pembatasan akses.',
+    endpoints: [
+      ['GET modules','Baca katalog dan versi modul.'],
+      ['GET modules/{module_id}','Baca status pemasangan modul tertentu.'],
+      ['POST modules/{module_id}/activate','Kirim version yang sesuai dengan katalog dan hak Usaha.']
+    ],
+    sample: ['POST modules/{module_id}/activate', '{"version":"0.1.0"}','{"module_id":"rental.basic","status":"active"}']
+  },
+  {
+    group: 'Sistem utama', title: 'Pelanggan dan barang', menu: 'Pelanggan → Barang',
+    steps: [
+      'Di Pelanggan, isi nama yang mudah dibedakan lalu simpan. Periksa daftar untuk mencegah pencatatan ganda.',
+      'Di Barang, buat jenis barang, misalnya Kamera, kode KAM01 dan satuan unit. Gunakan kode berbeda untuk setiap jenis.',
+      'Untuk memperbaiki nama pilih Edit. Pilih Hapus hanya bila data memang tidak diperlukan. Periksa transaksi terkait jika penghapusan ditolak.'
+    ],
+    check: 'Barang adalah jenis produk. Dua kamera yang sama cukup memiliki satu jenis barang dan dua nomor seri berbeda di menu Unit.',
+    endpoints: [
+      ['GET customers','Lihat daftar pelanggan.'], ['POST customers','Kirim display_name.'],
+      ['POST customers/{record}/edit','Kirim prior_name dan name baru.'], ['POST customers/{record}/delete','Kirim prior_name sebagai pemeriksaan nama lama.'],
+      ['GET catalog/items','Lihat barang, sku dan unit.'],['POST catalog/items','Kirim sku, name dan unit.'],
+      ['POST catalog/items/{record}/edit','Kirim prior_revision, name, sku dan unit.'],['POST catalog/items/{record}/delete','Kirim prior_revision dari daftar terbaru.']
+    ],
+    sample: ['POST catalog/items', '{"sku":"KAM01","name":"Kamera","unit":"unit"}','{"id":"<UUID>","sku":"KAM01","name":"Kamera","unit":"unit"}']
+  },
+  {
+    group: 'Persewaan', title: 'Tarif, unit dan kelengkapan', menu: 'Tarif → Unit',
+    steps: [
+      'Pilih barang, isi harga tanpa pemisah ribuan, lalu pilih hari, minggu atau bulan. Contohnya, 10000 berarti Rp10.000,00 per periode.',
+      'Sehari dihitung 24 jam, seminggu 7 hari, sebulan mengikuti kalender Jakarta. Periksa jumlah periode di Penawaran harga sebelum menyetujui.',
+      'Buka Unit, pilih barang dan isi nomor seri unik untuk setiap benda fisik. Untuk satu set, catat kode, nama dan nilai tiap kelengkapan sebelum diserahkan.'
+    ],
+    check: 'Jika harga belum muncul, periksa barang dan waktu berlaku tarif. Perubahan tarif tidak mengganti harga yang sudah disepakati.',
+    endpoints: [
+      ['GET prices','Daftar tarif lintas barang.'],['GET catalog/items/{item_id}/prices','Riwayat tarif barang.'],
+      ['POST catalog/items/{item_id}/prices','Kirim amount_minor, currency dan billing_period berupa day, week atau month. Jadwal opsional memakai valid_from dan valid_to.'],
+      ['POST catalog/items/{item_id}/prices/{price_id}/edit','Kirim amount_minor, currency dan billing_period baru.'],['POST catalog/items/{item_id}/prices/{price_id}/remove','Kirim {} untuk menghentikan tarif terpilih.'],
+      ['GET assets','Daftar unit fisik.'],['POST assets','Kirim catalog_item_id dan serial.'],
+      ['GET assets/{asset_id}/components','Baca revision dan daftar items.'],['POST assets/{asset_id}/components','Kirim expected_revision dan items berisi code, name dan asset_cost_idr.']
+    ],
+    sample: ['POST catalog/items/{item_id}/prices', '{"amount_minor":"10000","currency":"IDR","billing_period":"day"}','{"id":"<UUID>","amount_minor":"10000","billing_period":"day"}']
+  },
+  {
+    group: 'Persewaan', title: 'Buat sewa dan sepakati harga', menu: 'Draf sewa → Riwayat draf → Lihat harga',
+    steps: [
+      'Pilih pelanggan dan barang, lalu isi waktu mulai dan selesai. Pastikan waktu selesai sesudah waktu mulai. Periksa dan simpan draf.',
+      'Buka Lihat harga pada draf yang sesuai. Bandingkan tarif, jumlah periode dan total. Dua hari penuh dengan tarif Rp10.000,00 per hari menghasilkan Rp20.000,00.',
+      'Jika penawaran sudah sesuai, catat kesepakatan harga. Buka kembali draf untuk memastikan nominal tetap sama sebelum melanjutkan.'
+    ],
+    check: 'Jika tarif berubah saat Anda memeriksa draf, muat ulang harga dan minta persetujuan kembali atas nominal terbaru.',
+    endpoints: [
+      ['GET rental/contracts','Daftar draf dan periode sewanya.'],
+      ['POST rental/contracts','Kirim customer_id, catalog_item_id, starts_at dan ends_at.'],
+      ['GET rental/contracts/{draft_id}/quote','Tampilkan penawaran. Gunakan ?price_basis=current untuk tarif saat ini.'],
+      ['POST rental/contracts/{draft_id}/accept-price','Kirim expected_price_version_id dan expected_total_minor sesuai penawaran. Sertakan price_basis bernilai current jika memilih tarif saat ini.'],
+      ['GET rental/contracts/{draft_id}/agreed-price','Baca harga yang sudah disepakati.']
+    ],
+    sample: ['POST rental/contracts', '{"customer_id":"<UUID>","catalog_item_id":"<UUID>","starts_at":"2027-01-05T02:00:00Z","ends_at":"2027-01-07T02:00:00Z"}','{"id":"<UUID>","starts_at":"2027-01-05T02:00:00Z","ends_at":"2027-01-07T02:00:00Z"}']
+  },
+  {
+    group: 'Persewaan', title: 'Pesan, serahkan dan terima kembali unit', menu: 'Draf sewa → Serah terima',
+    steps: [
+      'Cocokkan draf dan nomor seri. Pesan unit untuk periode draf. Jika sudah dipesan pelanggan lain, pilih unit berbeda.',
+      'Saat pelanggan mengambil barang, periksa kelengkapan bersama lalu catat penyerahan unit yang sudah dipesan.',
+      'Saat kembali, pilih Utuh, Rusak atau Hilang. Untuk set, tandai bagian yang benar-benar diterima dan cara pengembaliannya. Periksa sisa kelengkapan sebelum menyelesaikan.'
+    ],
+    check: 'Untuk tukar barang, siapkan draf pengganti dengan harga disepakati dan unit dipesan. Periksa selisih dan tujuan kredit deposit sebelum mengonfirmasi pertukaran.',
+    endpoints: [
+      ['GET rental/holds','Periksa pemesanan dan ID unit.'],['POST rental/contracts/{draft_id}/holds','Kirim asset_id untuk memesan unit.'],
+      ['GET rental/contracts/{draft_id}/custody','Baca status serah terima.'],['POST rental/contracts/{draft_id}/handover','Kirim asset_id dan hold_id.'],
+      ['POST rental/contracts/{draft_id}/return','Kirim outcome berupa returned, damaged atau lost.'],
+      ['GET rental/contracts/{draft_id}/component-returns','Periksa kelengkapan yang belum kembali.'],
+      ['POST rental/contracts/{draft_id}/component-returns','Kirim item_codes, outcome serta method pickup atau shipping bila diterima. Isi courier_handover_date bila kebijakan memerlukannya.'],
+      ['GET rental/contracts/{draft_id}/exchange','Periksa pilihan pengganti dan selisih harga.'],
+      ['POST rental/contracts/{draft_id}/exchange','Kirim replacement_draft dan replacement_hold dari pilihan pengganti.']
+    ],
+    sample: ['POST rental/contracts/{draft_id}/holds', '{"asset_id":"<UUID>"}','{"id":"<UUID>","asset_id":"<UUID>"}']
+  },
+  {
+    group: 'Persewaan', title: 'Keterlambatan dan kerusakan', menu: 'Draf sewa → Pengaturan denda · Draf sewa → Serah terima',
+    steps: [
+      'Sebagai Pemilik, buka pengaturan denda. Tentukan dasar tarif, aturan per set, pembulatan dan tanggal acuan pengiriman.',
+      'Periksa contoh hitungan sebelum menyimpan. Cocokkan tanggal pengembalian dengan waktu selesai sewa.',
+      'Jika rusak, catat kondisi saat pengembalian. Pada Denda kerusakan, isi nilai hasil pemeriksaan dan uraikan kerusakan. Periksa nominal sebelum menyimpan.'
+    ],
+    check: 'Pisahkan nominal kerusakan dari keterlambatan agar tagihan mudah dijelaskan kepada pelanggan.',
+    endpoints: [
+      ['GET rental/late-fee-settings','Periksa revision dan kebijakan aktif.'],
+      ['POST rental/late-fee-settings','Kirim expected_revision, method, rate_value, set_rule, rounding_enabled dan courier_date_basis.'],
+      ['GET rental/contracts/{draft_id}/damage-assessment','Lihat penilaian kerusakan.'],
+      ['POST rental/contracts/{draft_id}/damage-assessment','Kirim amount_minor sebagai bilangan bulat dan reason.']
+    ],
+    sample: ['POST rental/contracts/{draft_id}/damage-assessment', '{"amount_minor":75000,"reason":"Penggantian tutup lensa yang retak"}','{"amount_minor":75000,"reason":"Penggantian tutup lensa yang retak"}']
+  },
+  {
+    group: 'Keuangan', title: 'Pembayaran, persetujuan dan deposit', menu: 'Draf sewa → Pembayaran → Ringkasan pembayaran',
+    steps: [
+      'Cocokkan pelanggan, tagihan tersisa dan uang diterima. Pilih tunai atau transfer. Untuk tagihan Rp20.000,00 yang dibayar tunai Rp40.000,00, tentukan apakah selisih Rp20.000,00 menjadi kembalian atau deposit. Kelebihan transfer menjadi deposit.',
+      'Periksa lalu kirim usulan. Pemilik dapat mengonfirmasi sendiri. Untuk usulan pegawai, Pemilik membuka Pembayaran pada draf yang sama dan menyetujui usulan setelah memeriksa bukti.',
+      'Periksa pembayaran tercatat dan sisa tagihan. Lihat saldo deposit di Pelanggan. Jika perlu koreksi, pilih penyesuaian saldo dan isi alasan.'
+    ],
+    check: 'Gunakan Ringkasan pembayaran untuk melihat total per mata uang. Usulan menunggu persetujuan belum berarti pembayaran tercatat.',
+    endpoints: [
+      ['GET rental/contracts/{draft_id}/payments','Baca riwayat, usulan dan sisa tagihan.'],
+      ['POST rental/contracts/{draft_id}/payment-proposals','Kirim amount_minor, currency, method dan reference. Cantumkan tendered_minor serta excess_action berupa change atau deposit untuk kelebihan bayar.'],
+      ['POST rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals','Pemilik mengirim {} untuk menyetujui.'],
+      ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals','Koreksi pencatatan dengan reason. Tidak mengirim dana ke pelanggan.'],
+      ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals/{proposal_id}/approvals','Persetujuan koreksi oleh Pemilik dengan {}.'],
+      ['POST customers/{customer}/deposit-adjustments','Kirim direction berupa credit atau debit, amount_minor dan reason.'],
+      ['GET finance/summary','Baca currencies untuk ringkasan per mata uang.']
+    ],
+    sample: ['POST rental/contracts/{draft_id}/payment-proposals', '{"amount_minor":"20000","currency":"IDR","method":"cash","reference":null,"tendered_minor":"40000","excess_action":"change"}','{"id":"<UUID>","amount_minor":"20000","method":"cash"}']
+  },
+  {
+    group: 'Stok', title: 'Barang masuk, keluar dan koreksi', menu: 'Stok → Riwayat mutasi',
+    steps: [
+      'Aktifkan Stok Sederhana di Fitur. Pilih barang dari katalog. Catat Barang masuk untuk penerimaan atau Barang keluar untuk pengeluaran.',
+      'Isi jumlah positif dalam satuan barang dan referensi sumber, misalnya nomor nota. Periksa arah perubahan lalu simpan.',
+      'Cocokkan saldo dengan jumlah fisik. Jika salah, pilih pembalikan pada mutasi asal, isi alasan lalu catat kembali jumlah yang benar.'
+    ],
+    check: 'Jika menu Stok tidak muncul, periksa status modul. Perubahan stok berbeda dari pencatatan nomor seri di menu Unit.',
+    endpoints: [
+      ['GET inventory/stock','Baca saldo quantity per catalog_item_id.'],
+      ['GET inventory/movements','Riwayat mutasi beserta referensi sumber.'],
+      ['POST inventory/movements','Kirim kind receipt atau issue dengan quantity. Untuk reversal sertakan reverses_id dan reason sebagai pengganti quantity.']
+    ],
+    sample: ['POST inventory/movements', '{"catalog_item_id":"<UUID>","kind":"receipt","quantity":"5","source_reference":"NOTA-012"}','{"id":"<UUID>","kind":"receipt","delta":"5"}']
+  },
+  {
+    group: 'AI dan simulasi', title: 'Bertanya dan berlatih tanpa mengubah data', menu: 'Asisten AI · Simulasi',
+    steps: [
+      'Di Asisten AI, sebutkan pertanyaan secara spesifik, misalnya “Tampilkan penyewa dan nilai kontrak aktif”. Periksa sumber jawaban dan periode yang ditampilkan.',
+      'Jika asisten menawarkan pengisian, periksa setiap kolom sebelum menekan Simpan. Tindakan yang disimpan dari chat mengubah data Usaha.',
+      'Untuk latihan, buka Simulasi. Pilih kelompok modul, materi tur dan sumber contoh yang tersedia. Jalankan tur, ikuti petunjuk menu dan aktifkan narasi Indonesia bila tersedia.'
+    ],
+    check: 'Hasil proyeksi simulasi hanya perkiraan. Jika pilihan kurang lengkap, periksa modul aktif, izin akun dan ketersediaan layanan AI.',
+    endpoints: [
+      ['GET ai-chat','Baca configured, sources dan izin tindakan.'],['POST ai-chat','Kirim message dan history berisi pertanyaan terdahulu.'],
+      ['GET ai-sandbox','Lihat kasus latihan dan simulation_modules.'],['POST ai-sandbox','Kirim case sesuai ID dari cases untuk memperoleh suggestions.'],
+      ['GET simulation-snapshot/{module}','Baca data latihan untuk modul terpilih sesuai izin.'],
+      ['POST simulation-examples','Kirim module dan workspace_context untuk membuat contoh latihan.']
+    ],
+    sample: ['POST ai-chat', '{"message":"Tampilkan sewa aktif","history":[]}','{"answer":"<jawaban>","sources":["Kontrak sewa"]}']
+  },
+  {
+    group: 'Cadangan', title: 'Cadangkan dan pulihkan data', menu: 'Fitur → Cadangkan atau pulihkan data',
+    steps: [
+      'Sebagai Pemilik, pilih data inti, modul tertentu atau seluruh data Usaha yang tersedia. Unduh cadangan dan simpan di lokasi pribadi.',
+      'Untuk pemulihan, pilih Usaha dan cakupan asal. Pilih berkas asli lalu lihat pratinjau data yang hilang, sama dan berbeda.',
+      'Tinjau konflik terlebih dahulu. Jika tidak ada konflik dan ada data yang hilang, konfirmasi pemulihan. Periksa kembali transaksi baru dan data yang dipulihkan.'
+    ],
+    check: 'Data baru tetap dipertahankan. Akun masuk, hak akses dan pengaktifan modul dikelola terpisah. Jangan kirim berkas cadangan melalui chat.',
+    endpoints: [
+      ['GET backup','Baca modules dan gunakan ID cakupan, misalnya core.data atau rental.basic.'],
+      ['POST backup/{scope}/export','Kirim {} dan simpan arsip JSON tanpa mengubah isinya.'],
+      ['POST backup/{scope}/preview','Kirim arsip asli, periksa konflik dan simpan plan.'],
+      ['POST backup/{scope}/restore','Kirim arsip yang sama beserta header X-Restore-Plan dari pratinjau yang disetujui.']
+    ],
+    sample: ['POST backup/{scope}/preview', '<berkas JSON asli dari export>','{"missing":2,"conflicts":0,"can_restore":true,"plan":"<hasil pratinjau>"}']
+  }
+]

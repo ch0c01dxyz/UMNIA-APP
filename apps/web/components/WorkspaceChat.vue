@@ -5,7 +5,7 @@ import { exportExcel } from '~/lib/exportExcel'
 import { formatRateAmount } from '~/lib/billingPeriod'
 type Rental = { id: string, customer: string, item: string, start: string, end: string, status: string, amount: string | null, currency: string | null }
 const rentalDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })
-type Scope = { configured: boolean, can_manage_data: boolean, sources: string[] }
+type Scope = { route?: string, configured: boolean, can_manage_data: boolean, sources: string[] }
 type Proposal = { kind: string, fields: Record<string, string> }
 type Turn = { saved?: string, proposal?: Proposal | null, question: string, answer: string, sources: string[], rentals?: Rental[] | null }
 const rentalHeaders = ['No.', 'Penyewa', 'Barang', 'Status', 'Mulai (WIB)', 'Selesai (WIB)', 'Harga disepakati']
@@ -63,7 +63,7 @@ async function send() {
   if (!session || !scope.value?.configured || pending.value || !message) return
   const current = generation
   const history = turns.value.slice(-4).map(turn => turn.question)
-  const body = { message, history }
+  const body = { message, history, route: scope.value.route }
   while (history.length && new TextEncoder().encode(JSON.stringify(body)).length > 16384) history.shift()
   pending.value = message
   draft.value = error.value = ''
@@ -94,6 +94,7 @@ async function send() {
       <h2 id="chat-heading">Percakapan usaha</h2>
       <p v-if="loading" role="status">Memuat akses Anda…</p>
       <template v-if="scope">
+        <p v-if="scope.configured">Pertanyaan dan ringkasan Usaha Anda dikirim ke {{ scope.route ? (scope.route.startsWith('deepseek:') ? 'DeepSeek' : 'OpenAI') + ' dengan kunci Usaha' : 'AI UMNIA' }}.</p>
         <p v-if="scope.sources.length">Anda dapat bertanya tentang {{ scope.sources.join(', ') }}.</p>
         <p v-else>Belum ada ringkasan usaha yang dapat Anda akses. Anda tetap bisa bertanya tentang cara menggunakan UMNIA.</p>
       </template>

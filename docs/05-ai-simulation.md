@@ -66,3 +66,25 @@ Configure the Business API with a dedicated gateway key in `UMNIA_AI_ROUTER_KEY`
 Chat reads its workspace from the request route and its user from the authenticated session. The API checks current membership, module access and read permissions before supplying business context. The model cannot select a workspace, execute SQL or post transactions. Switching workspaces starts a fresh conversation.
 
 The simulation page lets the owner select an active module and a data source for playback. Workspace copies are temporary. Generated examples are clearly distinguished from recorded transactions.
+
+## Business AI settings and usage analytics
+
+Apply business migration 031 before the new API. Existing businesses use managed AI.
+For BYOK, provision UMNIA_BYOK_MASTER_KEY as base64 of 32 random bytes via the
+business service secret store. Keep it outside the database, Admin, web client,
+logs and repository. Preserve the key separately for database recovery. If lost,
+affected owners or managers must replace their provider credential or switch to
+managed AI. Do not rotate it without a re-encryption or re-entry plan.
+
+GET and PUT /workspaces/{id}/ai-settings require an active owner or manager.
+PUT mode byok requires provider openai or deepseek, model and api_key. Replace
+the credential on every edit. PUT mode managed removes the stored ciphertext.
+The API binds AES-GCM to business, provider and model. Chat, practice and
+simulation requests go directly to the selected provider. There is no automatic
+fallback. Pass the route returned by GET ai-chat back on POST. On HTTP 409
+discard old history and display the new recipient before sending again.
+
+Reapply operations/management.sql and update the broker together with Admin.
+Analytics ranks allowlisted audit actions and distinct businesses per group
+over rolling 7, 30 or 90 days. Requests count even when inference fails.
+Page views and time spent are outside this measure.

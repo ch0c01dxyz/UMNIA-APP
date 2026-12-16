@@ -194,7 +194,7 @@ export const guides: Guide[] = [
     endpoints: [
       ['GET ai-settings','Pemilik dan Pengelola dapat membaca mode, provider, model dan byok_available tanpa melihat kunci.'],
       ['PUT ai-settings','Kirim mode byok dengan provider openai atau deepseek, model dan api_key baru. Kirim hanya mode managed untuk menghapus kunci.'],
-      ['GET ai-chat','Baca configured, sources dan izin tindakan.'],['POST ai-chat','Kirim message dan history berisi pertanyaan terdahulu.'],
+      ['GET ai-chat','Baca configured, sources, route dan izin tindakan.'],['POST ai-chat','Kirim message, history dan route dari GET ai-chat. Jika menerima 409, kosongkan percakapan dan muat ulang layanan AI.'],
       ['GET ai-sandbox','Lihat kasus latihan dan simulation_modules.'],['POST ai-sandbox','Kirim case sesuai ID dari cases untuk memperoleh suggestions.'],
       ['GET simulation-snapshot/{module}','Baca data latihan untuk modul terpilih sesuai izin.'],
       ['POST simulation-examples','Kirim module dan workspace_context untuk membuat contoh latihan.']

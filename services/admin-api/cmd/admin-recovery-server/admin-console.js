@@ -934,9 +934,6 @@ function control(title,fn) {
   if(fn)btn.onclick=fn;
   return btn;
 }
-const master=$("offer-form"), kindPicker=$("offer-kind");
-for(const [key,value] of Object.entries(offerKinds))kindPicker.add(new Option(value,key));
-let offerPage=1, offerEpoch=0;
 function offerDetail(r) {
   switch(r.kind){
     case "plan":return [moduleLabels[r.module],rupiah(r.price)+" / "+r.duration+" "+units[r.unit],r.tier||"Semua pengguna"].join(" · ");
@@ -946,114 +943,138 @@ function offerDetail(r) {
     default:return "Pilih level ini saat membuat paket khusus.";
   }
 }
-async function offers(page=1) {
-  const epoch=++offerEpoch, kind=kindPicker.value;
-  const status=$("offer-note");
-  master.replaceChildren();
-  $("offers").replaceChildren();
-  $("offer-prev").disabled=$("offer-next").disabled=true;
-  $("offer-page").textContent="";
-  status.textContent="Memuat…";
-  try{
-    const result=await records(kind,undefined,page);
-    const tiers=kind==="plan"?await choices("level"):[];
-    if(epoch!==offerEpoch)return;
-    offerPage=page;
-    $("offer-page").textContent="Halaman "+page;
-    $("offer-prev").disabled=page===1;
-    $("offer-next").disabled=!result.more;
-    for(const r of result.records||[]){
-      const toggle=control(r.enabled?"Nonaktifkan":"Aktifkan",()=>{
-        $("offer-edit").open=false;
-        const form=$("offer-toggle");
-        form.reset();
-        form.hidden=false;
-        form.querySelector("h3").textContent=toggle.textContent+" "+r.label+" ("+r.code+")";
-        form.elements.reason.focus();
-        form.onsubmit=async e=>{
-          e.preventDefault();
-          form.hidden=true;
-          await saveOffer("toggle_offer",{id:r.id,updated:r.updated},form.elements.reason.value.trim());
-        };
-      });
-      row("offers",r.label+" · "+r.code,offerDetail(r),r.enabled?"Aktif":"Nonaktif",date(r.updated),toggle);
-    }
-    status.textContent=result.records?.length?"":"Belum ada data. Buka formulir di bawah untuk menambahkan.";
-    const code=field(master,"code","Kode unik, misalnya EMAS01");
-    code.pattern="[A-Za-z0-9_\\-]{2,32}";
-    field(master,"label","Nama yang ditampilkan").minLength=2;
-    if(kind==="plan"){
-      field(master,"module","Modul",moduleLabels);
-      field(master,"tier","Akses VIP",{"":"Semua pengguna",...Object.fromEntries(tiers.map(t=>[t.code,t.label]))},true);
-      const price=field(master,"price","Harga dalam rupiah","number");
-      price.min=0;price.max=999999999999;
-      const display=document.createElement("small");
-      master.append(display);
-      price.oninput=()=>display.textContent=rupiah(price.value);
-      field(master,"duration","Lama sewa","number").max=3650;
-      field(master,"unit","Satuan waktu",units);
-    }
-    if(["voucher","discount"].includes(kind)){
-      field(master,"module","Berlaku untuk",{"":"Semua modul",...moduleLabels},true);
-      field(master,"percent","Potongan (%)","number").max=100;
-      const starts=field(master,"starts","Tanggal mulai (WIB)","date");
-      const ends=field(master,"ends","Berlaku sampai (WIB)","date");
-      starts.onchange=()=>ends.min=starts.value;
-      if(kind==="voucher")field(master,"quota","Batas penggunaan total","number");
-    }
-    if(["bank","qris"].includes(kind)){
-      field(master,"destination",kind==="bank"?"Bank, nomor rekening dan penerima":"Penyedia dan ID merchant QRIS").minLength=3;
-      const ref=field(master,"key_ref","Nama variabel kunci (opsional). Jangan masukkan kunci asli.","text",true);
-      ref.pattern="UMNIA_PAY_[A-Z0-9_]{2,64}";
-      ref.placeholder="UMNIA_PAY_BANK01";
-      for(const name of ["webhook","callback"]){
-        const url=field(master,name,"URL HTTPS "+name+" tanpa token (opsional)","url",true);
-        url.placeholder="https://contoh.id/"+name;
-        url.maxLength=200;
+function settingsTable(section, prefix, kinds) {
+  const panel=$("settings-table").content.cloneNode(true);
+  for(const el of panel.querySelectorAll("[id]"))
+    el.id=el.id==="offers"?prefix+"-rows":el.id.replace("offer-",prefix+"-");
+  $(section).append(panel);
+  const part=name=>$(prefix+"-"+name);
+  const master=part("form"), kindPicker=part("kind");
+  for(const key of kinds)kindPicker.add(new Option(offerKinds[key],key));
+  if(section==="gateway"){
+    kindPicker.closest("label").firstChild.textContent="Metode pembayaran";
+    part("edit").querySelector("summary").textContent="Tambah metode pembayaran";
+  }
+  let offerPage=1, offerEpoch=0;
+  async function offers(page=1) {
+    const epoch=++offerEpoch, kind=kindPicker.value;
+    const status=part("note");
+    part("toggle").hidden=true;
+    part("edit").open=false;
+    master.replaceChildren();
+    part("rows").replaceChildren();
+    part("prev").disabled=part("next").disabled=true;
+    part("page").textContent="";
+    status.textContent="Memuat…";
+    try{
+      const result=await records(kind,undefined,page);
+      const tiers=kind==="plan"?await choices("level"):[];
+      if(epoch!==offerEpoch)return;
+      offerPage=page;
+      part("page").textContent="Halaman "+page;
+      part("prev").disabled=page===1;
+      part("next").disabled=!result.more;
+      for(const r of result.records||[]){
+        const toggle=control(r.enabled?"Nonaktifkan":"Aktifkan",()=>{
+          part("edit").open=false;
+          const form=part("toggle");
+          form.reset();
+          form.hidden=false;
+          form.querySelector("h3").textContent=toggle.textContent+" "+r.label+" ("+r.code+")";
+          form.elements.reason.focus();
+          form.onsubmit=async e=>{
+            e.preventDefault();
+            form.hidden=true;
+            await saveOffer("toggle_offer",{id:r.id,updated:r.updated},form.elements.reason.value.trim());
+          };
+        });
+        row(part("rows").id,r.label+" · "+r.code,offerDetail(r),r.enabled?"Aktif":"Nonaktif",date(r.updated),toggle);
       }
+      status.textContent=result.records?.length?"":"Belum ada data. Buka formulir di bawah untuk menambahkan.";
+      const code=field(master,"code","Kode unik, misalnya EMAS01");
+      code.pattern="[A-Za-z0-9_\\-]{2,32}";
+      field(master,"label","Nama yang ditampilkan").minLength=2;
+      if(kind==="plan"){
+        field(master,"module","Modul",moduleLabels);
+        field(master,"tier","Akses VIP",{"":"Semua pengguna",...Object.fromEntries(tiers.map(t=>[t.code,t.label]))},true);
+        const price=field(master,"price","Harga dalam rupiah","number");
+        price.min=0;price.max=999999999999;
+        const display=document.createElement("small");
+        master.append(display);
+        price.oninput=()=>display.textContent=rupiah(price.value);
+        field(master,"duration","Lama sewa","number").max=3650;
+        field(master,"unit","Satuan waktu",units);
+      }
+      if(["voucher","discount"].includes(kind)){
+        field(master,"module","Berlaku untuk",{"":"Semua modul",...moduleLabels},true);
+        field(master,"percent","Potongan (%)","number").max=100;
+        const starts=field(master,"starts","Tanggal mulai (WIB)","date");
+        const ends=field(master,"ends","Berlaku sampai (WIB)","date");
+        starts.onchange=()=>ends.min=starts.value;
+        if(kind==="voucher")field(master,"quota","Batas penggunaan total","number");
+      }
+      if(["bank","qris"].includes(kind)){
+        field(master,"destination",kind==="bank"?"Bank, nomor rekening dan penerima":"Penyedia dan ID merchant QRIS").minLength=3;
+        const ref=field(master,"key_ref","Nama variabel kunci (opsional). Jangan masukkan kunci asli.","text",true);
+        ref.pattern="UMNIA_PAY_[A-Z0-9_]{2,64}";
+        ref.placeholder="UMNIA_PAY_BANK01";
+        for(const name of ["webhook","callback"]){
+          const url=field(master,name,"URL HTTPS "+name+" tanpa token (opsional)","url",true);
+          url.placeholder="https://contoh.id/"+name;
+          url.maxLength=200;
+        }
+      }
+      field(master,"reason","Alasan penambahan").minLength=3;
+      master.append(control("Simpan "+offerKinds[kind]));
+    }catch{
+      if(epoch===offerEpoch)status.textContent="Data belum tersedia. Periksa sambungan lalu muat ulang.";
     }
-    field(master,"reason","Alasan penambahan").minLength=3;
-    master.append(control("Simpan "+offerKinds[kind]));
-  }catch{
-    if(epoch===offerEpoch)status.textContent="Data belum tersedia. Periksa sambungan lalu muat ulang.";
   }
-}
-async function saveOffer(action,payload,reason){
-  const note=$("offer-note");
-  kindPicker.disabled=true;
-  master.querySelector("button").disabled=true;
-  try{
-    const result=await shop(action,payload,undefined,reason);
-    if(!result.ok){note.textContent="Belum disimpan. Periksa kode unik, tanggal dan isian Anda.";return;}
-    $("offer-edit").open=false;
-    await offers(offerPage);
-    note.textContent="Perubahan tersimpan.";
-  }catch{note.textContent="Hasil belum diketahui. Muat ulang sebelum mencoba kembali.";}
-  finally{
-    kindPicker.disabled=false;
-    const btn=master.querySelector("button");
-    if(btn)btn.disabled=false;
-    note.scrollIntoView({block:"center"});
+  async function saveOffer(action,payload,reason){
+    const note=part("note");
+    const current=offerEpoch;
+    kindPicker.disabled=true;
+    master.querySelector("button").disabled=true;
+    try{
+      const result=await shop(action,payload,undefined,reason);
+      if(current!==offerEpoch)return;
+      if(!result.ok){note.textContent="Belum disimpan. Periksa kode unik, tanggal dan isian Anda.";return;}
+      part("edit").open=false;
+      await offers(offerPage);
+      if(current+1!==offerEpoch)return;
+      note.textContent="Perubahan tersimpan.";
+    }catch{if(current===offerEpoch)note.textContent="Hasil belum diketahui. Muat ulang sebelum mencoba kembali.";}
+    finally{
+      kindPicker.disabled=false;
+      const btn=master.querySelector("button");
+      if(btn)btn.disabled=false;
+      if(location.hash==="#"+section)note.scrollIntoView({block:"center"});
+    }
   }
+  master.onsubmit=e=>{
+    e.preventDefault();
+    const {reason,...data}=Object.fromEntries(new FormData(master));
+    data.code=data.code.toUpperCase();
+    saveOffer("create_offer",{kind:kindPicker.value,...data},reason.trim());
+  };
+  part("prev").onclick=()=>offers(offerPage-1);
+  part("next").onclick=()=>offers(offerPage+1);
+  part("toggle").querySelector('[type="button"]').onclick=()=>part("toggle").hidden=true;
+  function openOffers(){
+    part("toggle").hidden=true;
+    part("edit").open=false;
+    offerEpoch++;
+    if(!billingOnly&&location.hash==="#"+section&&csrf)offers();
+  }
+  kindPicker.onchange=openOffers;
+  part("refresh").onclick=openOffers;
+  window.addEventListener("hashchange",openOffers);
+  openOffers();
 }
-master.onsubmit=e=>{
-  e.preventDefault();
-  const {reason,...data}=Object.fromEntries(new FormData(master));
-  data.code=data.code.toUpperCase();
-  saveOffer("create_offer",{kind:kindPicker.value,...data},reason.trim());
-};
-$("offer-prev").onclick=()=>offers(offerPage-1);
-$("offer-next").onclick=()=>offers(offerPage+1);
-$("offer-toggle").querySelector('[type="button"]').onclick=()=>$("offer-toggle").hidden=true;
-function openOffers(){
-  $("offer-toggle").hidden=true;
-  $("offer-edit").open=false;
-  if(!billingOnly&&location.hash==="#commerce"&&csrf)offers();
+if(!billingOnly){
+  settingsTable("commerce","offer",["level","plan","discount","voucher"]);
+  settingsTable("gateway","gateway",["bank","qris"]);
 }
-kindPicker.onchange=openOffers;
-$("offer-refresh").onclick=openOffers;
-window.addEventListener("hashchange",openOffers);
-openOffers();
 
 let memberEpoch=0;
 async function memberPanel(item,mode,page=1){
@@ -1094,7 +1115,7 @@ async function memberPanel(item,mode,page=1){
       const [businesses,plans,banks,qris,discounts,vouchers]=all;
       const visible=plans.filter(p=>!p.tier||p.tier===item.vip);
       if(!businesses.length||!visible.length||!banks.length&&!qris.length){
-        status.textContent=!businesses.length?"Akun ini belum memiliki Usaha.":"Tambahkan paket yang sesuai dan metode pembayaran aktif di Harga & pembayaran.";
+        status.textContent=!businesses.length?"Akun ini belum memiliki Usaha.":"Minta Admin memeriksa paket di Harga & Promo dan metode aktif di Payment Gateway.";
         return;
       }
       const options=(rows,details=false)=>Object.fromEntries(rows.map(r=>[r.id,r.label+" · "+(r.code||r.id.slice(0,8))+(details?" · "+offerDetail(r):"")]));

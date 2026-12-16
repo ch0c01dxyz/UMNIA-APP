@@ -206,7 +206,7 @@ try {
         await page.click("#theme");
       for (const id of [
         "overview",
-        "guide", "commerce",
+        "guide", "commerce", "gateway",
         "access",
         "backup",
         "ai",
@@ -217,6 +217,8 @@ try {
         if (width <= 768) await page.click("#menu");
         await page.click('nav [data-section="' + id + '"]');
         await page.waitForSelector("#" + id + ".active", { timeout: 2000 });
+        if (["gateway","commerce"].includes(id))
+          await page.waitForSelector("#"+id+" tbody tr", {timeout:3000});
         if (["users","business","health"].includes(id))
           await page.waitForSelector("#"+id+"-body tr", {timeout:3000});
         assert.equal(
@@ -224,7 +226,7 @@ try {
           width,
           id + " " + width,
         );
-        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business", "commerce"].includes(id)) {
+        if (width <= 768 && ["operators", "host", "backup", "users", "health", "business", "commerce", "gateway"].includes(id)) {
           assert.ok(
             await page
               .locator("#" + id + " .table-wrap")
@@ -236,7 +238,7 @@ try {
         }
         if (
           process.env.CAPTURE &&
-          ["overview", "guide", "access", "operators", "ai", "host", "backup", "users", "health", "business", "commerce"].includes(id)
+          ["overview", "guide", "access", "operators", "ai", "host", "backup", "users", "health", "business", "commerce", "gateway"].includes(id)
         ) {
           await page.waitForTimeout(230);
           await page.screenshot({
@@ -285,6 +287,8 @@ try {
   assert.equal(actions[2].payload.amount,"9000");
   assert.equal(actions[2].payload.revision,"test-revision");
   await page.click('nav a[href="#commerce"]');
+  assert.deepEqual(await page.locator("#offer-kind option").allTextContents(),
+    ["Level VIP","Harga & durasi","Diskon","Voucher"]);
   await page.selectOption("#offer-kind","plan");
   await page.click("#offer-edit summary");
   await page.fill("#offer-form [name=code]","STOK01");
@@ -306,6 +310,23 @@ try {
   await page.click("#catalog-form button");
   await page.getByText("Modul terdaftar sebagai pratinjau.").waitFor();
   assert.equal(actions[4].action,"register_module");
+  await page.click('nav a[href="#gateway"]');
+  assert.deepEqual(await page.locator("#gateway-kind option").allTextContents(),["Transfer bank","QRIS"]);
+  await page.click("#gateway-edit summary");
+  await page.locator("#gateway-form [name=destination]").waitFor();
+  assert.equal(await page.locator("#gateway-form [name=price]").count(),0);
+  await page.selectOption("#gateway-kind","qris");
+  await page.click("#gateway-edit summary");
+  await page.fill("#gateway-form [name=code]","QA01");
+  await page.fill("#gateway-form [name=label]","QRIS QA");
+  await page.fill("#gateway-form [name=destination]","Merchant QA");
+  await page.fill("#gateway-form [name=reason]","Uji metode");
+  await page.click("#gateway-form button");
+  await page.locator("#gateway-note").filter({hasText:"Perubahan tersimpan."}).waitFor();
+  assert.equal(actions[5].payload.kind,"qris");
+  await page.click('nav a[href="#commerce"]');
+  assert.equal(await page.inputValue("#offer-kind"),"plan");
+  assert.equal(await page.locator("#commerce [name=destination]").count(),0);
 
   await page.click('nav a[href="#backup"]');
   async function refreshHistory(value) {
@@ -507,7 +528,7 @@ try {
   await page.waitForURL(base + "/", { timeout: 3000 });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS 88 layouts, guide, business management, health, retention, router export, directory and escaped audit",
+    "PASS 96 layouts, guide, business management, health, retention, router export, directory and escaped audit",
   );
 } finally {
   await browser.close();

@@ -52,7 +52,8 @@
           <a href="#operators" data-section="operators">Admin dan operator</a>
           <a href="#users" data-section="users">Pengguna UMNIA</a>
           <a href="#business" data-section="business">Aplikasi Usaha</a>
-          <a href="#commerce" data-section="commerce">Harga &amp; pembayaran</a>
+          <a href="#commerce" data-section="commerce">Harga &amp; Promo</a>
+          <a href="#gateway" data-section="gateway">Payment Gateway</a>
           <a href="#health" data-section="health">Kesehatan layanan</a>
         </nav>
         <p class="sidebar-note">
@@ -87,9 +88,11 @@
             </article>
           </div>
           <p role="status" id="backup-alert"></p>
-          <a href="#commerce" data-section="commerce">Harga &amp; pembayaran</a>
           <a href="#health" id="health-alert"></a>
           <div class="quick-grid">
+            <a class="quick" href="#commerce"><b>Harga &amp; Promo</b><span>Atur level VIP, harga, durasi, diskon, dan voucher.</span></a>
+            <a class="quick" href="#gateway"><b>Payment Gateway</b><span>Kelola rekening transfer dan QRIS.</span></a>
+            <a class="quick" href="#users"><b>Pengguna UMNIA</b><span>Atur VIP dan catat pembayaran pengguna.</span></a>
             <a class="quick" href="#backup" data-section="backup"
               ><b>Cadangan &amp; pemulihan</b
               ><span>Lihat jadwal, hasil, dan masa simpan.</span></a
@@ -231,7 +234,7 @@
           <details class="panel" data-guide="admin staff api">
             <summary>Paket sewa, VIP, voucher dan pembayaran manual</summary>
             <p>Admin utama membuka Aplikasi Usaha → Katalog dan pendaftaran modul baru untuk melihat status dan waktu pembaruan. Gunakan store dengan kind catalog untuk membaca katalog. register_module menerima module, release, label, description serta reason di luar payload. Ini hanya membuat entri pratinjau, tanpa menjalankan kode atau membuka penjualan.</p>
-            <p>Di Harga &amp; pembayaran, pilih Level VIP lalu Tambah data. Buat paket di Harga &amp; durasi, pilih modul, level dan periode kalender. Harga nol berarti gratis. Tambahkan setiap rekening atau merchant QRIS secara terpisah. Referensi kunci memakai awalan UMNIA_PAY_. Jangan masukkan rahasia.</p>
+            <p>Di <a href="#commerce">Harga &amp; Promo</a>, pilih Level VIP lalu Tambah data. Buat paket di Harga &amp; durasi, pilih modul, level dan periode kalender. Harga nol berarti gratis. Buka <a href="#gateway">Payment Gateway</a>, pilih Transfer bank atau QRIS, lalu tambahkan setiap rekening atau merchant secara terpisah. Referensi kunci memakai awalan UMNIA_PAY_. Jangan masukkan rahasia.</p>
             <p>Di Pengguna UMNIA pilih Atur VIP untuk menetapkan level dan tanggal terakhir, atau Tanpa VIP untuk menghapusnya. Pilih Catat pembayaran, Usaha milik akun, paket, metode, satu promo opsional dan nomor bukti. Periksa nominal dengan mutasi bank sebelum konfirmasi. Riwayat menunjukkan bukti dan akhir sewa. Pembayaran tidak dapat diubah. Masa perpanjangan dihitung dari akhir akses yang belum habis.</p>
             <p>Kuota voucher berlaku untuk semua pengguna. Tanggal promo dan VIP termasuk hari terakhir dalam WIB. Paket khusus membutuhkan VIP aktif saat transaksi. Perubahan VIP tidak membatalkan sewa yang sudah dibayar.</p>
             <p>API lokal Admin utama memakai POST /auth/console/manage dengan sesi dan token yang sama. Kirim objek JSON dengan action, payload berisi pasangan teks, target berupa ID pengguna untuk transaksi, serta reason untuk perubahan.</p>
@@ -632,8 +635,17 @@
         </section>
         <section id="commerce" class="section">
           <div class="eyebrow">Langganan UMNIA</div>
-          <h2>Harga &amp; pembayaran</h2>
-          <p class="lead">Buat level VIP, lalu tambahkan paket sewa modul. Untuk mencatat pembayaran, pilih akun di Pengguna UMNIA.</p>
+          <h2>Harga &amp; Promo</h2>
+          <p class="lead">Atur level VIP, harga dan durasi sewa modul, diskon, serta batas penggunaan voucher.</p>
+          <p>Untuk mengubah harga, nonaktifkan paket lama lalu buat kode baru. Harga transaksi terdahulu tetap tersimpan.</p>
+        </section>
+        <section id="gateway" class="section">
+          <div class="eyebrow">Penerimaan pembayaran</div>
+          <h2>Payment Gateway</h2>
+          <p class="lead">Pilih Transfer bank atau QRIS. Tambahkan setiap rekening atau merchant secara terpisah.</p>
+          <p>Pembayaran diperiksa manual. Menyimpan alamat dan nama variabel kunci belum mengaktifkan verifikasi otomatis penyedia.</p>
+        </section>
+        <template id="settings-table">
           <article class="panel">
             <div class="panel-heading">
               <label>Kelola data<select id="offer-kind"></select></label>
@@ -655,11 +667,9 @@
           </article>
           <details class="panel" id="offer-edit">
             <summary>Tambah data</summary>
-            <p>Untuk mengubah harga, nonaktifkan paket lama lalu buat kode baru. Pembayaran terdahulu tetap mengikuti harga saat dicatat.</p>
             <form id="offer-form" class="form-grid"></form>
           </details>
-          <p>Pembayaran diperiksa manual. Menyimpan alamat dan nama variabel kunci belum mengaktifkan verifikasi otomatis penyedia.</p>
-        </section>
+        </template>
         <section id="health" class="section">
           <div class="eyebrow">Pantauan lokal</div>
           <h2>Kesehatan layanan</h2>

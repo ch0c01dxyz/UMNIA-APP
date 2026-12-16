@@ -62,6 +62,7 @@ func TestManagement(t *testing.T) {
 	post(token, proof, `{"action":"analytics","days":30}`, 403)
 	post(token, proof, `{"action":"analytics","days":1}`, 403)
 	post(token, proof, `{"action":"store","payload":{"kind":"income","page":"1","days":"30","as_of":"2026-12-16T00:00:00Z"}}`, 403)
+	post(token, proof, `{"action":"store","payload":{"kind":"subscriptions","page":"1","days":"30","as_of":"2026-12-16T00:00:00Z"}}`, 403)
 	post(token, proof, `{"action":"analytics","days":365}`, 400)
 	post(token, proof, `{"action":"list_apps","page":1}`, 403)
 	post(token, proof, `{"action":"create_offer","reason":"staff","payload":{"kind":"level"}}`, 403)
@@ -123,5 +124,17 @@ func TestModelUsageReport(t *testing.T) {
 	report.Models[0].Model = "sk-private"
 	if report.valid("analytics") {
 		t.Fatal("unsafe model")
+	}
+}
+
+func TestSubscriptionReport(t *testing.T) {
+	var reply managementReply
+	err := json.Unmarshal([]byte(`{"subscriptions":{"active":1,"expiring":1,"sales":[{"module":"rental.basic","purchases":2,"income":"18000"}]},"records":[{"customer":"qa@example.test","label":"QA","module":"rental.basic","valid_until":"2026-12-20T00:00:00+07:00"}]}`), &reply)
+	if err != nil || !reply.valid("store") || reply.valid("quote") {
+		t.Fatal("subscription report", err)
+	}
+	reply.Records[0]["key_ref"] = "invalid"
+	if reply.valid("store") {
+		t.Fatal("extra subscription field")
 	}
 }

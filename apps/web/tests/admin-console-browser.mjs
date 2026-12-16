@@ -73,6 +73,16 @@ try {
               id:colleague.id,revision:"a".repeat(32),reference:"QA-ORDER",module:"rental.basic",label:"Contoh Usaha",
               code:"QA",amount:15000,destination:"QRIS",updated:"2026-12-15T19:00:05Z"
             }]}});
+            if(kind==="subscriptions"){
+              assert.equal(payload.payload.as_of,"2026-12-16T01:00:00Z");
+              const empty=payload.payload.days==="7";
+              const first=payload.payload.page==="1";
+              return route.fulfill({json:{
+                more:first&&!empty,
+                subscriptions:{active:empty?0:12,expiring:empty?0:1,sales:empty?[]:[{module:"rental.basic",purchases:2,income:"19000"}]},
+                records:empty?[]:[{customer:first?"owner@example.test":"other@example.test",label:"Contoh Usaha",module:"rental.basic",valid_until:first?"2026-12-20T01:00:00Z":"2027-01-15T01:00:00Z"}]
+              }});
+            }
             if(kind==="income"){
               assert.equal(payload.payload.as_of,"2026-12-16T01:00:00Z");
               return route.fulfill({json:{more:payload.payload.page==="1",records:[{
@@ -245,6 +255,7 @@ try {
         await page.waitForSelector("#" + id + ".active", { timeout: 2000 });
         if (["gateway","commerce"].includes(id))
           await page.waitForSelector("#"+id+" tbody tr", {timeout:3000});
+        if (id==="income")await page.locator("#sub-body tr").first().waitFor();
         if (id==="gateway") {
           await page.click("#payment-demo summary");
           await page.selectOption("#demo-case","duplicate");
@@ -307,6 +318,20 @@ try {
   await page.locator("#today-events").filter({hasText:"1.200"}).waitFor();
   assert.match(await page.innerText("#today-income"),/19\.000,00/);
   await page.click('nav a[href="#income"]');
+  await page.locator("#sub-body tr").first().waitFor();
+  assert.match(await page.innerText("#sales-body"),/Persewaan Sederhana/);
+  assert.match(await page.innerText("#sub-body"),/Segera berakhir/);
+  assert.equal(await page.innerText("#sub-active"),"12");
+  assert.equal(await page.innerText("#sub-expiring"),"1");
+  assert.equal(await page.locator("#trend-body progress").count(),7);
+  await page.click("#trend-next");
+  assert.equal(await page.innerText("#trend-page"),"Halaman 2");
+  await page.click("#sub-next");
+  await page.locator("#sub-body").filter({hasText:"other@example.test"}).waitFor();
+  assert.doesNotMatch(await page.innerText("#sub-body"),/Segera berakhir/);
+  await page.selectOption("#income-days","7");
+  await page.locator("#sub-note").filter({hasText:"Belum ada langganan aktif"}).waitFor();
+  assert.equal(await page.locator("#sub-body tr").count(),0);
   await page.selectOption("#income-days","1");
   await page.locator("#income-body tr").waitFor();
   assert.match(await page.innerText("#income-body"),/QRIS · TX-QA/);

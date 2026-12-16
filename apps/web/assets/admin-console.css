@@ -633,3 +633,10 @@ button:disabled {
     flex-wrap: wrap;
   }
 }
+
+#trend-body progress {
+  width: 100%;
+  max-width: 18rem;
+  height: .8rem;
+  accent-color: var(--accent);
+}

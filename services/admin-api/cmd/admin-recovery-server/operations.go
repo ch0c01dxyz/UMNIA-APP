@@ -127,17 +127,27 @@ type dailyUsage struct {
 
 var incomeDigits = regexp.MustCompile("^[0-9]{1,32}$")
 
+type subscriptionSummary struct {
+	Active   int64 `json:"active"`
+	Expiring int64 `json:"expiring"`
+	Sales    []struct {
+		Module    string `json:"module"`
+		Purchases int64  `json:"purchases"`
+		Income    string `json:"income"`
+	} `json:"sales"`
+}
 type managementReply struct {
-	Models     []modelUsage     `json:"models,omitempty"`
-	AsOf       string           `json:"as_of,omitempty"`
-	Daily      []dailyUsage     `json:"daily,omitempty"`
-	Businesses *int64           `json:"businesses,omitempty"`
-	Usage      []usageRow       `json:"usage,omitempty"`
-	Records    []map[string]any `json:"records,omitempty"`
-	Items      []managementItem `json:"items"`
-	More       bool             `json:"more"`
-	OK         *bool            `json:"ok,omitempty"`
-	Error      bool             `json:"error,omitempty"`
+	Subscriptions *subscriptionSummary `json:"subscriptions,omitempty"`
+	Models        []modelUsage         `json:"models,omitempty"`
+	AsOf          string               `json:"as_of,omitempty"`
+	Daily         []dailyUsage         `json:"daily,omitempty"`
+	Businesses    *int64               `json:"businesses,omitempty"`
+	Usage         []usageRow           `json:"usage,omitempty"`
+	Records       []map[string]any     `json:"records,omitempty"`
+	Items         []managementItem     `json:"items"`
+	More          bool                 `json:"more"`
+	OK            *bool                `json:"ok,omitempty"`
+	Error         bool                 `json:"error,omitempty"`
 }
 
 func validCutoff(value string) bool {
@@ -175,7 +185,7 @@ func (in managementInput) valid() bool {
 				page, err := strconv.Atoi(in.Payload["page"])
 				return n == 0 && managementID.MatchString(in.Target) && len(in.Payload) == 2 && err == nil && page >= 1 && page <= 1000000
 			}
-			if in.Payload["kind"] == "income" {
+			if in.Payload["kind"] == "income" || in.Payload["kind"] == "subscriptions" {
 				days := in.Payload["days"]
 				page, err := strconv.Atoi(in.Payload["page"])
 				return err == nil && page >= 1 && page <= 1000000 && len(in.Payload) == 4 && validCutoff(in.Payload["as_of"]) && in.Target == "" && n == 0 && (days == "1" || days == "7" || days == "30" || days == "90")
@@ -214,6 +224,27 @@ func (in managementInput) valid() bool {
 func (out managementReply) valid(action string) bool {
 	if out.Error {
 		return false
+	}
+	if report := out.Subscriptions; report != nil {
+		if action != "store" || out.Records == nil || len(out.Records) > 10 || out.OK != nil || out.Items != nil || out.Usage != nil || out.Models != nil || out.Daily != nil || out.Businesses != nil || out.AsOf != "" ||
+			report.Expiring < 0 || report.Active < report.Expiring || report.Sales == nil || len(report.Sales) > 10 {
+			return false
+		}
+		for _, sale := range report.Sales {
+			if !moduleName.MatchString(sale.Module) || sale.Purchases < 1 || !incomeDigits.MatchString(sale.Income) {
+				return false
+			}
+		}
+		for _, r := range out.Records {
+			customer, _ := r["customer"].(string)
+			label, _ := r["label"].(string)
+			module, _ := r["module"].(string)
+			until, _ := r["valid_until"].(string)
+			if len(r) != 4 || customer == "" || label == "" || !moduleName.MatchString(module) || !validCutoff(until) {
+				return false
+			}
+		}
+		return true
 	}
 	if action == "analytics" {
 		if out.Models == nil || len(out.Models) > 10 || !validCutoff(out.AsOf) || out.Businesses == nil || *out.Businesses < 0 || len(out.Daily) < 1 || len(out.Daily) > 90 {
@@ -327,7 +358,7 @@ func dispatchManagement(ctx context.Context, dir string, cmd managementCommand) 
 			if os.IsNotExist(err) {
 				continue
 			}
-			if err != nil || !out.valid(cmd.Action) || (cmd.Action == "analytics" && len(out.Daily) != cmd.Days) {
+			if err != nil || (out.Subscriptions != nil) != (cmd.Action == "store" && cmd.Payload["kind"] == "subscriptions") || !out.valid(cmd.Action) || (cmd.Action == "analytics" && len(out.Daily) != cmd.Days) {
 				return out, os.ErrInvalid
 			}
 			return out, nil
@@ -352,7 +383,7 @@ func serveManagement(w http.ResponseWriter, r *http.Request, dir, actor, role st
 			return
 		}
 	}
-	if role == "BILLING_STAFF" && input.Action == "store" && (input.Payload["kind"] == "catalog" || input.Payload["kind"] == "income") {
+	if role == "BILLING_STAFF" && input.Action == "store" && (input.Payload["kind"] == "catalog" || input.Payload["kind"] == "income" || input.Payload["kind"] == "subscriptions") {
 		denied(w)
 		return
 	}

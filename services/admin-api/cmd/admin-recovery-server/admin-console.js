@@ -766,8 +766,61 @@ function analytics() {
       row("daily-body",dayName(d.day),number(d.events),number(d.ai_requests ?? 0),number(d.businesses),number(d.receipts),money(d.income));
     pageControls("daily",page,page*10<days.length,n=>dailyRows(days,n));
   }
+  function trendRows(daily,page=1){
+    const peak=daily.reduce((best,d)=>BigInt(d.income)>BigInt(best.income)?d:best);
+    $("trend-note").textContent=peak.income==="0"?"Belum ada pemasukan pada periode ini.":
+      "Tertinggi pada "+dayName(peak.day)+" · "+money(peak.income);
+    $("trend-body").replaceChildren();
+    for(const d of daily.slice((page-1)*7,page*7)){
+      const bar=document.createElement("progress");
+      bar.max=100;
+      bar.value=peak.income==="0"?0:Number(BigInt(d.income)*100n/BigInt(peak.income));
+      bar.setAttribute("aria-label","Pemasukan "+dayName(d.day)+" dibanding hari tertinggi");
+      row("trend-body",dayName(d.day),bar,money(d.income));
+    }
+    pageControls("trend",page,page*7<daily.length,n=>trendRows(daily,n));
+  }
+  async function subscriptionPage(seq,days,as_of,page=1){
+    $("sub-prev").disabled=$("sub-next").disabled=true;
+    $("sub-body").replaceChildren();
+    $("sub-note").textContent="Memuat langganan…";
+    try {
+      const data=await request("console/manage",{action:"store",payload:{kind:"subscriptions",days:String(days),as_of,page:String(page)}});
+      if(seq!==epoch)return;
+      const {active,expiring,sales}=data.subscriptions;
+      $("sub-active").textContent=number(active);
+      $("sub-expiring").textContent=number(expiring);
+      $("sales-body").replaceChildren();
+      for(const sale of sales)
+        row("sales-body",moduleLabels[sale.module]||sale.module,number(sale.purchases),money(sale.income));
+      if(!sales.length)row("sales-body","Belum ada transaksi berbayar","0",money(0));
+      $("sub-note").textContent=active?"Diurutkan dari tanggal berakhir terdekat. Perpanjangan sudah diperhitungkan.":"Belum ada langganan aktif.";
+      for(const r of data.records||[]){
+        const soon=Date.parse(r.valid_until)-Date.parse(as_of)<=7*86400000;
+        row("sub-body",r.customer,r.label,moduleLabels[r.module]||r.module,(soon?"Segera berakhir · ":"")+date(r.valid_until));
+      }
+      pageControls("sub",page,data.more,n=>subscriptionPage(seq,days,as_of,n));
+    }catch{
+      if(seq===epoch)$("sub-note").textContent="Langganan belum dapat dimuat. Tekan Muat ulang di atas.";
+    }
+  }
   let epoch=0;
-  async function load(page=1,snapshot=null) {
+  async function receiptPage(seq,days,report,page=1){
+    $("income-prev").disabled=$("income-next").disabled=true;
+    $("income-body").replaceChildren();
+    try{
+        const data=await request("console/manage",{action:"store",payload:{kind:"income",days:String(days),page:String(page),as_of:report.as_of}});
+        if(seq!==epoch)return;
+        if(data.ok===false)throw Error();
+        for(const r of data.records||[])
+          row("income-body",date(r.paid_at),r.label,(moduleLabels[r.module]||r.module)+" · "+r.code+(r.promo?" · Promo "+r.promo:""),r.destination+" · "+r.reference,money(r.amount));
+        if(!data.records?.length)$("income-note").textContent+=" · Belum ada pembayaran pada halaman ini.";
+        pageControls("income",page,data.more,n=>receiptPage(seq,days,report,n));
+    }catch{
+      if(seq===epoch)$("income-note").textContent="Riwayat pembayaran belum dapat dimuat. Tekan Muat ulang.";
+    }
+  }
+  async function load() {
     const seq=++epoch;
     const view=document.querySelector(".section.active")?.id;
     if (!["overview","analytics","income"].includes(view)) return;
@@ -781,6 +834,13 @@ function analytics() {
       $(pager+"-page").textContent="";
     }
     const scope=view==="analytics"?"period":prefix;
+    $("sub-body").replaceChildren();
+    if(income){
+      for(const id of ["trend-body","sales-body"])$(id).replaceChildren();
+      for(const id of ["trend-note","sub-note","trend-page","sub-page"])$(id).textContent="";
+      for(const id of ["trend-prev","trend-next","sub-prev","sub-next"])$(id).disabled=true;
+      $("sub-active").textContent=$("sub-expiring").textContent="—";
+    }
     const rows=income?["income-body"]:view==="analytics"?["daily-body","analytics-body","analytics-modules","ai-models"]:[];
     if(view==="analytics"){
       $("ai-ranking").hidden=true;
@@ -791,7 +851,7 @@ function analytics() {
       metric(scope+"-"+field,"—","");
     notice.textContent="Memuat ringkasan…";
     try {
-      const report=snapshot || await request("console/manage",{action:"analytics",days});
+      const report=await request("console/manage",{action:"analytics",days});
       if(seq!==epoch)return;
       const {usage=[],daily,businesses}=report;
       const today=daily[0];
@@ -806,13 +866,10 @@ function analytics() {
         metric("income-income",money(total),"Seluruh halaman");
         metric("income-count",number(count),"Termasuk paket gratis");
         metric("income-today",money(today.income),number(today.receipts)+" bukti hari ini");
-        const data=await request("console/manage",{action:"store",payload:{kind:"income",days:String(days),page:String(page),as_of:report.as_of}});
+        trendRows(daily);
+        await receiptPage(seq,days,report);
         if(seq!==epoch)return;
-        if(data.ok===false)throw Error();
-        for(const r of data.records||[])
-          row("income-body",date(r.paid_at),r.label,(moduleLabels[r.module]||r.module)+" · "+r.code+(r.promo?" · Promo "+r.promo:""),r.destination+" · "+r.reference,money(r.amount));
-        if(!data.records?.length)notice.textContent+=" · Belum ada pembayaran pada halaman ini.";
-        pageControls("income",page,data.more,n=>load(n,report));
+        await subscriptionPage(seq,days,report.as_of);
       } else {
         metric(scope+"-events",number(events),top?"Terpopuler · "+features[top.feature]+" ("+number(top.events)+")":"Belum ada aktivitas");
         metric(scope+"-businesses",number(businesses),group?"Paling sering dipakai · "+categories[group.category]:"Belum ada penggunaan");

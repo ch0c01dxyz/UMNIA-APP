@@ -197,12 +197,43 @@ DECLARE
     cutoff timestamptz;
     offset_rows int := (coalesce((payload->>'page')::int,1)-1)*10;
 BEGIN
-    IF op='store' AND payload->>'kind'='income' THEN
+    IF op='store' AND payload->>'kind' IN ('income','subscriptions') THEN
         cutoff := (payload->>'as_of')::timestamptz;
         IF cutoff IS NULL OR cutoff>now() OR cutoff<now()-interval '24 hours'
             OR subject_id IS NOT NULL OR offset_rows NOT BETWEEN 0 AND 9999990
             OR payload - ARRAY['kind','page','days','as_of'] <> '{}' OR coalesce(payload->>'days','') NOT IN ('1','7','30','90')
         THEN RAISE EXCEPTION 'invalid receipt query'; END IF;
+        IF payload->>'kind'='subscriptions' THEN
+            -- Renewals start at the previous expiry. Group the full paid chain before filtering.
+            WITH active AS (
+                SELECT r.subject,r.workspace,r.module,max(r.valid_until) AS expires
+                FROM umnia_management.receipts r
+                WHERE r.paid_at<=cutoff AND r.valid_until>cutoff
+                GROUP BY r.subject,r.workspace,r.module
+                HAVING min(r.valid_from)<=cutoff
+            ), due_soon AS (
+                SELECT * FROM active WHERE expires<=cutoff+interval '7 days'
+            ), customers AS (
+                SELECT a.subject,a.workspace,a.module,a.expires,w.name AS label,u.email AS customer
+                FROM active a JOIN public.workspaces w ON w.id=a.workspace
+                JOIN public.identity_subjects u ON u.id=a.subject
+                ORDER BY a.expires,a.workspace,a.module,a.subject LIMIT 11 OFFSET offset_rows
+            ), sales AS (
+                SELECT module,count(*) AS purchases,sum(amount) AS total
+                FROM umnia_management.receipts
+                WHERE paid_at BETWEEN (cutoff::date-((payload->>'days')::int-1))::timestamptz AND cutoff AND amount>0
+                GROUP BY module ORDER BY purchases DESC,total DESC,module LIMIT 10
+            )
+            SELECT jsonb_build_object(
+                'subscriptions',jsonb_build_object('active',(SELECT count(DISTINCT subject) FROM active),
+                    'expiring',(SELECT count(DISTINCT subject) FROM due_soon),
+                    'sales',coalesce((SELECT jsonb_agg(jsonb_build_object('module',module,'purchases',purchases,'income',total::text)
+                        ORDER BY purchases DESC,total DESC,module) FROM sales),'[]')),
+                'records',coalesce(jsonb_agg(jsonb_build_object('module',module,'valid_until',expires,'label',label,'customer',customer)
+                    ORDER BY expires,workspace,module,subject),'[]')-10,'more',count(*)>10)
+            INTO results FROM customers;
+            RETURN results;
+        END IF;
         SELECT jsonb_agg(to_jsonb(x) ORDER BY x.paid_at DESC,x.id) INTO results FROM (
             SELECT r.id,r.reference,r.amount,r.module,r.paid_at,r.valid_until,w.name AS label,
                 r.plan->>'code' AS code,r.channel->>'label' AS destination,r.promo->>'code' AS promo

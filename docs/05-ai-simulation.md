@@ -72,7 +72,8 @@ The simulation page lets the owner select an active module and a data source for
 Apply business migration 031 before the new API. Existing businesses use managed AI.
 For BYOK, provision UMNIA_BYOK_MASTER_KEY as base64 of 32 random bytes via the
 business service secret store. Keep it outside the database, Admin, web client,
-logs and repository. Preserve the key separately for database recovery. If lost,
+logs and repository. Preserve the key separately for database recovery. Encrypted provider settings belong
+to the full business database backup and are excluded from module exports. If lost,
 affected owners or managers must replace their provider credential or switch to
 managed AI. Do not rotate it without a re-encryption or re-entry plan.
 

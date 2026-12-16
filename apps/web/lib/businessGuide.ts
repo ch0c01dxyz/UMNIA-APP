@@ -49,14 +49,17 @@ export const guides: Guide[] = [
     group: 'Sistem utama', title: 'Periksa dan aktifkan modul', menu: 'Fitur → Pengaturan modul',
     steps: [
       'Baca deskripsi setiap fitur. Pilih Persewaan untuk mencatat sewa, Keuangan untuk pembayaran atau Stok untuk mencatat barang masuk dan keluar.',
-      'Untuk berlangganan, minta pengelola memeriksa paket sesuai level VIP akun Pemilik. Sebutkan nama Usaha, modul, lama sewa dan kode voucher jika ada. Pastikan jumlah dan tujuan transfer sesuai sebelum membayar. Simpan nomor bukti untuk verifikasi.',
-      'Sewa berlaku untuk satu Usaha. Perpanjangan menambah waktu dari akhir sewa aktif. Ketika sewa habis, hubungi pengelola untuk memperpanjangnya. Data lama tetap tersimpan.',
+      'Pemilik membuka Fitur → Langganan modul. Pilih paket dan metode pembayaran. Lewati pilihan promo untuk tarif normal. Jika tersedia, centang harga VIP sebelum memilih paket atau masukkan voucher. Tekan Periksa tagihan. Cocokkan jumlah dan tujuan sebelum membayar, lalu kirim nomor bukti untuk diperiksa Admin.',
+      'Sewa berlaku untuk satu Usaha. Perpanjangan menambah waktu dari akhir sewa aktif. Setelah disetujui, cetak bukti pembayaran dan buka Fitur untuk mengaktifkan modul baru. Jika bukti ditolak, hubungi Admin sebelum membayar lagi. Data lama tetap tersimpan.',
       'Modul di Fitur lain masih berupa pratinjau. Hanya modul yang tersedia bagi Usaha yang bisa diaktifkan.',
       'Sebagai Pemilik, pilih modul yang sudah tersedia bagi Usaha. Periksa versinya lalu aktifkan.',
       'Pastikan status berubah menjadi aktif. Untuk pencatatan pembayaran sewa, periksa juga modul Keuangan.'
     ],
     check: 'Jika belum tersedia, hubungi pengelola layanan dengan nama Usaha dan nama modul. Membuat Usaha baru tidak menyelesaikan pembatasan akses.',
     endpoints: [
+      ['GET subscriptions?page=1','Khusus Pemilik. Baca paket, level VIP, metode, diskon, pesanan, bukti dan masa aktif. Jika more benar, lanjutkan ke halaman berikutnya.'],
+      ['POST subscriptions/quote','Kirim id paket dan channel. Sertakan salah satu dari discount (ID diskon) atau voucher (kode) jika ada. Periksa amount, destination dan perkiraan masa aktif.'],
+      ['POST subscriptions/checkout','Kirim pilihan yang sama beserta revision, amount sebagai teks rupiah bulat dan reference sesuai bukti. Status pending berarti menunggu Admin. Jika terjadi gangguan, periksa riwayat sebelum mencoba lagi.'],
       ['GET modules','Baca katalog dan versi modul.'],
       ['GET modules/{module_id}','Baca status pemasangan modul tertentu.'],
       ['POST modules/{module_id}/activate','Kirim version yang sesuai dengan katalog dan hak Usaha.']

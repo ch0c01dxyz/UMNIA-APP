@@ -189,6 +189,7 @@ async function activate(id: ActivationModule) {
   <main id="konten" class="page dashboard">
     <div class="dashboard-heading">
       <div><p class="context">Beranda usaha</p><h1>{{ workspace?.name || 'Beranda' }}</h1></div>
+      <NuxtLink v-if="owner" :to="`/workspaces/${wsId}/subscriptions`" class="btn btn-secondary">Langganan modul</NuxtLink>
       <NuxtLink v-if="workspace" to="/workspaces" class="switch">Ganti usaha</NuxtLink>
     </div>
     <p v-if="checking">Memeriksa sesi masuk…</p>
@@ -309,7 +310,7 @@ async function activate(id: ActivationModule) {
   background: transparent;
 }
 .dashboard-heading, .trial-tools { display: flex; gap: 1rem; }
-.dashboard-heading { align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
+.dashboard-heading { flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
 .context, .nav-group h3 { color: var(--muted); font-size: .8125rem; font-weight: 650; }
 .context { margin: 0 0 .25rem; }
 .dashboard h1 { font-size: clamp(1.75rem, 3.8vw, 2.75rem); line-height: 1.12; }

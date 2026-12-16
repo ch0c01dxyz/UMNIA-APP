@@ -52,7 +52,7 @@ BEGIN
     row_data := umnia_management.dispatch(base || jsonb_build_object('action','list_users','request_id',gen_random_uuid(),'search','page.invalid'));
     ASSERT jsonb_array_length(row_data->'items')=10 AND (row_data->>'more')::boolean;
     row_data := umnia_management.dispatch(users || jsonb_build_object('request_id',gen_random_uuid()))#>'{items,0}';
-    ASSERT row_data->>'sessions'='1' AND row_data-ARRAY['id','label','sessions','blocked','version','vip','vip_until','vip_revision']='{}'::jsonb;
+    ASSERT row_data->>'sessions'='1' AND row_data-ARRAY['id','label','sessions','blocked','version','vip','vip_until','vip_revision','pending_orders']='{}'::jsonb;
     cmd := base || jsonb_build_object('request_id',gen_random_uuid(),'action','suspend_user','target',row_data->>'id',
         'version',row_data->>'version','reason','QA case');
     ASSERT umnia_management.dispatch(cmd)='{"ok":true}';
@@ -196,6 +196,77 @@ RESET SESSION AUTHORIZATION;
 SET LOCAL SESSION AUTHORIZATION umnia_business;
 SELECT 1 / count(*) FROM module_entitlements WHERE module_id='inventory.basic';
 RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ BEGIN
+ ASSERT pg_temp.shop('create_offer','{"kind":"plan","code":"PUBLIC","label":"Stok","module":"inventory.basic","price":"12000","unit":"month","duration":"1"}',current_setting('qa.actor')::uuid)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $buyer$
+DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ c jsonb:=app.owner_subscription(w,'catalog','{}');
+ p jsonb:=jsonb_build_object('id',c#>>'{plans,0,id}','channel',c#>>'{channels,0,id}');
+ q jsonb;
+ result jsonb;
+BEGIN
+ ASSERT NOT has_table_privilege(current_user,'umnia_management.subscription_orders','SELECT');
+ ASSERT app.owner_subscription(gen_random_uuid(),'catalog','{}')='{"ok":false}';
+ ASSERT jsonb_array_length(c->'plans')=1 AND jsonb_array_length(c->'receipts')=2;
+ ASSERT c::text NOT LIKE '%UMNIA_PAY%' AND c::text NOT LIKE '%webhook%' AND c::text NOT LIKE '%TEST%';
+ ASSERT app.owner_subscription(w,'quote',p||'{"voucher":"TEST"}')='{"ok":false}';
+ q:=app.owner_subscription(w,'quote',p);
+ ASSERT q->>'amount'='12000' AND q->>'destination'='Rekening QA';
+ p:=p||jsonb_build_object('revision',q->>'revision','reference','TX-3','amount','12000');
+ ASSERT app.owner_subscription(w,'checkout',p||'{"amount":"1"}')='{"ok":false}';
+ result:=app.owner_subscription(w,'checkout',p);
+ ASSERT result->>'status'='pending' AND app.owner_subscription(w,'checkout',p)=result;
+ ASSERT app.owner_subscription(w,'quote',p-'reference'-'revision'-'amount')='{"ok":false}';
+ ASSERT app.owner_subscription(w,'checkout',p||'{"reference":"TX-4"}')='{"ok":false}';
+ ASSERT jsonb_array_length(app.owner_subscription(w,'catalog','{}')->'receipts')=2;
+ PERFORM set_config('qa.order',p::text,true);
+END
+$buyer$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $review$
+DECLARE
+ u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders","page":"1"}',u)#>'{records,0}';
+ p jsonb:=jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve');
+BEGIN
+ ASSERT r->>'reference'='TX-3' AND r->>'amount'='12000';
+ ASSERT pg_temp.shop('review_order',p,gen_random_uuid())='{"ok":false}';
+ ASSERT pg_temp.shop('review_order',p||'{"revision":"wrong"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('review_order',p,u)='{"ok":true}';
+ ASSERT pg_temp.shop('review_order',p,u)='{"ok":false}';
+END
+$review$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ p jsonb:=current_setting('qa.order')::jsonb;
+BEGIN
+ ASSERT app.owner_subscription(w,'checkout',p)->>'status'='approved';
+ ASSERT jsonb_array_length(app.owner_subscription(w,'catalog','{}')->'receipts')=3;
+ p:=p||jsonb_build_object('revision',app.owner_subscription(w,'quote',p)->>'revision','reference','TX-4');
+ ASSERT app.owner_subscription(w,'checkout',p)->>'status'='pending';
+END $$;
+RESET SESSION AUTHORIZATION;
+UPDATE umnia_management.offers SET enabled=false WHERE kind='plan' AND code='PUBLIC';
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE
+ u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders"}',u)#>'{records,0}';
+BEGIN
+ ASSERT pg_temp.shop('review_order',jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve'),u)='{"ok":false}';
+ ASSERT umnia_management.dispatch(jsonb_build_object('actor',current_setting('qa.actor'),'request_id',gen_random_uuid(),
+     'action','list_users','search','subject@qa.invalid'))#>>'{items,0,pending_orders}'='1';
+ ASSERT pg_temp.shop('review_order',jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','reject'),u)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN ASSERT (SELECT count(*) FROM umnia_management.receipts)=3; END $$;
 UPDATE umnia_management.receipts SET valid_until=now()-interval '1 day';
 SET LOCAL SESSION AUTHORIZATION umnia_business;
 DO $$ BEGIN

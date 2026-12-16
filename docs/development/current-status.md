@@ -1,11 +1,14 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-14. This record reflects the current `origin/main` tree and hosted checks. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-16. Published history through PR #92. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
-- Current `main` commit `cea0b9eb76b22e9699b98c004bc2e4e898afc6f0`.
+- Accepted baseline `60a33168fce64483e9962f64c8ca27a9da842344`.
+- PRs #81–87 added the local Admin console, session and recovery controls, managed AI settings and backup history.
+- PRs #88–90 connected business account and module controls, VIP levels, pricing, discounts, vouchers and manual payments. Payment methods have a separate menu.
+- PRs #91–92 added usage analytics, per-business AI settings, daily Jakarta summaries and subscription receipts.
 - F2-UI-05 per-draft price review and recording is present through commit `108bbd23dc4f982d19bf1846a00885ab48e1ce58` and its merged history.
 - F2-UI-06 rental custody UI and recovery guards are present through the merged custody history.
 - Simulation lessons are grouped by active modules and include menu paths and owner or staff access rules.
@@ -22,7 +25,8 @@ Snapshot: 2026-12-14. This record reflects the current `origin/main` tree and ho
 
 ## Current task state
 
-- No open pull request is currently listed in GitHub.
+- P1 adds owner checkout and manual payment review. Regular pricing is the default. VIP pricing needs explicit selection. Empty voucher input applies no discount.
+- Install the matching management SQL and broker for checkout. Approval grants subscription access. First activation still checks module dependencies and conflicts. Automatic provider settlement remains pending.
 - The next implementation should be selected from the remaining F2 contract and review documents after checking actual `origin/main` history. Historical transition packets under `.local/archive` are evidence and context, not pending work when their commits are already ancestors of `main`.
 - Keep technical API route names such as `/workspaces` stable. User-facing labels use `Usaha`.
 

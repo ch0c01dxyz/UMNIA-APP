@@ -897,6 +897,7 @@ function management(key) {
             ? action(item, "resume_user", "Buka akses", "Pengguna dapat masuk kembali.")
             : action(item, "suspend_user", "Tangguhkan", "Semua sesi berakhir dan pengguna tidak dapat masuk ke Usaha mana pun."));
           if (!billingOnly && item.sessions) buttons.append(" ", action(item, "revoke_sessions", "Akhiri sesi", "Pengguna keluar dari semua perangkat dan dapat masuk kembali."));
+          buttons.append(" ",control(item.pending_orders?"Pesanan ("+item.pending_orders+")":"Pesanan",()=>memberPanel(item,"Pesanan")));
           for(const title of ["Atur VIP","Catat pembayaran","Riwayat"])
             buttons.append(" ",control(title,()=>memberPanel(item,title)));
           label.append(document.createElement("br"),item.vip ? "VIP "+item.vip+" · "+calendar(item.vip_until) : "Reguler");
@@ -1193,11 +1194,63 @@ async function memberPanel(item,mode,page=1){
   $("member-title").textContent=mode+" · "+item.label;
   status.textContent="Memuat…";
   form.replaceChildren();
-  form.onsubmit=null;
+  form.onsubmit=form.oninput=null;
+  $("member-close").disabled=false;
   $("receipt-body").replaceChildren();
   $("receipt-table").hidden=true;
+  $("order-table").hidden=true;
+  $("order-body").replaceChildren();
   box.scrollIntoView({block:"start"});
   try{
+    if(mode==="Pesanan"){
+      const data=await records("orders",item.id,page);
+      if(epoch!==memberEpoch)return;
+      const pick=r=>{
+        form.replaceChildren();
+        const summary=r.label+" · "+(moduleLabels[r.module]||r.module)+" · "+r.code+" · "+r.destination+" · "+r.reference+" · "+rupiah(r.amount);
+        status.textContent=summary+". Cocokkan dengan uang masuk sebelum menyetujui.";
+        const decision=field(form,"decision","Keputusan",{"":"Pilih keputusan",approve:"Setujui pembayaran",reject:"Tolak bukti"});
+        const reason=field(form,"reason","Catatan pemeriksaan");
+        reason.minLength=3;
+        const submit=control("Periksa keputusan");
+        form.append(submit,control("Kembali",()=>memberPanel(item,mode,page)));
+        let confirmed=false;
+        form.oninput=()=>{confirmed=false;submit.textContent="Periksa keputusan";};
+        form.onsubmit=async e=>{
+          e.preventDefault();
+          if(submit.disabled||reason.value.trim().length<3||!decision.value)return;
+          const approve=decision.value==="approve";
+          if(!confirmed){
+            confirmed=true;
+            submit.textContent=approve?"Konfirmasi uang diterima":"Konfirmasi penolakan";
+            return;
+          }
+          for(const el of box.querySelectorAll("button,input,select"))el.disabled=true;
+          try{
+            const result=await shop("review_order",{id:r.id,revision:r.revision,decision:decision.value},item.id,reason.value.trim());
+            if(epoch!==memberEpoch)return;
+            status.textContent=result.ok?(approve?"Pembayaran tercatat. Hak langganan sudah diberikan.":"Bukti ditolak. Pembayaran tidak dicatat."):"Belum diproses. Periksa kembali paket, masa promo, dan riwayat pembayaran.";
+            $("users-search").requestSubmit();
+          }catch{
+            if(epoch===memberEpoch)status.textContent="Hasil belum diketahui. Periksa Pesanan dan Riwayat sebelum mengulang.";
+          }finally{
+            if(epoch===memberEpoch){
+              $("member-close").disabled=false;
+              $("order-table").hidden=true;
+              form.replaceChildren(control("Muat ulang pesanan",()=>memberPanel(item,mode)));
+            }
+          }
+        };
+        decision.focus();
+      };
+      for(const r of data.records||[])
+        row("order-body",r.label+" · "+(moduleLabels[r.module]||r.module)+" · "+r.code,r.reference+" · "+r.destination,rupiah(r.amount),date(r.updated),control("Periksa",()=>pick(r)));
+      $("order-table").hidden=!data.records?.length;
+      status.textContent=data.records?.length?"Menunggu pemeriksaan · Halaman "+page:"Tidak ada pesanan menunggu pada halaman ini.";
+      if(page>1)form.append(control("Sebelumnya",()=>memberPanel(item,mode,page-1)));
+      if(data.more)form.append(control("Berikutnya",()=>memberPanel(item,mode,page+1)));
+      return;
+    }
     if(mode==="Riwayat"){
       const data=await records("receipts",item.id,page);
       if(epoch!==memberEpoch)return;
@@ -1222,16 +1275,16 @@ async function memberPanel(item,mode,page=1){
       level.onchange();
     }else{
       const [businesses,plans,banks,qris,discounts,vouchers]=all;
-      const visible=plans.filter(p=>!p.tier||p.tier===item.vip);
+      const visible=plans.filter(p=>!p.tier||p.tier===item.vip).sort((a,b)=>Number(!!a.tier)-Number(!!b.tier));
       if(!businesses.length||!visible.length||!banks.length&&!qris.length){
         status.textContent=!businesses.length?"Akun ini belum memiliki Usaha.":"Minta Admin memeriksa paket di Harga & Promo dan metode aktif di Payment Gateway.";
         return;
       }
       const options=(rows,details=false)=>Object.fromEntries(rows.map(r=>[r.id,r.label+" · "+(r.code||r.id.slice(0,8))+(details?" · "+offerDetail(r):"")]));
       field(form,"workspace","Usaha milik pengguna",options(businesses));
-      field(form,"id","Paket sewa modul",options(visible,true));
+      field(form,"id","Paket sewa modul",visible[0].tier?{"":"Pilih paket VIP",...options(visible,true)}:options(visible,true));
       field(form,"channel","Metode pembayaran",options([...banks,...qris]));
-      field(form,"promo","Diskon atau voucher",{"":"Tanpa potongan",...options([...discounts,...vouchers],true)},true);
+      field(form,"promo","Diskon atau voucher (opsional)",{"":"Tanpa potongan",...options([...discounts,...vouchers],true)},true);
       const reference=field(form,"reference","Nomor bukti pembayaran unik");
       reference.pattern="[a-zA-Z0-9._\\/\\-]{3,80}";
       reference.maxLength=80;

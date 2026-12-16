@@ -85,18 +85,19 @@ type managementCommand struct {
 	ID    string `json:"request_id"`
 }
 type managementItem struct {
-	VIPRevision string `json:"vip_revision,omitempty"`
-	VIP         string `json:"vip,omitempty"`
-	VIPUntil    string `json:"vip_until,omitempty"`
-	Updated     string `json:"updated,omitempty"`
-	Expires     string `json:"expires,omitempty"`
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Blocked     *bool  `json:"blocked"`
-	Sessions    int    `json:"sessions"`
-	Module      string `json:"module"`
-	Active      bool   `json:"active"`
-	Version     string `json:"version"`
+	PendingOrders int    `json:"pending_orders,omitempty"`
+	VIPRevision   string `json:"vip_revision,omitempty"`
+	VIP           string `json:"vip,omitempty"`
+	VIPUntil      string `json:"vip_until,omitempty"`
+	Updated       string `json:"updated,omitempty"`
+	Expires       string `json:"expires,omitempty"`
+	ID            string `json:"id"`
+	Label         string `json:"label"`
+	Blocked       *bool  `json:"blocked"`
+	Sessions      int    `json:"sessions"`
+	Module        string `json:"module"`
+	Active        bool   `json:"active"`
+	Version       string `json:"version"`
 }
 type usageRow struct {
 	Category   string `json:"category"`
@@ -147,13 +148,20 @@ func (in managementInput) valid() bool {
 			return false
 		}
 		for k, v := range in.Payload {
-			if strings.IndexFunc(v, unicode.IsControl) >= 0 || len(v) > 512 || !strings.Contains(" kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback workspace id promo channel reference amount page days as_of updated revision description edition release ", " "+k+" ") || strings.Contains(k, " ") {
+			if strings.IndexFunc(v, unicode.IsControl) >= 0 || len(v) > 512 || !strings.Contains(" kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback workspace id promo channel reference amount page days as_of updated revision description edition release decision ", " "+k+" ") || strings.Contains(k, " ") {
 				return false
 			}
 		}
 		n := utf8.RuneCountInString(strings.TrimSpace(in.Reason))
 		switch in.Action {
+		case "review_order":
+			decision := in.Payload["decision"]
+			return n >= 3 && n <= 256 && managementID.MatchString(in.Target) && len(in.Payload) == 3 && managementID.MatchString(in.Payload["id"]) && managementVersion.MatchString(in.Payload["revision"]) && (decision == "approve" || decision == "reject")
 		case "store":
+			if in.Payload["kind"] == "orders" {
+				page, err := strconv.Atoi(in.Payload["page"])
+				return n == 0 && managementID.MatchString(in.Target) && len(in.Payload) == 2 && err == nil && page >= 1 && page <= 1000000
+			}
 			if in.Payload["kind"] == "income" {
 				days := in.Payload["days"]
 				page, err := strconv.Atoi(in.Payload["page"])
@@ -226,7 +234,7 @@ func (out managementReply) valid(action string) bool {
 		}
 		for _, rec := range out.Records {
 			for key, v := range rec {
-				if !strings.Contains(" id kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback enabled updated used reference amount paid_at valid_from valid_until promo revision release ", " "+key+" ") || strings.Contains(key, " ") {
+				if !strings.Contains(" id workspace kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback enabled updated used reference amount paid_at valid_from valid_until promo revision release ", " "+key+" ") || strings.Contains(key, " ") {
 					return false
 				}
 				switch v.(type) {
@@ -248,7 +256,7 @@ func (out managementReply) valid(action string) bool {
 		return false
 	}
 	for _, item := range out.Items {
-		if !managementID.MatchString(item.ID) || !managementVersion.MatchString(item.Version) || item.Blocked == nil || item.Sessions < 0 ||
+		if !managementID.MatchString(item.ID) || !managementVersion.MatchString(item.Version) || item.Blocked == nil || item.Sessions < 0 || item.PendingOrders < 0 ||
 			len(item.Label) > 1024 || (action == "list_apps" && !moduleName.MatchString(item.Module)) || (action == "list_users" && item.Module != "") {
 			return false
 		}
@@ -313,7 +321,7 @@ func serveManagement(w http.ResponseWriter, r *http.Request, dir, actor, role st
 	}
 	if role == "BILLING_STAFF" {
 		switch input.Action {
-		case "list_users", "store", "quote", "pay", "set_vip":
+		case "list_users", "store", "quote", "pay", "set_vip", "review_order":
 		default:
 			denied(w)
 			return

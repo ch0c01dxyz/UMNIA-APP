@@ -267,6 +267,25 @@ BEGIN
 END $$;
 RESET SESSION AUTHORIZATION;
 DO $$ BEGIN ASSERT (SELECT count(*) FROM umnia_management.receipts)=3; END $$;
+-- First expiry falls within the week, but renewal protects the subscription.
+UPDATE umnia_management.receipts SET valid_until=now()+interval '1 day' WHERE reference='TX-1';
+INSERT INTO umnia_management.receipts(id,subject,workspace,module,reference,amount,valid_from,valid_until,plan,channel)
+ VALUES(gen_random_uuid(),:'subject',:'ws','finance.basic','QA-FREE',0,now(),now()+interval '7 days','{}','{}'),
+       (gen_random_uuid(),:'subject',:'ws','rental.basic','QA-OLD',100,now()-interval '40 days',now()-interval '1 day','{}','{}');
+UPDATE umnia_management.receipts SET paid_at=now()-interval '40 days' WHERE reference='QA-OLD';
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE
+ p jsonb:=jsonb_build_object('kind','subscriptions','days','30','as_of',now(),'page','1');
+ report jsonb:=pg_temp.shop('store',p,NULL);
+BEGIN
+ ASSERT report->'subscriptions'='{"active":1,"expiring":1,"sales":[{"module":"inventory.basic","purchases":3,"income":"31000"}]}'::jsonb;
+ ASSERT jsonb_array_length(report->'records')=2 AND report#>>'{records,0,module}'='finance.basic';
+ ASSERT report#>>'{records,1,module}'='inventory.basic' AND (report#>>'{records,1,valid_until}')::timestamptz > now()+interval '7 days';
+ ASSERT report#>>'{records,0,customer}'='subject@qa.invalid' AND NOT (report#>'{records,0}' ? 'subject');
+ ASSERT pg_temp.shop('store',p||'{"page":"2"}',NULL)->'records'='[]'::jsonb;
+ ASSERT pg_temp.shop('store',p||jsonb_build_object('as_of',now()-interval '1 second'),NULL)#>>'{subscriptions,active}'='0';
+END $$;
+RESET SESSION AUTHORIZATION;
 UPDATE umnia_management.receipts SET valid_until=now()-interval '1 day';
 SET LOCAL SESSION AUTHORIZATION umnia_business;
 DO $$ BEGIN

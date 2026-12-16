@@ -48,6 +48,18 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self.submit(), {"error": True})
         self.assertEqual(self.run_db.call_count, 1)
 
+    def test_subscription_report(self):
+        del self.req["page"]
+        self.req.update(action="store",payload=dict(kind="subscriptions",page="1",days="30",as_of="2026-12-17T00:00:00Z"))
+        row = dict(module="finance.basic",label="QA",customer="qa@example.test",valid_until="2026-12-18T00:00:00Z")
+        report = dict(active=1,expiring=1,sales=[dict(module="finance.basic",purchases=2,income="19000")])
+        reply = dict(subscriptions=report,records=[row],more=False)
+        self.run_db.return_value.stdout = json.dumps(reply).encode()
+        self.assertEqual(self.submit(),reply)
+        row["key_ref"]="invalid"
+        self.run_db.return_value.stdout = json.dumps(reply).encode()
+        self.assertEqual(self.submit(),{"error":True})
+
     def test_analytics(self):
         del self.req["page"]
         self.req.update(action="analytics", days=1)

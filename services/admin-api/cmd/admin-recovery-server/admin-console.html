@@ -159,6 +159,8 @@
             <p>Di Pemakaian AI, bandingkan jumlah permintaan per model dan penyedia. Pilih Lihat tren harian untuk membandingkan tanggal. Kolom Laporan token menunjukkan berapa permintaan yang memiliki data token lengkap. Data lama dapat muncul tanpa nama layanan.</p>
             <p>Respons Analytics memuat daily[].ai_requests dan hingga 10 entri models dengan service, model, requests, businesses, reported dan tokens. Nilai tokens berupa teks angka. Jika reported nol, jumlah token belum diketahui.</p>
             <p>Di <a href="#income">Pembayaran &amp; Pemasukan</a>, periksa pembayaran langganan seluruh Usaha. Admin utama dapat membaca 10 bukti per halaman dengan <code>{"action":"store","payload":{"kind":"income","days":"30","page":"1","as_of":"&lt;waktu dari analytics&gt;"}}</code>. Gunakan waktu acuan yang sama untuk setiap halaman. Muat ulang setelah 24 jam. Untuk satu akun, buka Pengguna UMNIA → Riwayat.</p>
+            <p>Untuk memeriksa perpanjangan, lihat Langganan yang masih berlaku. Baris teratas berakhir paling dekat. Satu Pemilik dapat muncul di beberapa baris jika memiliki beberapa Usaha atau modul.</p>
+            <p>Admin utama dapat mengganti kind income dengan subscriptions pada permintaan yang sama. subscriptions.active dan expiring menghitung Pemilik unik pada as_of dan yang memiliki setidaknya satu modul berakhir dalam tujuh hari. sales mengurutkan hingga sepuluh modul berdasarkan purchases, lalu income dalam rupiah. records memuat customer (email), label (Usaha), module dan valid_until.</p>
           </details>
           <details class="panel" data-guide="admin">
             <summary class="quick"><b>Kelola pengguna dan aplikasi Usaha</b><span>Akhiri sesi, tangguhkan akun, atau jeda modul</span></summary>
@@ -731,6 +733,44 @@
             <article class="metric"><span>Bukti pembayaran</span><strong id="income-count">—</strong><small id="income-count-hint"></small></article>
             <article class="metric"><span>Pemasukan hari ini</span><strong id="income-today">—</strong><small id="income-today-hint"></small></article>
           </div>
+          </article>
+          <article class="panel">
+            <h3>Tren pemasukan harian · WIB</h3>
+            <p id="trend-note"></p>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Tanggal</th><th>Dibanding hari tertinggi</th><th>Pemasukan</th></tr></thead>
+              <tbody id="trend-body"></tbody>
+            </table></div>
+            <div class="panel-heading">
+              <button id="trend-prev" class="button secondary" disabled>Sebelumnya</button><span id="trend-page"></span>
+              <button id="trend-next" class="button secondary" disabled>Berikutnya</button>
+            </div>
+            <h3>Modul terlaris</h3>
+            <p>Urutan berdasarkan jumlah pembelian dan perpanjangan berbayar dalam periode ini. Paket gratis tidak dihitung.</p>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Modul</th><th>Transaksi berbayar</th><th>Pemasukan</th></tr></thead>
+              <tbody id="sales-body"></tbody>
+            </table></div>
+          </article>
+          <article class="panel">
+            <h3>Langganan yang masih berlaku</h3>
+            <p>Setiap akun Pemilik dihitung sekali, termasuk pengguna paket gratis. Angka ini mengikuti waktu laporan dimuat, terlepas dari periode pemasukan. Pelanggan masuk hitungan tujuh hari jika setidaknya satu modulnya akan berakhir.</p>
+            <div class="metric-grid">
+              <article class="metric"><span>Pelanggan aktif</span><strong id="sub-active">—</strong></article>
+              <article class="metric"><span>Berakhir dalam 7 hari</span><strong id="sub-expiring">—</strong></article>
+            </div>
+            <p id="sub-note" role="status"></p>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Email Pemilik</th><th>Usaha</th><th>Modul</th><th>Masa berakhir</th></tr></thead>
+              <tbody id="sub-body"></tbody>
+            </table></div>
+            <div class="panel-heading">
+              <button id="sub-prev" class="button secondary" disabled>Sebelumnya</button><span id="sub-page"></span>
+              <button id="sub-next" class="button secondary" disabled>Berikutnya</button>
+            </div>
+          </article>
+          <article class="panel">
+            <h3>Riwayat pembayaran</h3>
             <div class="table-wrap"><table>
               <thead><tr><th>Dicatat pada</th><th>Usaha</th><th>Modul dan paket</th><th>Metode dan bukti</th><th>Jumlah</th></tr></thead>
               <tbody id="income-body"></tbody>

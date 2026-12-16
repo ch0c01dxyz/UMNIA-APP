@@ -98,7 +98,26 @@ def dispatch(argv, data, action):
     obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
     if not isinstance(obj, dict):
         raise ValueError
-    if action in {"store","quote"} and "records" in obj:
+    if action == "store" and json.loads(data)["payload"].get("kind") == "subscriptions":
+        report = obj.get("subscriptions")
+        if (obj.keys() != {"records","more","subscriptions"} or type(obj["more"]) is not bool
+                or not isinstance(obj["records"],list) or len(obj["records"])>10
+                or not isinstance(report,dict) or report.keys() != {"active","expiring","sales"}
+                or type(report["active"]) is not int or type(report["expiring"]) is not int
+                or not 0 <= report["expiring"] <= report["active"]
+                or not isinstance(report["sales"],list) or len(report["sales"])>10):
+            raise ValueError
+        for sale in report["sales"]:
+            if (not isinstance(sale,dict) or sale.keys() != {"module","purchases","income"}
+                    or not MODULE.fullmatch(sale["module"]) or type(sale["purchases"]) is not int
+                    or sale["purchases"]<1 or not re.fullmatch("[0-9]{1,32}",sale["income"])):
+                raise ValueError
+        for row in obj["records"]:
+            if (not isinstance(row,dict) or row.keys() != {"customer","module","label","valid_until"}
+                    or any(not isinstance(v,str) or not v for v in row.values())
+                    or not MODULE.fullmatch(row["module"]) or not re.fullmatch(r"[0-9T:Z.+-]{20,35}",row["valid_until"])):
+                raise ValueError
+    elif action in {"store","quote"} and "records" in obj:
         if (obj.keys() - {"records","more"} or type(obj.get("more",False)) is not bool
                 or not isinstance(obj["records"],list) or len(obj["records"])>10):
             raise ValueError

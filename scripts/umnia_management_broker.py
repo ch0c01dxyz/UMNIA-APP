@@ -103,17 +103,31 @@ def dispatch(argv, data, action):
                 or not isinstance(obj["records"],list) or len(obj["records"])>10):
             raise ValueError
     elif action == "analytics":
-        if (obj.keys() != {"usage", "daily", "businesses","as_of"}
+        if (obj.keys() != {"usage", "daily", "businesses","as_of","models"}
                 or not isinstance(obj["as_of"],str) or not re.fullmatch(r"[0-9T:Z.+-]{20,35}",obj["as_of"])
                 or type(obj["businesses"]) is not int
                 or obj["businesses"] < 0 or not isinstance(obj["daily"], list) or not 1 <= len(obj["daily"]) <= 90
                 or not isinstance(obj["usage"], list) or len(obj["usage"]) > 128):
             raise ValueError
+        if not isinstance(obj["models"], list) or len(obj["models"]) > 10:
+            raise ValueError
+        for model in obj["models"]:
+            if (not isinstance(model, dict) or model.keys() != {"model","service","requests","businesses","reported","tokens"}
+                    or model["service"] not in ("managed","openai","deepseek","unknown")
+                    or not isinstance(model["model"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}", model["model"])
+                    or model["model"].lower().startswith("sk-")
+                    or not isinstance(model["tokens"], str) or not re.fullmatch("[0-9]{1,32}", model["tokens"])
+                    or any(type(model[k]) is not int for k in ("requests","businesses","reported"))
+                    or not 1 <= model["businesses"] <= min(model["requests"],obj["businesses"])
+                    or not 0 <= model["reported"] <= model["requests"]
+                    or not model["reported"] and model["tokens"] != "0"):
+                raise ValueError
         for day in obj["daily"]:
-            if (not isinstance(day, dict) or day.keys() != {"day","events","businesses","receipts","income"}
+            if (not isinstance(day, dict) or day.keys() != {"day","events","businesses","receipts","income","ai_requests"}
                     or not isinstance(day["day"], str) or not re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", day["day"])
                     or not isinstance(day["income"], str) or not re.fullmatch("[0-9]{1,32}", day["income"])
-                    or any(type(day[k]) is not int or day[k] < 0 for k in ("events","businesses","receipts"))
+                    or any(type(day[k]) is not int or day[k] < 0 for k in ("events","businesses","receipts","ai_requests"))
+                    or day["ai_requests"] > day["events"]
                     or day["businesses"] > min(day["events"],obj["businesses"])):
                 raise ValueError
         if len(obj["daily"]) != json.loads(data)["days"]:

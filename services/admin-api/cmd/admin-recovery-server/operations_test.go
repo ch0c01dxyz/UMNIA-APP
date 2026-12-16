@@ -106,3 +106,22 @@ func TestManagement(t *testing.T) {
 		t.Fatal("health report")
 	}
 }
+
+func TestModelUsageReport(t *testing.T) {
+	n := int64(1)
+	report := managementReply{AsOf: time.Now().UTC().Format(time.RFC3339), Businesses: &n, Usage: []usageRow{},
+		Daily:  []dailyUsage{{Day: "2026-12-16", Events: 2, Businesses: 1, AIRequests: 2, Income: "0"}},
+		Models: []modelUsage{{Model: "model:free", Service: "managed", Requests: 2, Businesses: 1, Reported: 1, Tokens: "100"}}}
+	if !report.valid("analytics") {
+		t.Fatal("valid report refused")
+	}
+	report.Models[0].Reported = 3
+	if report.valid("analytics") {
+		t.Fatal("invalid coverage")
+	}
+	report.Models[0].Reported = 1
+	report.Models[0].Model = "sk-private"
+	if report.valid("analytics") {
+		t.Fatal("unsafe model")
+	}
+}

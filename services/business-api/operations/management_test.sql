@@ -274,4 +274,27 @@ DO $$ BEGIN
  ASSERT EXISTS(SELECT FROM module_entitlements WHERE module_id='rental.basic');
 END $$;
 RESET SESSION AUTHORIZATION;
+INSERT INTO audit_events(id,workspace_id,actor_subject_id,action,details)
+ VALUES (gen_random_uuid(),:'ws',:'subject','ai_chat_requested','{"model":12345}'),
+        (:'item',:'ws',:'subject','ai_chat_requested','{"model":"model:free","service":"managed","prompt":"private"}'),
+        (gen_random_uuid(),:'ws',:'subject','ai_sandbox_requested','{"model":"model:free","service":"managed"}'),
+        (gen_random_uuid(),:'ws',:'subject','ai_chat_requested','{"model":"model:free","service":"deepseek"}'),
+        (gen_random_uuid(),:'ws',:'subject','ai_chat_requested','{"model":"sk-private"}');
+INSERT INTO audit_events(workspace_id,actor_subject_id,action,entity_id,details)
+ VALUES (:'ws',:'subject','ai_tokens_reported',:'item','{"input":1234,"output":56}');
+INSERT INTO audit_events(workspace_id,actor_subject_id,action,entity_id,details)
+ SELECT workspace_id,actor_subject_id,'ai_tokens_reported',id,'{"input":"1","output":2}'
+ FROM audit_events WHERE action='ai_sandbox_requested';
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE
+ report jsonb:=umnia_management.dispatch(jsonb_build_object('actor',current_setting('qa.actor'),'action','analytics','days',90,'request_id',gen_random_uuid()));
+BEGIN
+ ASSERT NOT has_table_privilege(current_user,'umnia_management.ai_meter','SELECT');
+ ASSERT jsonb_array_length(report->'models')=3 AND octet_length(report::text)<32768;
+ ASSERT report#>'{models,0}' @> '{"service":"managed","model":"model:free","requests":2,"businesses":1,"reported":1,"tokens":"1290"}';
+ ASSERT report#>>'{daily,0,ai_requests}'='5' AND report#>>'{daily,1,ai_requests}'='0';
+ ASSERT report->'models' @> '[{"model":"unknown","requests":2}]'::jsonb;
+ ASSERT report::text NOT LIKE '%private%' AND report::text NOT LIKE '%prompt%';
+END $$;
+RESET SESSION AUTHORIZATION;
 ROLLBACK;

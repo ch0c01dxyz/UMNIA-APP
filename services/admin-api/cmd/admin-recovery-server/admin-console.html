@@ -156,6 +156,8 @@
             <summary class="quick"><b>Analytics penggunaan UMNIA</b><span>Modul dan fitur yang paling sering dipakai</span></summary>
             <p>Buka <a href="#analytics">Analytics</a>, pilih periode lalu bandingkan jumlah aktivitas dengan jumlah Usaha. Satu Usaha dapat memakai banyak fitur sehingga jumlah Usaha per fitur tidak dapat dijumlahkan.</p>
             <p>Khusus Admin utama. Kirim <code>POST /auth/console/manage</code> dengan sesi dan token CSRF, misalnya <code>{"action":"analytics","days":30}</code>. Pilih 1 (hari ini), 7, 30 atau 90 hari kalender termasuk hari ini, mulai pukul 00.00 WIB. Gunakan nilai as_of yang dikembalikan sebagai waktu acuan rincian pembayaran. Daily memuat day, events, businesses, receipts dan income dalam rupiah. Businesses di tingkat utama menghitung Usaha unik sepanjang periode. Daftar usage memuat category, feature, events dan businesses. Feature kosong menandai total kelompok. Jika tidak ada aktivitas, usage dapat tidak muncul.</p>
+            <p>Di Pemakaian AI, bandingkan jumlah permintaan per model dan penyedia. Pilih Lihat tren harian untuk membandingkan tanggal. Kolom Laporan token menunjukkan berapa permintaan yang memiliki data token lengkap. Data lama dapat muncul tanpa nama layanan.</p>
+            <p>Respons Analytics memuat daily[].ai_requests dan hingga 10 entri models dengan service, model, requests, businesses, reported dan tokens. Nilai tokens berupa teks angka. Jika reported nol, jumlah token belum diketahui.</p>
             <p>Di <a href="#income">Pembayaran &amp; Pemasukan</a>, periksa pembayaran langganan seluruh Usaha. Admin utama dapat membaca 10 bukti per halaman dengan <code>{"action":"store","payload":{"kind":"income","days":"30","page":"1","as_of":"&lt;waktu dari analytics&gt;"}}</code>. Gunakan waktu acuan yang sama untuk setiap halaman. Muat ulang setelah 24 jam. Untuk satu akun, buka Pengguna UMNIA → Riwayat.</p>
           </details>
           <details class="panel" data-guide="admin">
@@ -679,6 +681,16 @@
             <a href="#income">Lihat rincian pembayaran</a>
           </article>
           <article class="panel">
+            <h3>Pemakaian AI lintas Usaha</h3>
+            <p id="ai-period" role="status"></p>
+            <p>Sepuluh model paling sering diminta. Token mencakup masukan dan keluaran yang dilaporkan penyedia. Angka ini hanya untuk pemantauan.</p>
+            <div class="table-wrap" id="ai-ranking" hidden><table aria-label="Peringkat model AI">
+              <thead><tr><th>Model dan layanan</th><th>Permintaan</th><th>Usaha</th><th>Token</th><th>Laporan token</th></tr></thead>
+              <tbody id="ai-models"></tbody>
+            </table></div>
+            <button class="button secondary" id="ai-trend-link">Lihat tren harian</button>
+          </article>
+          <article class="panel">
             <h3>Modul dan layanan</h3>
             <div class="table-wrap"><table>
               <thead><tr><th>Modul atau layanan</th><th>Aktivitas</th><th>Usaha</th></tr></thead>
@@ -693,9 +705,9 @@
             </table></div>
           </article>
           <article class="panel">
-            <h3>Rincian harian · WIB</h3>
+            <h3 id="daily-title" tabindex="-1">Rincian harian · WIB</h3>
             <div class="table-wrap"><table>
-              <thead><tr><th>Tanggal</th><th>Aktivitas</th><th>Usaha aktif</th><th>Pembayaran</th><th>Pemasukan UMNIA</th></tr></thead>
+              <thead><tr><th>Tanggal</th><th>Aktivitas</th><th>Permintaan AI</th><th>Usaha aktif</th><th>Pembayaran</th><th>Pemasukan UMNIA</th></tr></thead>
               <tbody id="daily-body"></tbody>
             </table></div>
             <div class="panel-heading">

@@ -34,7 +34,7 @@ func TestSandboxProviderContract(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": tc.content}}}})
 			}))
 			defer router.Close()
-			cfg := managedSandbox{router.URL + "/v1/chat/completions", "fixture", "bansosmontera/glm-5.3-flash"}
+			cfg := managedSandbox{endpoint: router.URL + "/v1/chat/completions", key: "fixture", model: "bansosmontera/glm-5.3-flash"}
 			steps, err := cfg.suggest(context.Background(), sandboxCases[0])
 			if tc.valid {
 				if err != nil || len(steps) != 2 || steps[0] != sandboxChecks["packing"] {
@@ -81,6 +81,36 @@ func TestSandboxWorkspaceAccess(t *testing.T) {
 
 		if status, res := doJSON(t, env.srv, "POST", path, env.ownerToken, body); status != want {
 			t.Fatalf("attempt %d got %d want %d %v", i+1, status, want, res)
+		}
+	}
+	if _, err := env.boot.Exec(`INSERT INTO audit_events(workspace_id,actor_subject_id,action,created_at)
+ VALUES($1,$2,'ai_chat_requested',(date_trunc('month',now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta') - interval '1 second')`, env.wsA, env.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	status, res := doJSON(t, env.srv, "GET", "/workspaces/"+env.wsA+"/ai-settings", env.ownerToken, nil)
+	if status != 200 {
+		t.Fatal(status)
+	}
+	models := res["usage"].(map[string]any)["models"].([]any)
+	if len(models) != 1 {
+		t.Fatal(models)
+	}
+	m := models[0].(map[string]any)
+	if m["service"] != "managed" || m["requests"] != float64(6) || m["reported"] != float64(0) || m["input_tokens"] != nil || m["output_tokens"] != nil {
+		t.Fatal(m)
+	}
+}
+
+func TestInvalidUsageDoesNotRejectAnswer(t *testing.T) {
+	previous := sandboxHTTP
+	defer func() { sandboxHTTP = previous }()
+	for _, usage := range []string{`{"prompt_tokens":1}`, `{"prompt_tokens":-1,"completion_tokens":2}`, `{"prompt_tokens":3,"completion_tokens":"2"}`} {
+		sandboxHTTP = &http.Client{Transport: sandboxTestTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"usage":` + usage + `,"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}`))}, nil
+		})}
+		cfg := managedSandbox{endpoint: "http://localhost", meter: func(int64, int64) { t.Error("invalid report counted") }}
+		if text, err := cfg.complete(context.Background(), "test", 32); err != nil || string(text) != "ok" {
+			t.Fatal(err)
 		}
 	}
 }

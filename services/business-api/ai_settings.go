@@ -7,11 +7,13 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const openAIEndpoint = "https://api.openai.com/v1/chat/completions"
@@ -38,6 +40,15 @@ func byokCipher() cipher.AEAD {
 
 func binding(ws, provider, model string) []byte {
 	return []byte("umnia/byok/v1/" + strings.ToLower(ws) + "/" + provider + "/" + model)
+}
+
+// Store only the service category, never the BYOK route revision.
+func aiService(route string) string {
+	if route == "" {
+		return "managed"
+	}
+	provider, _, _ := strings.Cut(route, ":")
+	return provider
 }
 
 // Only absence of a preference selects managed AI. Never reroute a failed BYOK call.
@@ -147,9 +158,53 @@ func (s *server) handleAISettings(w http.ResponseWriter, r *http.Request) {
 		fail()
 		return
 	}
+	var usage json.RawMessage
+	if r.Method == "GET" {
+		if err := tx.QueryRowContext(ctx, monthlyAIUsage, ws).Scan(&usage); err != nil {
+			fail()
+			return
+		}
+	}
 	if tx.Commit() != nil {
 		fail()
 		return
 	}
-	writeJSON(w, 200, map[string]any{"mode": mode, "provider": provider, "model": model, "byok_available": a != nil})
+	writeJSON(w, 200, map[string]any{"mode": mode, "provider": provider, "model": model, "byok_available": a != nil, "usage": usage})
 }
+
+// A missing report must never turn a completed inference into a retry.
+// Keep the request as the source of truth for the period, mode and model.
+func (s *server) tokenMeter(subject, ws, requestID string) func(int64, int64) {
+	return func(input, output int64) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		tx, err := beginTenantSnapshot(ctx, s.db, subject, ws)
+		if err != nil {
+			return
+		}
+		defer tx.Rollback()
+		_, err = tx.ExecContext(ctx, `INSERT INTO audit_events(workspace_id,actor_subject_id,action,entity_type,entity_id,details)
+        VALUES($1,$2,'ai_tokens_reported','ai_request',$3,jsonb_build_object('input',$4::bigint,'output',$5::bigint))`, ws, subject, requestID, input, output)
+		if err == nil {
+			_ = tx.Commit()
+		}
+	}
+}
+
+const monthlyAIUsage = `
+WITH period AS (
+ SELECT date_trunc('month',now() AT TIME ZONE 'Asia/Jakarta') AS start
+), events AS MATERIALIZED (
+ SELECT id,entity_id,action,details FROM audit_events,period
+ WHERE workspace_id=$1 AND action IN ('ai_chat_requested','ai_sandbox_requested','ai_tokens_reported')
+ AND created_at BETWEEN (period.start AT TIME ZONE 'Asia/Jakarta') AND now()
+), totals AS (
+ SELECT coalesce(r.details->>'service','unknown') AS service, r.details->>'model' AS model,
+ count(*) AS requests,count(t.id) AS reported,
+ sum((t.details->>'input')::bigint) AS input_tokens,sum((t.details->>'output')::bigint) AS output_tokens
+ FROM events r LEFT JOIN events t ON t.action='ai_tokens_reported' AND t.entity_id=r.id
+ WHERE r.action IN ('ai_chat_requested','ai_sandbox_requested')
+ GROUP BY 1,2
+)
+SELECT jsonb_build_object('start',period.start::date,'models',coalesce(
+ (SELECT jsonb_agg(t ORDER BY requests DESC,service,model) FROM totals t),'[]')) FROM period`

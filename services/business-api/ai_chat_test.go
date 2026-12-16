@@ -50,11 +50,15 @@ func TestWorkspaceChatScope(t *testing.T) {
 		if during != nil {
 			during()
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Belum ada kontrak."}}]}`))}, nil
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"usage":{"prompt_tokens":25,"completion_tokens":3},"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Belum ada kontrak."}}]}`))}, nil
 	})}
 	res := check("POST", route, env.mgrToken, body, 200)
 	if res["answer"] != "Belum ada kontrak." || len(prompts) != 1 {
 		t.Fatal(res)
+	}
+	models := check("GET", "/workspaces/"+env.wsA+"/ai-settings", env.ownerToken, nil, 200)["usage"].(map[string]any)["models"].([]any)
+	if len(models) != 1 || models[0].(map[string]any)["input_tokens"] != float64(25) {
+		t.Fatal(models)
 	}
 	rows := res["rentals"].([]any)
 	if len(rows) != 1 {

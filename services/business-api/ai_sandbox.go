@@ -34,7 +34,10 @@ var sandboxChecks = map[string]string{
 
 const defaultSandboxModel = "bansosmontera/glm-5.3-flash"
 
-type managedSandbox struct{ endpoint, key, model string }
+type managedSandbox struct {
+	endpoint, key, model string
+	meter                func(int64, int64)
+}
 
 var policyModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$`)
 
@@ -154,6 +157,7 @@ func (cfg managedSandbox) completeMessages(ctx context.Context, messages []map[s
 	const limit = 16 * 1024
 	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	var result struct {
+		Usage   json.RawMessage `json:"usage"`
 		Choices []struct {
 			FinishReason string `json:"finish_reason"`
 			Message      struct {
@@ -164,7 +168,20 @@ func (cfg managedSandbox) completeMessages(ctx context.Context, messages []map[s
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if err != nil || len(raw) > limit || json.Unmarshal(raw, &result) != nil || len(result.Choices) != 1 {
+	if err != nil || len(raw) > limit || json.Unmarshal(raw, &result) != nil {
+		return nil, errModelFormat
+	}
+	// Usage can be reported even if the answer fails the output checks.
+	if cfg.meter != nil {
+		var usage struct {
+			Input  *int32 `json:"prompt_tokens"`
+			Output *int32 `json:"completion_tokens"`
+		}
+		if json.Unmarshal(result.Usage, &usage) == nil && usage.Input != nil && usage.Output != nil && *usage.Input >= 0 && *usage.Output >= 0 {
+			cfg.meter(int64(*usage.Input), int64(*usage.Output))
+		}
+	}
+	if len(result.Choices) != 1 {
 		return nil, errModelFormat
 	}
 	choice := result.Choices[0]
@@ -258,7 +275,7 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "Akses usaha belum dapat diperiksa.")
 		return
 	}
-	cfg, configured, _ := workspaceAI(r.Context(), tx, id)
+	cfg, configured, route := workspaceAI(r.Context(), tx, id)
 	if r.Method == http.MethodGet {
 		modules, err := availableSimulationModules(r.Context(), tx, id, subject)
 		if err != nil {
@@ -337,12 +354,14 @@ func (s *server) handleAISandbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "Layanan AI sedang melayani permintaan lain. Coba lagi sebentar.")
 		return
 	}
-	_, err = tx.ExecContext(r.Context(), `INSERT INTO audit_events(workspace_id,actor_subject_id,action,entity_type,details)
-      VALUES ($1,$2,'ai_sandbox_requested','synthetic_case',jsonb_build_object('case',$3::text,'model',$4::text,'module',$5::text))`, id, subject, scenario.ID, cfg.model, module)
+	var requestID string
+	err = tx.QueryRowContext(r.Context(), `INSERT INTO audit_events(workspace_id,actor_subject_id,action,entity_type,details)
+      VALUES ($1,$2,'ai_sandbox_requested','synthetic_case',jsonb_build_object('case',$3::text,'model',$4::text,'module',$5::text,'service',$6::text)) RETURNING id`, id, subject, scenario.ID, cfg.model, module, aiService(route)).Scan(&requestID)
 	if err != nil || tx.Commit() != nil {
 		writeError(w, 500, "Percobaan belum dapat dicatat.")
 		return
 	}
+	cfg.meter = s.tokenMeter(subject, id, requestID)
 	if module != "" {
 		items, err := cfg.examples(r.Context(), module, baseline)
 		if err != nil {

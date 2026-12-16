@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS umnia_management.receipts (
     valid_from timestamptz NOT NULL, valid_until timestamptz NOT NULL,
     plan jsonb NOT NULL, promo jsonb, channel jsonb NOT NULL
 );
+CREATE INDEX IF NOT EXISTS receipt_date ON umnia_management.receipts(paid_at DESC,id);
 CREATE INDEX IF NOT EXISTS receipt_expiry ON umnia_management.receipts(workspace,module,valid_until DESC);
 CREATE INDEX IF NOT EXISTS receipt_promo ON umnia_management.receipts((promo->>'id'));
 REVOKE ALL ON umnia_management.offers,umnia_management.members,umnia_management.receipts FROM PUBLIC,umnia_management;
@@ -172,8 +173,24 @@ DECLARE
     old_vip jsonb;
     revision text;
     item_id uuid := (payload->>'id')::uuid;
+    cutoff timestamptz;
     offset_rows int := (coalesce((payload->>'page')::int,1)-1)*10;
 BEGIN
+    IF op='store' AND payload->>'kind'='income' THEN
+        cutoff := (payload->>'as_of')::timestamptz;
+        IF cutoff IS NULL OR cutoff>now() OR cutoff<now()-interval '24 hours'
+            OR subject_id IS NOT NULL OR offset_rows NOT BETWEEN 0 AND 9999990
+            OR payload - ARRAY['kind','page','days','as_of'] <> '{}' OR coalesce(payload->>'days','') NOT IN ('1','7','30','90')
+        THEN RAISE EXCEPTION 'invalid receipt query'; END IF;
+        SELECT jsonb_agg(to_jsonb(x) ORDER BY x.paid_at DESC,x.id) INTO results FROM (
+            SELECT r.id,r.reference,r.amount,r.module,r.paid_at,r.valid_until,w.name AS label,
+                r.plan->>'code' AS code,r.channel->>'label' AS destination,r.promo->>'code' AS promo
+            FROM umnia_management.receipts r JOIN public.workspaces w ON w.id=r.workspace
+            WHERE r.paid_at BETWEEN (cutoff::date-((payload->>'days')::int-1))::timestamptz AND cutoff
+            ORDER BY r.paid_at DESC,r.id LIMIT 11 OFFSET offset_rows
+        ) x;
+        RETURN jsonb_build_object('records',coalesce(results,'[]')-10,'more',coalesce(jsonb_array_length(results)>10,false));
+    END IF;
     IF jsonb_typeof(payload) IS DISTINCT FROM 'object' OR offset_rows NOT BETWEEN 0 AND 9999990
         OR payload - ARRAY['kind','code','label','module','tier','price','duration','unit','percent','starts','ends','quota',
             'destination','key_ref','webhook','callback','workspace','id','promo','channel','reference','amount','page','updated','revision','description','edition','release'] <> '{}'
@@ -403,6 +420,8 @@ DECLARE
     prior umnia_management.audit%ROWTYPE;
     digest bytea := sha256(convert_to(request::text,'UTF8'));
     entries jsonb;
+    today_wib date := (now() AT TIME ZONE 'Asia/Jakarta')::date;
+    since_wib timestamptz;
     accepted boolean := false;
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles r JOIN pg_auth_members m ON m.member=r.oid
@@ -418,7 +437,7 @@ BEGIN
         OR (commercial AND (request - ARRAY['action','actor','request_id','target','reason','payload'] <> '{}' OR NOT request?'payload'
            OR op NOT IN ('store','quote') AND length(explanation) NOT BETWEEN 3 AND 256))
         OR (op='analytics' AND (request - ARRAY['action','actor','request_id','days'] <> '{}'
-            OR NOT request?'days' OR request->'days' NOT IN ('7'::jsonb,'30'::jsonb,'90'::jsonb)))
+            OR NOT request?'days' OR request->'days' NOT IN ('1'::jsonb,'7'::jsonb,'30'::jsonb,'90'::jsonb)))
         OR (NOT commercial AND op<>'analytics' AND request - ARRAY['action','actor','request_id','target','module','reason','search','page','version'] <> '{}'::jsonb)
         OR (listing AND (page_num NOT BETWEEN 1 AND 1000000 OR length(term)>128 OR dest IS NOT NULL OR app_id<>''))
         OR (NOT listing AND NOT commercial AND (dest IS NULL OR length(explanation) NOT BETWEEN 3 AND 256
@@ -441,6 +460,7 @@ BEGIN
         accepted:=(entries->>'ok')::boolean;
     ELSIF op='analytics' THEN
         -- Only fixed categories and counts cross the broker. One event belongs to one group.
+        since_wib := (today_wib-((request->>'days')::int-1))::timestamp AT TIME ZONE 'Asia/Jakarta';
         WITH features(feature,category) AS (VALUES
             ('workspace_created','core'),('invite_created','core'),('invite_accepted','core'),
             ('staff_updated','core'),('module_activated','core'),('module_deactivated','core'),
@@ -461,13 +481,29 @@ BEGIN
             ('rental_loss_declared','rental.basic'),('rental_component_receipt_recorded','rental.basic'),
             ('rental_late_fee_settings_saved','rental.basic')
         ), counts AS (
-            SELECT category, coalesce(feature,'') AS feature, count(*) AS events,
-                count(DISTINCT e.workspace_id) AS businesses
+            SELECT category,coalesce(feature,'') AS feature,
+                (e.created_at AT TIME ZONE 'Asia/Jakarta')::date AS day,
+                count(*) AS events,count(DISTINCT e.workspace_id) AS businesses
             FROM public.audit_events e JOIN features f ON e.action=f.feature
-            WHERE e.created_at BETWEEN now() - (request->>'days')::int * interval '24 hours' AND now()
-            GROUP BY GROUPING SETS ((category),(category,feature))
+            WHERE e.created_at BETWEEN since_wib AND now()
+            GROUP BY GROUPING SETS ((category),(category,feature),(day),())
+        ), payments AS (
+            SELECT (paid_at AT TIME ZONE 'Asia/Jakarta')::date AS day,
+                count(*) AS receipts,sum(amount)::text AS income
+            FROM umnia_management.receipts WHERE paid_at BETWEEN since_wib AND now() GROUP BY day
+        ), daily AS (
+            SELECT today_wib-i AS day,coalesce(c.events,0) AS events,coalesce(c.businesses,0) AS businesses,
+                coalesce(p.receipts,0) AS receipts,coalesce(p.income,'0') AS income
+            FROM generate_series(0,(request->>'days')::int-1) i
+            LEFT JOIN counts c ON c.day=today_wib-i LEFT JOIN payments p ON p.day=today_wib-i
         )
-        SELECT jsonb_agg(to_jsonb(c) ORDER BY events DESC, category, feature) INTO entries FROM counts c;
+        SELECT jsonb_build_object(
+            'as_of',now(),
+            'usage',coalesce((SELECT jsonb_agg(to_jsonb(c)-'day' ORDER BY events DESC,category,feature)
+                FROM counts c WHERE category IS NOT NULL),'[]'),
+            'businesses',(SELECT businesses FROM counts WHERE day IS NULL AND category IS NULL),
+            'daily',(SELECT jsonb_agg(to_jsonb(d) ORDER BY day DESC) FROM daily d)
+        ) INTO entries;
         accepted := true;
     ELSIF listing THEN
         IF op='list_users' THEN
@@ -535,7 +571,7 @@ BEGIN
             VALUES(rid,actor_id,op,dest,app_id,CASE WHEN listing THEN '' ELSE explanation END,digest,accepted);
     END IF;
     IF op='analytics' THEN
-        RETURN jsonb_build_object('usage',coalesce(entries,'[]'::jsonb));
+        RETURN entries;
     END IF;
     IF listing THEN
         entries := coalesce(entries,'[]'::jsonb);

@@ -87,5 +87,5 @@ discard old history and display the new recipient before sending again.
 
 Reapply operations/management.sql and update the broker together with Admin.
 Analytics ranks allowlisted audit actions and distinct businesses per group
-over rolling 7, 30 or 90 days. Requests count even when inference fails.
+over 1, 7, 30 or 90 Jakarta calendar days including today. Daily income is the sum of recorded module subscription receipts, excluding tenant rental payments. Requests count even when inference fails.
 Page views and time spent are outside this measure.

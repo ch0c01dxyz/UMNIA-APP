@@ -53,7 +53,7 @@ def validate(data, request_id):
         return action
     fields = req.keys() - {"actor", "request_id", "action"}
     if action == "analytics":
-        if fields != {"days"} or type(req["days"]) is not int or req["days"] not in (7, 30, 90):
+        if fields != {"days"} or type(req["days"]) is not int or req["days"] not in (1, 7, 30, 90):
             raise ValueError
     elif action in LISTS:
         page = req.get("page")
@@ -99,7 +99,20 @@ def dispatch(argv, data, action):
                 or not isinstance(obj["records"],list) or len(obj["records"])>10):
             raise ValueError
     elif action == "analytics":
-        if obj.keys() != {"usage"} or not isinstance(obj["usage"], list) or len(obj["usage"]) > 128:
+        if (obj.keys() != {"usage", "daily", "businesses","as_of"}
+                or not isinstance(obj["as_of"],str) or not re.fullmatch(r"[0-9T:Z.+-]{20,35}",obj["as_of"])
+                or type(obj["businesses"]) is not int
+                or obj["businesses"] < 0 or not isinstance(obj["daily"], list) or not 1 <= len(obj["daily"]) <= 90
+                or not isinstance(obj["usage"], list) or len(obj["usage"]) > 128):
+            raise ValueError
+        for day in obj["daily"]:
+            if (not isinstance(day, dict) or day.keys() != {"day","events","businesses","receipts","income"}
+                    or not isinstance(day["day"], str) or not re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", day["day"])
+                    or not isinstance(day["income"], str) or not re.fullmatch("[0-9]{1,32}", day["income"])
+                    or any(type(day[k]) is not int or day[k] < 0 for k in ("events","businesses","receipts"))
+                    or day["businesses"] > min(day["events"],obj["businesses"])):
+                raise ValueError
+        if len(obj["daily"]) != json.loads(data)["days"]:
             raise ValueError
         for item in obj["usage"]:
             if (not isinstance(item, dict) or item.keys() != {"category", "feature", "events", "businesses"}

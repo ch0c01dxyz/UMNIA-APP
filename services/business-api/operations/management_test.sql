@@ -40,6 +40,9 @@ BEGIN
     ASSERT row_data->'usage' @> '[{"category":"rental.basic","feature":"","events":2,"businesses":1},
         {"category":"rental.basic","feature":"rental_contract_created","events":1,"businesses":1}]'::jsonb;
     ASSERT row_data::text NOT LIKE '%ignore_me%';
+    ASSERT jsonb_array_length(row_data->'daily')=7 AND row_data->>'businesses'='1';
+    ASSERT row_data#>>'{daily,0,events}'='2' AND row_data#>>'{daily,1,events}'='0';
+    ASSERT row_data#>>'{daily,0,day}'=(now() AT TIME ZONE 'Asia/Jakarta')::date::text;
     row_data := umnia_management.dispatch(base || jsonb_build_object('action','analytics','days',30,'request_id',gen_random_uuid()));
     ASSERT row_data->'usage' @> '[{"category":"rental.basic","feature":"","events":3,"businesses":1}]'::jsonb;
     ASSERT NOT has_table_privilege(current_user,'public.identity_subjects','SELECT');
@@ -179,6 +182,9 @@ BEGIN
  ASSERT pg_temp.shop('pay',(payment-'promo')||'{"amount":"10000"}',u)='{"ok":false}';
  ASSERT pg_temp.shop('store','{"kind":"receipts"}',u)#>>'{records,0,reference}'='TX-1';
  ASSERT pg_temp.shop('pay',payment||'{"amount":"10000","reference":"TX-2"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('store',jsonb_build_object('kind','income','days','1','as_of',now()),NULL)#>'{records}' @> '[{"reference":"TX-1","amount":9000},{"reference":"TX-2","amount":10000}]';
+ ASSERT umnia_management.dispatch(jsonb_build_object('actor',current_setting('qa.actor'),'action','analytics','days',1,'request_id',gen_random_uuid()))#>'{daily,0}' @> '{"income":"19000","receipts":2,"events":2}';
+ ASSERT pg_temp.shop('store',jsonb_build_object('kind','income','days','1','as_of',now()-interval '1 second'),NULL)->'records'='[]'::jsonb;
  ASSERT pg_temp.shop('pay',payment||'{"amount":"10000","reference":"TX-3"}',u)='{"ok":false}';
  ASSERT pg_temp.shop('set_vip','{"tier":"","revision":"initial"}',u)='{"ok":false}';
  ASSERT pg_temp.shop('set_vip',jsonb_build_object('tier','','revision',umnia_management.dispatch(jsonb_build_object('action','list_users','request_id',gen_random_uuid(),'actor',current_setting('qa.actor'),'search','subject@qa.invalid'))#>>'{items,0,vip_revision}'),u)='{"ok":true}';

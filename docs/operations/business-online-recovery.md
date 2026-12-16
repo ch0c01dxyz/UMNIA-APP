@@ -100,3 +100,18 @@ The 13 December 2026 QA drill uploaded an encrypted base backup, then ran a poll
 After stopping the source, the test moved the original base backup and WAL directories aside. A fresh download supplied the recovery files. Recovery to the named point kept the earlier marker, excluded the later marker, and preserved all 37 business table digests (3,406 rows). The age identity stayed on the operator host.
 
 This was a short QA run with forced WAL switches and a simulated connectivity interruption. Production scheduling, crash-safe queue management, disk-space monitoring and a retention window still require deployment decisions. The operator should choose the recovery window before enabling any deletion of backup sets.
+
+## Local Admin history
+
+Use one dedicated, absolute status directory per business installation, separate from the vault, the repository and the AI policy. Only the backup operator writes it. Give the sign-in service read and traverse permissions, including read access to newly created reports. On Linux use a shared reader group, a setgid directory with mode 2750 and a writer umask of 0027. Keep the private identity and receipts inaccessible to Admin. Serialize backup and restore runs for the same installation.
+
+Set `UMNIA_BACKUP_STATUS_DIR` to this directory in the local sign-in service and restart it. Pass the same directory as `--status-dir` to the runner on backup and restore. For scheduled backups also supply `--next-run` with the next scheduled ISO 8601 timestamp including its offset. For example, in the Windows scheduled task wrapper, append these arguments to the existing backup command.
+
+~~~powershell
+$next = (Get-ScheduledTaskInfo -TaskName 'UMNIA-Pilot-EncryptedBackup').NextRunTime
+$reportOptions = @('--status-dir', $statusDirectory)
+if ($next -gt (Get-Date)) { $reportOptions += @('--next-run', $next.ToString('o')) }
+# Append @reportOptions to the existing backup invocation. For restore pass only --status-dir.
+~~~
+
+The writer atomically replaces `history.json` with up to 20 completion events. Open **Cadangan & pemulihan** and select **Muat ulang**. The next run is the most recently supplied schedule. Manual runs without a schedule preserve it. Missing or overdue times require checking the scheduler. Interrupted runs and jobs that never started may leave no event. Preview does not change history. Archive verification checks the encrypted stream and dump readability. A successful restore means the runner restored into a new database. Separately compare restored records before any switchover. History is not a list of currently downloadable assets.

@@ -500,9 +500,60 @@ async function settings() {
   $("ai-model").value = savedPolicy?.model || "bansosmontera/glm-5.3-flash";
   $("ai-form").querySelector("button").disabled = false;
 }
+async function backupHistory() {
+  const refresh = $("backup-refresh");
+  refresh.disabled = true;
+  const labels = {
+    success: "Berhasil",
+    verified: "Terverifikasi",
+    retention_failed: "Arsip terverifikasi, pembersihan gagal",
+    failed: "Gagal",
+  };
+  try {
+    const report = await request("console/backups");
+    const events = report.events || [];
+    const backup = events.find((e) => e.action === "backup");
+    const restore = events.find((e) => e.action === "restore");
+    const empty = report.configured === false ? "Belum terhubung" : "Belum tercatat";
+    const outsideHistory = events.length === 20 ? "Di luar 20 kegiatan terakhir atau belum dijalankan" : "";
+    $("backup-state").textContent = $("last-backup").textContent =
+      backup ? labels[backup.result] : empty;
+    $("last-backup-time").textContent = backup ? date(backup.at) : outsideHistory;
+    $("last-restore").textContent = restore ? labels[restore.result] : empty;
+    $("last-restore-time").textContent = restore ? date(restore.at) : outsideHistory;
+    $("next-backup").textContent = report.next ? date(report.next) : "Belum tersedia";
+    $("schedule-note").textContent = !report.next ? "" :
+      Date.parse(report.next) <= Date.now() ? "Jadwal terlewat. Periksa tugas di komputer lokal." :
+      "Sesuai laporan terakhir";
+    $("history-body").replaceChildren();
+    for (const event of events) {
+      row("history-body", date(event.at),
+        event.action === "backup" ? "Pencadangan" : "Pemulihan",
+        labels[event.result], event.tag ? event.tag.slice(-12) : "—");
+    }
+    $("history-table").hidden = !events.length;
+    $("history-note").textContent = report.configured === false
+      ? "Laporan belum terhubung. Hubungi operator komputer lokal."
+      : events.length
+        ? "Terverifikasi berarti isi arsip dapat dibaca. Cocokkan nomor arsip untuk melihat hasil pemulihannya."
+        : "Belum ada kegiatan yang dilaporkan.";
+  } catch {
+    $("history-table").hidden = true;
+    $("history-body").replaceChildren();
+    for (const id of ["backup-state", "last-backup", "last-restore", "next-backup"])
+      $(id).textContent = "Tidak tersedia";
+    for (const id of ["last-backup-time", "last-restore-time", "schedule-note"])
+      $(id).textContent = "";
+    $("history-note").textContent = "Laporan tidak dapat dibaca. Coba muat ulang atau hubungi operator.";
+  } finally {
+    refresh.disabled = false;
+  }
+}
+$("backup-refresh").onclick = backupHistory;
+
 function retention(days) {
   $("retention").value = days;
-  $("backup-state").textContent = days + " hari";
+  $("backup-summary").textContent = "Masa simpan " + days + " hari";
   $("backup-form").querySelector("button").disabled = false;
 }
 for (const id of ["ai", "backup"]) {
@@ -607,6 +658,7 @@ try {
   scheduleExpiry(info);
   await Promise.all([
     settings(),
+    backupHistory(),
     checkSessions(false),
     audit(),
     request("backup-retention").then((v) => retention(v.days)),

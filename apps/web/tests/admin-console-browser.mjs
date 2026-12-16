@@ -25,6 +25,13 @@ try {
     enabled: true,
     paused: false,
   }));
+  let history = {
+    next: "2030-03-01T19:00:00Z",
+    events: ["restore","backup"].map((action, i) => ({
+      action, result: i ? "verified" : "success",
+      at: "2026-12-15T19:00:05Z", tag: "business-20261215T190005Z-0123456789ab",
+    })),
+  };
   let revocations = 0;
   let requests = [];
   const errors = [],
@@ -84,6 +91,8 @@ try {
           });
         return route.fulfill({ json: req.postDataJSON() });
       }
+      if (path === "/auth/console/backups" && history === null)
+        return route.fulfill({ status: 503 });
       const data = {
         "/auth/session": {
           display_label: "Ayu Pratama",
@@ -122,6 +131,7 @@ try {
             correlation_id: "a0bb2ab6-501a-4868-b715-f20a8bb7c40a",
           },
         ],
+        "/auth/console/backups": history,
         "/auth/backup-retention": { days: 7 },
       };
       assert.ok(data[path]);
@@ -154,6 +164,10 @@ try {
     state: "attached",
     timeout: 4000,
   });
+  assert.equal(await page.textContent("#last-backup"), "Terverifikasi");
+  assert.equal(await page.textContent("#last-restore"), "Berhasil");
+  assert.match(await page.textContent("#next-backup"), /02[.:]00 WIB/);
+  assert.equal(await page.locator("#history-body tr").count(), 2);
   for (const width of [320, 390, 768, 1366]) {
     await page.setViewportSize({ width, height: 850 });
     for (const theme of ["light", "dark"]) {
@@ -176,7 +190,7 @@ try {
           width,
           id + " " + width,
         );
-        if (width <= 768 && ["operators", "host"].includes(id)) {
+        if (width <= 768 && ["operators", "host", "backup"].includes(id)) {
           assert.ok(
             await page
               .locator("#" + id + " .table-wrap")
@@ -188,7 +202,7 @@ try {
         }
         if (
           process.env.CAPTURE &&
-          ["overview", "access", "operators", "ai", "host"].includes(id)
+          ["overview", "access", "operators", "ai", "host", "backup"].includes(id)
         ) {
           await page.waitForTimeout(230);
           await page.screenshot({
@@ -199,6 +213,30 @@ try {
       }
     }
   }
+  await page.click('nav a[href="#backup"]');
+  async function refreshHistory(value) {
+    history = value;
+    await Promise.all([
+      page.waitForResponse((r) => r.url() === base + "/auth/console/backups"),
+      page.click("#backup-refresh"),
+    ]);
+    await page.waitForSelector("#backup-refresh:enabled");
+  }
+  await refreshHistory({
+    ...history, next: "2020-01-01T00:00:00Z",
+    events: [{ ...history.events[1], result: "retention_failed" }],
+  });
+  assert.match(await page.textContent("#schedule-note"), /terlewat/);
+  assert.match(await page.textContent("#last-backup"), /pembersihan gagal/);
+  assert.equal(await page.textContent("#last-restore"), "Belum tercatat");
+  await refreshHistory(null);
+  assert.equal(await page.textContent("#last-backup"), "Tidak tersedia");
+  assert.equal(await page.locator("#history-body tr").count(), 0);
+  await refreshHistory({ events: [] });
+  assert.match(await page.textContent("#history-note"), /Belum ada/);
+  await refreshHistory({ configured: false });
+  assert.match(await page.textContent("#history-note"), /belum terhubung/);
+  assert.equal(await page.locator("#retention").inputValue(), "7");
   assert.equal(await page.locator("td img").count(), 0);
   assert.ok(
     (await page.locator("#audit-body").textContent()).includes(colleague.id),

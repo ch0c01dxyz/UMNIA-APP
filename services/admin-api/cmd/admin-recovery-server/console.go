@@ -30,17 +30,25 @@ func (s *signinService) serveConsole(w http.ResponseWriter, r *http.Request, nor
 		return
 	}
 	digest := sha256.Sum256([]byte(token))
-	if r.URL.Path == "/console" {
+	if r.URL.Path == "/console" || (r.Method == "GET" && r.URL.Path == "/auth/console/backups") {
 		identity, err := s.db.whoami(r.Context(), digest)
 		if err != nil {
 			unavailable(w)
 			return
 		}
 		if identity == nil {
+			if r.URL.Path != "/console" {
+				http.Error(w, "Unauthorized", 401)
+				return
+			}
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
 		if !normal() {
+			return
+		}
+		if r.URL.Path == "/auth/console/backups" {
+			serveBackupHistory(w, s.backupDir)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

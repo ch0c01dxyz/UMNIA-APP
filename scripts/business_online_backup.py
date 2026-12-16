@@ -107,6 +107,33 @@ def prune(args, repo, vault, source, anchor=None):
         print(f"Expired encrypted asset removed: {tag}", file=sys.stderr)
 
 
+def record_result(args, result):
+    # One serialized writer per installation. Never publish paths, errors or receipts.
+    folder = Path(args.status_dir)
+    report = folder / "history.json"
+    if not folder.is_absolute() or not folder.is_dir() or report.is_symlink():
+        raise ValueError("Invalid status directory")
+    history = {"events": [], "next": None}
+    if report.exists():
+        if report.stat().st_size > 16384:
+            raise ValueError("Oversized history")
+        history = json.loads(report.read_text(encoding="utf-8"))
+    if args.action == "backup" and args.next_run is not None:
+        history["next"] = args.next_run
+    event = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             "action": args.action, "result": result, "tag": args.tag}
+    history["events"] = [event, *history["events"][:19]]
+    # Inherit the status directory ACL directly, including the Windows sign-in reader.
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as stream:
+        stage = Path(stream.name)
+    try:
+        stage.write_text(json.dumps(history), encoding="utf-8")
+        stage.chmod(0o640)
+        os.replace(stage, report)
+    finally:
+        stage.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["backup", "restore", "preview-retention"])
@@ -120,7 +147,19 @@ def main():
     parser.add_argument("--admin-user", help="Local Admin database retention reader")
     parser.add_argument("--admin-container", help="Windows Compose Admin PostgreSQL container")
     parser.add_argument("--admin-port", type=int, default=5432, help="Admin PostgreSQL loopback port")
+    parser.add_argument("--status-dir", type=Path, help="Separate Admin-readable local status directory")
+    parser.add_argument("--next-run", help="Next scheduled backup with UTC offset (ISO 8601)")
     args = parser.parse_args()
+    if args.next_run:
+        if args.action != "backup" or not args.status_dir:
+            parser.error("Next run requires a backup status directory")
+        try:
+            next_run = datetime.fromisoformat(args.next_run)
+            if not next_run.tzinfo:
+                raise ValueError()
+            args.next_run = next_run.astimezone(timezone.utc).isoformat(timespec="seconds")
+        except ValueError:
+            parser.error("Expected an ISO timestamp with a timezone")
     retention = args.apply_retention or args.action == "preview-retention"
     if args.apply_retention and args.action != "backup":
         parser.error("--apply-retention is available only for backup")
@@ -128,14 +167,35 @@ def main():
         parser.error("A local Admin retention reader and valid port are required")
     if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}", args.database):
         parser.error("Expected a database name")
-    if not args.identity.is_file():
-        parser.error("Local identity file missing")
     if args.action == "restore":
         if not TAG.fullmatch(args.tag or ""):
             parser.error("Select a backup tag from the local receipts")
     elif args.tag:
         parser.error("Backup tags are generated automatically")
 
+    args.verified = False
+    completed = False
+    try:
+        execute(args, parser, retention)
+        completed = True
+    finally:
+        if args.status_dir and args.action != "preview-retention":
+            result = "failed"
+            if completed:
+                result = "verified" if args.verified else "success"
+            elif args.verified:
+                result = "retention_failed"
+            try:
+                record_result(args, result)
+            except (OSError, ValueError, KeyError, TypeError):
+                print("Admin status publication failed", file=sys.stderr)
+                if completed:
+                    raise
+
+
+def execute(args, parser, retention):
+    if not args.identity.is_file():
+        parser.error("Local identity file missing")
     info = json.loads(run("gh", "repo", "view", args.repo, "--json", "visibility,nameWithOwner"))
     if info["visibility"] != "PRIVATE":
         parser.error("The backup destination must be private")
@@ -156,6 +216,7 @@ def main():
         archive = Path(temp) / asset
         if args.action == "backup":
             tag = datetime.now(timezone.utc).strftime("business-%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:12]
+            args.tag = tag
             business_schema = run(*pg, "psql", *login, "-XAt", "-v", "ON_ERROR_STOP=1",
                                   "-d", args.database, "-c",
                                   "SELECT to_regclass('public.workspaces') IS NOT NULL AND "
@@ -189,6 +250,7 @@ def main():
                 updated = Path(temp) / "verified.json"
                 updated.write_text(json.dumps(record))
                 os.replace(updated, receipt)
+                args.verified = True
                 prune(args, repo, vault, source, record)
         else:
             tag = args.tag

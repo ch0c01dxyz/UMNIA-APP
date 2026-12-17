@@ -84,8 +84,8 @@ func TestWorkspaceChatScope(t *testing.T) {
 	}
 	check("POST", route, env.cashToken, body, 200)
 
-	if _, err := env.boot.Exec(`INSERT INTO finance_expenses(workspace_id,recorded_by,request_key,amount_minor,reason)
-		VALUES ($1,$2,gen_random_uuid(),7000,'Private expense memo')`, env.wsA, env.ownerID); err != nil {
+	if _, err := env.boot.Exec(`INSERT INTO finance_expenses(workspace_id,recorded_by,request_key,amount_minor,reason,category)
+		VALUES ($1,$2,gen_random_uuid(),7000,'Private expense memo','transport')`, env.wsA, env.ownerID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -93,6 +93,19 @@ func TestWorkspaceChatScope(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	health := map[string]string{"message": "Tinjau kesehatan keuangan dan anggaran bulan ini"}
+	check("POST", route, env.mgrToken, health, 200)
+	if strings.Contains(prompts[len(prompts)-1], "biaya_per_kategori_IDR") {
+		t.Fatal("manager health leak")
+	}
+	check("POST", route, env.ownerToken, health, 200)
+	if json.Unmarshal([]byte(prompts[len(prompts)-1]), &payload) != nil {
+		t.Fatal("invalid health prompt")
+	}
+	summary := payload.Messages[0].Content
+	if !strings.Contains(summary, `"transport":"7000"`) || !strings.Contains(summary, "Belum ditetapkan") || strings.Contains(summary, "Private expense memo") || strings.Contains(summary, "rincian_20_kontrak_terbaru") {
+		t.Fatal("unexpected health data")
+	}
 	loss := map[string]string{"message": "Mengapa saya rugi bulan ini?"}
 	check("POST", route, env.mgrToken, loss, 200)
 	if strings.Contains(prompts[len(prompts)-1], chatProfit) || strings.Contains(prompts[len(prompts)-1], "hasil_bersih_IDR") {

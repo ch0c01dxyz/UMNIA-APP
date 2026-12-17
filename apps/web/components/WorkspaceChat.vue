@@ -134,6 +134,7 @@ async function send() {
     <p v-if="error" role="alert" class="alert">{{ error }}</p>
     <button v-if="error && !scope" class="btn" type="button" @click="load">Muat ulang akses</button>
     <form v-if="scope?.configured" @submit.prevent="send">
+      <button v-if="scope.sources.includes('Laba rugi bulan ini')" type="button" class="btn btn-secondary" :disabled="!!pending || !!draft" @click="draft = 'Tinjau kesehatan keuangan bulan ini. Jelaskan laba atau rugi, kas, utang, piutang, kategori pengeluaran dan sisa anggaran. Apa yang perlu saya periksa?'">Tinjau kesehatan keuangan</button>
       <label for="chat-question">Pertanyaan Anda</label>
       <textarea id="chat-question" v-model="draft" rows="3" maxlength="1600" :readonly="!!pending"
         placeholder="Misalnya, apa yang perlu saya periksa hari ini?" aria-describedby="chat-hint" />

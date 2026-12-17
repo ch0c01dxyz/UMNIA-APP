@@ -83,7 +83,7 @@ func TestFinanceExpenses(t *testing.T) {
 			t.Fatal(err)
 		}
 		var raw json.RawMessage
-		if err = tx.QueryRow(`SELECT to_jsonb(e)-'party'-'due_date' FROM finance_expenses e WHERE workspace_id=$1`, env.wsA).Scan(&raw); err != nil {
+		if err = tx.QueryRow(`SELECT to_jsonb(e)-'party'-'due_date'-'category' FROM finance_expenses e WHERE workspace_id=$1`, env.wsA).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
 		blob, err := json.Marshal([]archiveTable{{Name: "finance_expenses", Schema: sc.beforeParty, Rows: []json.RawMessage{raw}}})
@@ -135,13 +135,15 @@ func TestFinanceExpenses(t *testing.T) {
 		snap := call(env.wsA, "finance.basic", "export", env.ownerToken, "", nil, 200)
 		var legacy archiveEnvelope
 		var tables []archiveTable
-		if json.Unmarshal(snap, &legacy) != nil || json.Unmarshal(legacy.Snapshot, &tables) != nil || tables[len(tables)-1].Name != "finance_expenses" {
+		if json.Unmarshal(snap, &legacy) != nil || json.Unmarshal(legacy.Snapshot, &tables) != nil || tables[len(tables)-1].Name != "finance_budgets" || tables[len(tables)-2].Name != "finance_expenses" {
 			t.Fatal("archive tables")
 		}
-		legacy.Snapshot, _ = json.Marshal(tables[:len(tables)-1])
-		legacy.Signature = archiveSignature(make([]byte, 32), legacy)
-		old, _ := json.Marshal(legacy)
-		call(env.wsA, "finance.basic", "preview", env.ownerToken, "", old, 200)
+		for _, omit := range []int{1, 2} {
+			legacy.Snapshot, _ = json.Marshal(tables[:len(tables)-omit])
+			legacy.Signature = archiveSignature(make([]byte, 32), legacy)
+			old, _ := json.Marshal(legacy)
+			call(env.wsA, "finance.basic", "preview", env.ownerToken, "", old, 200)
+		}
 		if _, err := env.boot.Exec("INSERT INTO finance_expenses(workspace_id,recorded_by,reason,request_key,reverses_id) SELECT workspace_id,recorded_by,reason,gen_random_uuid(),id FROM finance_expenses WHERE id=$1", rev); err == nil {
 			t.Fatal("chained reversal allowed")
 		}
@@ -269,7 +271,7 @@ func TestFinanceDeficit(t *testing.T) {
 				t.Fatal(err)
 			}
 			var raw json.RawMessage
-			if err = tx.QueryRow(`SELECT to_jsonb(e)-'due_date' FROM finance_expenses e WHERE workspace_id=$1 AND id=$2`, env.wsA, undated).Scan(&raw); err != nil {
+			if err = tx.QueryRow(`SELECT to_jsonb(e)-'due_date'-'category' FROM finance_expenses e WHERE workspace_id=$1 AND id=$2`, env.wsA, undated).Scan(&raw); err != nil {
 				t.Fatal(err)
 			}
 			blob, err := json.Marshal([]archiveTable{{Name: "finance_expenses", Schema: sc.beforeDue, Rows: []json.RawMessage{raw}}})

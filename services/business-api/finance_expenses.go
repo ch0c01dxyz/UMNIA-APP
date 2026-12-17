@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,12 +34,63 @@ func (s *server) expenseTx(w http.ResponseWriter, r *http.Request) (*sql.Tx, str
 	return tx, ws, actor
 }
 
+// A zero revision amount disables the limit without removing its history.
+func (s *server) handleFinanceBudget(w http.ResponseWriter, r *http.Request) {
+	key, ok := paymentKey(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Month    string `json:"month"`
+		Amount   string `json:"amount_minor"`
+		Revision *int   `json:"revision"`
+	}
+	if !isValidUUID(key) || r.URL.RawQuery != "" || decodeStrictJSON(w, r, &in) != nil {
+		writeError(w, 400, "Permintaan anggaran tidak valid.")
+		return
+	}
+	month, e := time.Parse("2006-01", in.Month)
+	amount, a := strconv.ParseInt(in.Amount, 10, 64)
+	if e != nil || month.Year() == 0 || a != nil || amount < 0 || strconv.FormatInt(amount, 10) != in.Amount || in.Revision == nil || *in.Revision < 0 || *in.Revision >= 2147483647 {
+		writeError(w, 400, "Periksa bulan dan jumlah anggaran dalam rupiah.")
+		return
+	}
+	tx, ws, actor := s.expenseTx(w, r)
+	if tx == nil {
+		return
+	}
+	defer tx.Rollback()
+	var id string
+	var same bool
+	err := tx.QueryRow(`SELECT id,period=$3::date AND amount_minor=$4 AND revision=$5 FROM finance_budgets WHERE workspace_id=$1 AND request_key=$2`, ws, key, in.Month+"-01", amount, *in.Revision+1).Scan(&id, &same)
+	status := 200
+	if errors.Is(err, sql.ErrNoRows) {
+		status = 201
+		err = tx.QueryRow(`INSERT INTO finance_budgets(workspace_id,request_key,recorded_by,period,amount_minor,revision)
+ SELECT $1,$2,$3,$4::date,$5,$6::integer+1 WHERE $6=coalesce((SELECT max(revision) FROM finance_budgets WHERE workspace_id=$1 AND period=$4::date),0)
+ ON CONFLICT DO NOTHING RETURNING id`, ws, key, actor, in.Month+"-01", amount, *in.Revision).Scan(&id)
+		if err == nil {
+			err = writeBusinessAudit(tx, ws, actor, "finance_budget_set", "finance_budget", id, `{"currency":"IDR"}`)
+		}
+	}
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && status == 200 && !same) {
+		writeError(w, 409, "Anggaran sudah berubah. Perbarui laporan sebelum menyimpan kembali.")
+		return
+	}
+	if err != nil || tx.Commit() != nil {
+		writeError(w, 500, "Anggaran belum dapat disimpan.")
+		return
+	}
+	writeJSON(w, status, map[string]string{"id": id})
+}
+
 func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 	key, ok := paymentKey(w, r)
 	if !ok {
 		return
 	}
 	var in struct {
+		Category        string `json:"category"`
 		DueDate         string `json:"due_date"`
 		Party           string `json:"party"`
 		Kind            string `json:"kind"`
@@ -59,6 +111,12 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, 400, "Jenis transaksi tidak valid.")
 		return
+	}
+	if in.Category != "" {
+		if in.Kind != "expense" || in.Reverses != "" || !slices.Contains([]string{"supplies", "transport", "utilities", "maintenance", "rent", "wages", "marketing", "other"}, in.Category) {
+			writeError(w, 400, "Pilih kategori pengeluaran yang tersedia.")
+			return
+		}
 	}
 	if in.DueDate != "" {
 		due, err := time.Parse(time.DateOnly, in.DueDate)
@@ -90,12 +148,12 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var id, priorAmount, priorReason, priorTarget, priorKind, priorApproval, priorParty, priorDue string
-	err = tx.QueryRow(`SELECT id,coalesce(amount_minor::text,''),reason,coalesce(reverses_id::text,''),kind,coalesce(approved_balance::text,''),party,coalesce(to_char(due_date,'YYYY-MM-DD'),'') FROM finance_expenses
- WHERE workspace_id=$1 AND request_key=$2`, ws, key).Scan(&id, &priorAmount, &priorReason, &priorTarget, &priorKind, &priorApproval, &priorParty, &priorDue)
+	var id, priorAmount, priorReason, priorTarget, priorKind, priorApproval, priorParty, priorDue, priorCategory string
+	err = tx.QueryRow(`SELECT id,coalesce(amount_minor::text,''),reason,coalesce(reverses_id::text,''),kind,coalesce(approved_balance::text,''),party,coalesce(to_char(due_date,'YYYY-MM-DD'),''),category FROM finance_expenses
+ WHERE workspace_id=$1 AND request_key=$2`, ws, key).Scan(&id, &priorAmount, &priorReason, &priorTarget, &priorKind, &priorApproval, &priorParty, &priorDue, &priorCategory)
 	status := 200
 	if err == nil {
-		if priorDue != in.DueDate || priorParty != in.Party || priorAmount != in.Amount || priorReason != in.Reason || priorTarget != in.Reverses || priorKind != in.Kind || priorApproval != in.ApprovedBalance {
+		if priorCategory != in.Category || priorDue != in.DueDate || priorParty != in.Party || priorAmount != in.Amount || priorReason != in.Reason || priorTarget != in.Reverses || priorKind != in.Kind || priorApproval != in.ApprovedBalance {
 			writeError(w, 409, "Permintaan ini sudah digunakan untuk catatan lain.")
 			return
 		}
@@ -147,10 +205,10 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 				action = "financing_reversed"
 			}
 		}
-		err = tx.QueryRow(`INSERT INTO finance_expenses(workspace_id,request_key,recorded_by,reason,amount_minor,reverses_id,kind,approved_balance,party,due_date)
- SELECT $1,$2,$3,$4,nullif($5,'')::bigint,nullif($6,'')::uuid,$7,nullif($8,'')::numeric,$9,nullif($10,'')::date
+		err = tx.QueryRow(`INSERT INTO finance_expenses(workspace_id,request_key,recorded_by,reason,amount_minor,reverses_id,kind,approved_balance,party,due_date,category)
+ SELECT $1,$2,$3,$4,nullif($5,'')::bigint,nullif($6,'')::uuid,$7,nullif($8,'')::numeric,$9,nullif($10,'')::date,$11
  WHERE $6='' OR EXISTS(SELECT FROM finance_expenses WHERE workspace_id=$1 AND id=nullif($6,'')::uuid AND reverses_id IS NULL)
- ON CONFLICT DO NOTHING RETURNING id`, ws, key, actor, in.Reason, in.Amount, in.Reverses, in.Kind, in.ApprovedBalance, in.Party, in.DueDate).Scan(&id)
+ ON CONFLICT DO NOTHING RETURNING id`, ws, key, actor, in.Reason, in.Amount, in.Reverses, in.Kind, in.ApprovedBalance, in.Party, in.DueDate, in.Category).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, 409, "Pengeluaran tidak ditemukan atau sudah dikoreksi.")
 			return
@@ -220,7 +278,7 @@ func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage,
  SELECT r.approved_at,-p.amount_minor FROM rental_payment_reversals r JOIN rental_payments p ON p.workspace_id=r.workspace_id AND p.id=r.payment_id,bounds
  WHERE r.workspace_id=$1 AND p.currency='IDR' AND r.approved_at<hi
  ), costs AS (
- SELECT e.id,e.due_date,e.party,e.kind,e.reason,e.recorded_at,e.reverses_id,original.recorded_at AS original_at,original.reason AS original_reason,coalesce(e.amount_minor,-original.amount_minor) AS amount
+ SELECT e.id,coalesce(original.category,e.category) category,e.due_date,e.party,e.kind,e.reason,e.recorded_at,e.reverses_id,original.recorded_at AS original_at,original.reason AS original_reason,coalesce(e.amount_minor,-original.amount_minor) AS amount
  FROM finance_expenses e LEFT JOIN finance_expenses original ON original.workspace_id=e.workspace_id AND original.id=e.reverses_id,bounds
  WHERE e.workspace_id=$1 AND e.recorded_at<hi
  ), movements AS (
@@ -250,14 +308,23 @@ func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage,
  SELECT id,party,kind,due_date,recorded_at,remaining::text AS remaining_minor,
  due_date-(statement_timestamp() AT TIME ZONE 'Asia/Jakarta')::date AS days_left
  FROM loans WHERE remaining>0 AND due_date IS NOT NULL
+ ), category_totals AS (
+ SELECT coalesce(nullif(category,''),'uncategorized') AS code,sum(amount)::text AS spent_minor
+ FROM costs,bounds WHERE kind='expense' AND recorded_at>=lo GROUP BY 1
+ ), budget AS (
+ SELECT revision,amount_minor FROM finance_budgets WHERE workspace_id=$1 AND period=$2::date ORDER BY revision DESC LIMIT 1
  ), totals AS (
  SELECT coalesce((SELECT sum(amount) FROM receipts,bounds WHERE at_time>=lo),0) income,coalesce(sum(amount) FILTER (WHERE kind='expense'),0) expense,count(*) entries FROM costs,bounds WHERE recorded_at>=lo
  ), detail AS (
- SELECT c.id,c.due_date,c.party,c.kind,c.reason,c.original_at,c.original_reason,c.recorded_at,c.reverses_id,c.amount::text amount_minor,
+ SELECT c.id,c.category,c.due_date,c.party,c.kind,c.reason,c.original_at,c.original_reason,c.recorded_at,c.reverses_id,c.amount::text amount_minor,
  EXISTS(SELECT FROM finance_expenses x WHERE x.workspace_id=$1 AND x.reverses_id=c.id) reversed
  FROM costs c,bounds WHERE c.recorded_at>=lo ORDER BY c.recorded_at DESC,c.id DESC LIMIT 20 OFFSET $3
  )
  SELECT json_build_object('reported_at',statement_timestamp(),'opening_minor',opening::text,'incoming_minor',incoming::text,'outgoing_minor',outgoing::text,
+ 'budget_revision',coalesce((SELECT revision FROM budget),0),
+ 'budget_minor',coalesce((SELECT amount_minor FROM budget),0)::text,
+ 'available_minor',(SELECT (amount_minor-expense)::text FROM budget WHERE amount_minor>0),
+ 'categories',coalesce((SELECT json_agg(category_totals ORDER BY spent_minor::numeric DESC,code) FROM category_totals),'[]'),
  'trend',(SELECT json_agg(trend ORDER BY month) FROM trend),
  'schedule',coalesce((SELECT json_agg(schedule ORDER BY due_date,recorded_at,id) FROM schedule),'[]'),
  'closing_minor',(opening+incoming-outgoing)::text,

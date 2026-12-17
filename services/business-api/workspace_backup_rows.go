@@ -16,8 +16,8 @@ import (
 )
 
 type archiveSchema struct {
-	columns, keys                []string
-	hash, beforeDue, beforeParty string
+	columns, keys                                []string
+	hash, beforeCategory, beforeDue, beforeParty string
 }
 
 func archiveColumns(ctx context.Context, tx *sql.Tx, table string) (archiveSchema, error) {
@@ -35,6 +35,9 @@ func archiveColumns(ctx context.Context, tx *sql.Tx, table string) (archiveSchem
 		var generated, key bool
 		if err = rows.Scan(&name, &typ, &generated, &key); err != nil {
 			return s, err
+		}
+		if table == "finance_expenses" && name == "category" {
+			s.beforeCategory = hex.EncodeToString(h.Sum(nil))
 		}
 		if table == "finance_expenses" && name == "due_date" {
 			s.beforeDue = hex.EncodeToString(h.Sum(nil))
@@ -197,6 +200,9 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	if json.Unmarshal(blob, &archived) != nil {
 		return report, errArchiveSchema
 	}
+	if len(archived) < len(tables) && tables[len(tables)-1] == "finance_budgets" {
+		tables = tables[:len(tables)-1]
+	}
 	// Signed snapshots before migration 032 end at deposit adjustments.
 	if len(archived)+1 == len(tables) && tables[len(archived)] == "finance_expenses" {
 		tables = tables[:len(archived)]
@@ -228,14 +234,14 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			return report, err
 		}
 		schemas[n] = sc
-		// Recreate PostgreSQL's canonical JSONB order for signed snapshots from 032 and 033.
-		if name == "finance_expenses" && src.Schema != "" && (src.Schema == sc.beforeParty || src.Schema == sc.beforeDue) {
+		// Recreate PostgreSQL's canonical JSONB order for signed snapshots from 032 through 034.
+		if name == "finance_expenses" && src.Schema != "" && (src.Schema == sc.beforeParty || src.Schema == sc.beforeDue || src.Schema == sc.beforeCategory) {
 			raw, err := json.Marshal(src.Rows)
 			if err != nil {
 				return report, err
 			}
 			var upgraded json.RawMessage
-			if err = tx.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg('{"party":"","due_date":null}'::jsonb || v ORDER BY pos),'[]')
+			if err = tx.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg('{"party":"","due_date":null,"category":""}'::jsonb || v ORDER BY pos),'[]')
  FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS rows(v,pos)`, raw).Scan(&upgraded); err != nil {
 				return report, err
 			}

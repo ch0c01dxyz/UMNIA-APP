@@ -720,6 +720,7 @@ function analytics() {
     catalog_item_created: "Menambah barang", catalog_item_updated: "Mengubah barang", catalog_item_deleted: "Menghapus barang",
     asset_registered: "Mendaftarkan unit", asset_components_saved: "Mencatat kelengkapan unit",
     financing_recorded: "Mencatat modal, utang atau piutang", financing_reversed: "Mengoreksi modal, utang atau piutang",
+    finance_budget_set: "Mengatur anggaran bulanan",
     expense_recorded: "Mencatat pengeluaran", expense_reversed: "Mengoreksi pengeluaran",
     inventory_movement_posted: "Mencatat perubahan stok", customer_deposit_adjusted: "Menyesuaikan deposit",
     rental_payment_proposed: "Mengajukan pembayaran", rental_payment_posted: "Mengonfirmasi pembayaran",

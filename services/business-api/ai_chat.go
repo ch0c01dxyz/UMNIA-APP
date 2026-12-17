@@ -110,10 +110,12 @@ func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRo
 	return result, rows.Err()
 }
 
-var profitQuestion = regexp.MustCompile(`(?i)\b(?:laba|keuntungan|untung|profit|rugi|merugi|kerugian|minus|defisit|tekor|impas|pengeluaran|biaya|keuangan|pendapatan|pemasukan|hasil usaha|boncos)\b`)
+var healthQuestion = regexp.MustCompile(`(?i)\b(?:kesehatan (?:usaha|keuangan)|anggaran|budget|arus kas|kategori (?:pengeluaran|biaya))\b`)
 
-// Only the three signed totals can leave the business API. Expense notes stay local.
-func monthlyChatProfit(ctx context.Context, tx *sql.Tx, ws string) (map[string]string, error) {
+var profitQuestion = regexp.MustCompile(`(?i)\b(?:laba|keuntungan|untung|profit|rugi|merugi|kerugian|minus|defisit|tekor|impas|pengeluaran|biaya|keuangan|pendapatan|pemasukan|hasil usaha|boncos|anggaran|budget|arus kas|kesehatan usaha)\b`)
+
+// Only signed totals and fixed category codes leave this report. Notes and counterparties stay local.
+func monthlyChatProfit(ctx context.Context, tx *sql.Tx, ws string, health bool) (map[string]any, error) {
 	var month string
 	if err := tx.QueryRowContext(ctx, "SELECT to_char(now() AT TIME ZONE 'Asia/Jakarta','YYYY-MM')").Scan(&month); err != nil {
 		return nil, err
@@ -123,6 +125,15 @@ func monthlyChatProfit(ctx context.Context, tx *sql.Tx, ws string) (map[string]s
 		return nil, err
 	}
 	var totals struct {
+		Cash       string  `json:"cash_minor"`
+		Debt       string  `json:"debt_minor"`
+		Receivable string  `json:"receivable_minor"`
+		Budget     string  `json:"budget_minor"`
+		Available  *string `json:"available_minor"`
+		Categories []struct {
+			Code  string `json:"code"`
+			Spent string `json:"spent_minor"`
+		} `json:"categories"`
 		Income  string `json:"income_minor"`
 		Expense string `json:"expense_minor"`
 		Net     string `json:"net_minor"`
@@ -136,10 +147,27 @@ func monthlyChatProfit(ctx context.Context, tx *sql.Tx, ws string) (map[string]s
 	} else if strings.HasPrefix(totals.Net, "-") {
 		status = "Rugi"
 	}
-	return map[string]string{
+	facts := map[string]any{
 		"bulan_WIB": month, "status": status, "penerimaan_sewa_IDR": totals.Income,
 		"pengeluaran_bersih_IDR": totals.Expense, "hasil_bersih_IDR": totals.Net,
-	}, nil
+	}
+	if health {
+		facts["kas_terkini_IDR"] = totals.Cash
+		facts["utang_IDR"] = totals.Debt
+		facts["piutang_IDR"] = totals.Receivable
+		if totals.Available != nil {
+			facts["anggaran_IDR"] = totals.Budget
+			facts["sisa_anggaran_IDR"] = *totals.Available
+		} else {
+			facts["anggaran"] = "Belum ditetapkan"
+		}
+		categories := map[string]string{}
+		for _, c := range totals.Categories {
+			categories[c.Code] = c.Spent
+		}
+		facts["biaya_per_kategori_IDR"] = categories
+	}
+	return facts, nil
 }
 
 func chatFacts(ctx context.Context, tx *sql.Tx, ws string, sources []string) (map[string]any, error) {
@@ -350,20 +378,25 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "Layanan AI sedang sibuk. Coba lagi sebentar.")
 		return
 	}
-	facts, err := chatFacts(ctx, tx, ws, sources)
+	health := healthQuestion.MatchString(input.Message)
+	factSources := sources
+	if health && slices.Contains(sources, chatProfit) {
+		factSources = []string{chatProfit}
+	}
+	facts, err := chatFacts(ctx, tx, ws, factSources)
 	if err != nil {
 		writeChatAccessError(w, err)
 		return
 	}
 	if slices.Contains(sources, chatProfit) && (profitQuestion.MatchString(input.Message) || slices.ContainsFunc(input.History, profitQuestion.MatchString)) {
-		facts[chatProfit], err = monthlyChatProfit(ctx, tx, ws)
+		facts[chatProfit], err = monthlyChatProfit(ctx, tx, ws, health)
 		if err != nil {
 			writeChatAccessError(w, err)
 			return
 		}
 	}
 	var rentals []chatRentalRow
-	if slices.Contains(sources, chatRental) {
+	if !health && slices.Contains(sources, chatRental) {
 		rentals, err = readChatRentals(ctx, tx, ws)
 		if err != nil {
 			writeChatAccessError(w, err)
@@ -389,6 +422,9 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana. Untuk pertanyaan sewa, jelaskan status, periode dan harga yang tersedia. Nomor kontrak dalam rincian merujuk ke nomor baris tabel yang ditampilkan bersama jawaban. Nama penyewa dan barang ditampilkan di tabel. Jumlah kontrak mencakup semua status. Sebut sedang disewa hanya untuk barang yang sudah diserahkan dan belum kembali. Nilai kosong berarti harga belum disepakati. Hanya data berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw) + proposalInstruction}}
 	if _, ok := facts[chatProfit]; ok {
 		messages[0]["content"] += " Untuk laba rugi, sebutkan bulan WIB dan jelaskan penerimaan sewa terkonfirmasi dikurangi pengeluaran bersih setelah koreksi. Kembalian, deposit dan tagihan belum dibayar tidak dihitung. Jika rugi, jelaskan selisihnya dan sarankan pemeriksaan pembayaran, biaya dan koreksi melalui Fitur → Keuangan Sederhana → Laba rugi & pengeluaran. Jangan menebak penyebab atau jenis biaya dari total saja."
+		if health {
+			messages[0]["content"] += " Untuk kesehatan keuangan, bandingkan hasil bulan berjalan, kategori pengeluaran bersih dan sisa anggaran dengan posisi kas, utang dan piutang saat laporan dimuat. Sisa negatif berarti melebihi anggaran. Bedakan kas dari laba. Sebutkan keterbatasan data dan langkah pemeriksaan, tanpa memberi skor atau menebak penyebab. Jangan menyimpulkan sumber saldo kas dari angka laba rugi. Gunakan nama kategori dalam bahasa Indonesia."
+		}
 	}
 	kind := explicitChatAction(input.Message)
 	if kind != "" {

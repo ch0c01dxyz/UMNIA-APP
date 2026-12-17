@@ -37,6 +37,34 @@ Business API reads `umnia-ai-policy.json` for each managed chat and simulation r
 
 **Belum sinkron** means the file is missing, unreadable or different. An older enabled policy can still be in effect after a failed write or database restore. Check directory permissions, review the saved model and save again. A matching file confirms publication only. It cannot verify the consumer mount, API key or inference. Missing or invalid configured files disable managed calls. Removing the consumer variable reverts to environment settings. Without a publisher directory, use the manual download and install it in the protected directory.
 
+## Business reports
+
+Sign in as **Admin utama**. Select **Analytics** or **Pembayaran & Pemasukan** and choose today, 7, 30 or 90 days. The period starts at midnight in Jakarta on the first day and includes today up to the report time.
+
+- **Analytics → Pemakaian AI** ranks up to ten service and model combinations. Use **Lihat tren harian** for daily requests. Compare `reported` with `requests` before interpreting token totals. Zero reports mean token usage is unknown. A partial count covers only requests with complete token data. A business active on multiple days counts once in the period total.
+- **Pembayaran & Pemasukan** shows platform subscription receipts. A free plan can add a receipt without increasing revenue. Only positive amounts enter the top ten paid module rankings. To reconcile revenue, sum all receipt pages for the same period. Rental payments collected by a business are separate.
+- **Langganan yang masih berlaku** shows the position at the report time, even for subscriptions purchased before the selected period. Rows combine renewals for each owner, business and module. The active and expiring counters each count distinct owners. An owner with two modules expiring within seven days adds one to each counter and can have two rows. Check the earliest expiry first.
+
+### Read the report API
+
+Send each body to `POST /auth/console/manage` with the local Admin session cookie and its `X-CSRF-Token` header. First request the summary.
+
+```json
+{"action":"analytics","days":30}
+```
+
+Use the returned `as_of` timestamp unchanged in place of `<as_of>` in both requests. Keep the same period. The summary expects a number and the store payload expects strings.
+
+```json
+{"action":"store","payload":{"kind":"income","days":"30","page":"1","as_of":"<as_of>"}}
+```
+
+```json
+{"action":"store","payload":{"kind":"subscriptions","days":"30","page":"1","as_of":"<as_of>"}}
+```
+
+Read up to ten entries in `records` per page. While `more` is true, increment `page` for that report only. Read `subscriptions.active`, `subscriptions.expiring` and `subscriptions.sales` once per report. They repeat on each page. If the timestamp is over 24 hours old or the period changes, request a new summary and restart both lists at page one.
+
 ## Verification
 
-Disposable Compose PostgreSQL 16 with repeat migration and SCRAM sign-in fixtures, Go Admin tests, focused Business API router tests and Chromium with synthetic API responses. The browser test covers seven sections at 320, 390, 768 and 1366 pixels in both themes. A physical key and the pilot configuration are outside this check.
+Disposable Compose PostgreSQL 16 with repeat migration and SCRAM sign-in fixtures, Go Admin tests, focused Business API router tests and Chromium with synthetic API responses. The browser test covers fourteen sections at 320, 390, 768 and 1366 pixels in both themes. A physical key and the pilot configuration are outside this check.

@@ -54,6 +54,16 @@ func TestRentalOverpaymentAllocation(t *testing.T) {
 		return p
 	}
 
+	// Three IDR 20,000 bills. Neither change nor customer deposits settle another bill.
+	checkSummary := func(paid, outstanding string, posted, reversed, pending, pendingReversals int) {
+		t.Helper()
+		code, report := getFinanceSummary(t, env.srv, env.wsA, env.ownerToken)
+		if code != 200 {
+			t.Fatal(code, report)
+		}
+		assertSummaryCurrency(t, report, "IDR", "60000", paid, outstanding, posted, reversed, pending, pendingReversals)
+	}
+
 	body := map[string]any{"amount_minor": "20000", "tendered_minor": "40000", "currency": "IDR", "method": "cash"}
 	propose(draft, "missing-choice", body, 400)
 	body["excess_action"] = "change"
@@ -70,11 +80,13 @@ func TestRentalOverpaymentAllocation(t *testing.T) {
 		t.Fatal(transfer)
 	}
 	check(same, "0", "0")
+	checkSummary("0", "60000", 0, 0, 3, 0)
 	pay := approve(draft, change["id"].(string), "post-change", 201)
 	if pay["excess_action"] != "change" || pay["amount_minor"] != "20000" || pay["tendered_minor"] != "40000" {
 		t.Fatal(pay)
 	}
 	check(draft, "20000", "0")
+	checkSummary("20000", "40000", 1, 0, 2, 0)
 
 	pay = approve(same, transfer["id"].(string), "post-transfer", 201)
 	approve(same, transfer["id"].(string), "post-transfer", 200)
@@ -84,6 +96,7 @@ func TestRentalOverpaymentAllocation(t *testing.T) {
 	check(same, "20000", "20000")
 	check(draft, "20000", "20000")
 	check(other, "0", "0")
+	checkSummary("40000", "20000", 2, 0, 1, 0)
 
 	payment := pay["id"].(string)
 	code, rev := proposeReversal(t, env.srv, env.wsA, same, payment, env.mgrToken, "reverse", map[string]any{"reason": "Received in error"})
@@ -91,12 +104,15 @@ func TestRentalOverpaymentAllocation(t *testing.T) {
 		t.Fatal(code, rev)
 	}
 	check(same, "20000", "20000")
+	checkSummary("40000", "20000", 2, 0, 1, 1)
 	code, rev = approveReversal(t, env.srv, env.wsA, same, payment, rev["id"].(string), env.ownerToken, "reverse-confirm")
 	if code != 201 {
 		t.Fatal(code, rev)
 	}
 	check(draft, "20000", "0")
 	check(same, "0", "0")
+	checkSummary("20000", "40000", 2, 1, 1, 0)
 	approve(same, cashDeposit["id"].(string), "post-cash-deposit", 201)
 	check(same, "20000", "20000")
+	checkSummary("40000", "20000", 3, 1, 0, 0)
 }

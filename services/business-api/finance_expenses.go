@@ -39,6 +39,7 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
+		Party           string `json:"party"`
 		Kind            string `json:"kind"`
 		ApprovedBalance string `json:"approved_balance"`
 		Amount          string `json:"amount_minor"`
@@ -58,6 +59,11 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Jenis transaksi tidak valid.")
 		return
 	}
+	in.Party = strings.Join(strings.Fields(in.Party), " ")
+	if utf8.RuneCountInString(in.Party) > 100 || strings.ContainsRune(in.Party, 0) || (in.Party != "" && (in.Kind == "capital" || in.Kind == "expense")) {
+		writeError(w, 400, "Periksa nama pihak (maksimal 100 karakter).")
+		return
+	}
 	in.Reason = strings.TrimSpace(in.Reason)
 	in.Reverses = strings.ToLower(in.Reverses)
 	amount, err := strconv.ParseInt(in.Amount, 10, 64)
@@ -72,12 +78,12 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var id, priorAmount, priorReason, priorTarget, priorKind, priorApproval string
-	err = tx.QueryRow(`SELECT id,coalesce(amount_minor::text,''),reason,coalesce(reverses_id::text,''),kind,coalesce(approved_balance::text,'') FROM finance_expenses
- WHERE workspace_id=$1 AND request_key=$2`, ws, key).Scan(&id, &priorAmount, &priorReason, &priorTarget, &priorKind, &priorApproval)
+	var id, priorAmount, priorReason, priorTarget, priorKind, priorApproval, priorParty string
+	err = tx.QueryRow(`SELECT id,coalesce(amount_minor::text,''),reason,coalesce(reverses_id::text,''),kind,coalesce(approved_balance::text,''),party FROM finance_expenses
+ WHERE workspace_id=$1 AND request_key=$2`, ws, key).Scan(&id, &priorAmount, &priorReason, &priorTarget, &priorKind, &priorApproval, &priorParty)
 	status := 200
 	if err == nil {
-		if priorAmount != in.Amount || priorReason != in.Reason || priorTarget != in.Reverses || priorKind != in.Kind || priorApproval != in.ApprovedBalance {
+		if priorParty != in.Party || priorAmount != in.Amount || priorReason != in.Reason || priorTarget != in.Reverses || priorKind != in.Kind || priorApproval != in.ApprovedBalance {
 			writeError(w, 409, "Permintaan ini sudah digunakan untuk catatan lain.")
 			return
 		}
@@ -87,14 +93,14 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 		var valid bool
 		err = tx.QueryRow(cashBalances+`
 		SELECT (cash + sign*value*CASE WHEN $2 IN ('expense','repay','lend') THEN -1 ELSE 1 END)::text,
-		debt + sign*value*CASE $2 WHEN 'borrow' THEN 1 WHEN 'repay' THEN -1 ELSE 0 END >=0
-		AND receivable + sign*value*CASE $2 WHEN 'lend' THEN 1 WHEN 'collect' THEN -1 ELSE 0 END >=0
-		FROM balances CROSS JOIN (
+		coalesce(p.debt,0) + sign*value*CASE $2 WHEN 'borrow' THEN 1 WHEN 'repay' THEN -1 ELSE 0 END >=0
+		AND coalesce(p.receivable,0) + sign*value*CASE $2 WHEN 'lend' THEN 1 WHEN 'collect' THEN -1 ELSE 0 END >=0
+		FROM balances LEFT JOIN parties p ON p.party=$5 CROSS JOIN (
 		  SELECT 1 AS sign,$3::numeric AS value WHERE $4=''
 		  UNION ALL SELECT -1,amount_minor FROM finance_expenses
-		  WHERE workspace_id=$1 AND id=nullif($4,'')::uuid AND kind=$2 AND reverses_id IS NULL
+		  WHERE workspace_id=$1 AND id=nullif($4,'')::uuid AND kind=$2 AND party=$5 AND reverses_id IS NULL
 		  AND NOT EXISTS(SELECT FROM finance_expenses WHERE workspace_id=$1 AND reverses_id=nullif($4,'')::uuid)
-		) movement`, ws, in.Kind, strconv.FormatInt(amount, 10), in.Reverses).Scan(&projected, &valid)
+		) movement`, ws, in.Kind, strconv.FormatInt(amount, 10), in.Reverses, in.Party).Scan(&projected, &valid)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && !valid {
 			writeError(w, 409, "Periksa catatan asal dan sisa utang atau piutang.")
 			return
@@ -124,10 +130,10 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 				action = "financing_reversed"
 			}
 		}
-		err = tx.QueryRow(`INSERT INTO finance_expenses(workspace_id,request_key,recorded_by,reason,amount_minor,reverses_id,kind,approved_balance)
- SELECT $1,$2,$3,$4,nullif($5,'')::bigint,nullif($6,'')::uuid,$7,nullif($8,'')::numeric
+		err = tx.QueryRow(`INSERT INTO finance_expenses(workspace_id,request_key,recorded_by,reason,amount_minor,reverses_id,kind,approved_balance,party)
+ SELECT $1,$2,$3,$4,nullif($5,'')::bigint,nullif($6,'')::uuid,$7,nullif($8,'')::numeric,$9
  WHERE $6='' OR EXISTS(SELECT FROM finance_expenses WHERE workspace_id=$1 AND id=nullif($6,'')::uuid AND reverses_id IS NULL)
- ON CONFLICT DO NOTHING RETURNING id`, ws, key, actor, in.Reason, in.Amount, in.Reverses, in.Kind, in.ApprovedBalance).Scan(&id)
+ ON CONFLICT DO NOTHING RETURNING id`, ws, key, actor, in.Reason, in.Amount, in.Reverses, in.Kind, in.ApprovedBalance, in.Party).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, 409, "Pengeluaran tidak ditemukan atau sudah dikoreksi.")
 			return
@@ -169,8 +175,13 @@ func (s *server) handleFinanceResults(w http.ResponseWriter, r *http.Request) {
 // Tracked operating funds exclude customer deposits and change. Financing changes
 // current funds and principal balances independently of the monthly result.
 const cashBalances = `WITH active_entries AS (
- SELECT e.kind,e.amount_minor FROM finance_expenses e WHERE e.workspace_id=$1 AND e.reverses_id IS NULL
+ SELECT e.party,e.kind,e.amount_minor FROM finance_expenses e WHERE e.workspace_id=$1 AND e.reverses_id IS NULL
  AND NOT EXISTS (SELECT FROM finance_expenses x WHERE x.workspace_id=e.workspace_id AND x.reverses_id=e.id)
+), parties AS (
+ SELECT party,
+ sum(CASE kind WHEN 'borrow' THEN amount_minor WHEN 'repay' THEN -amount_minor ELSE 0 END) debt,
+ sum(CASE kind WHEN 'lend' THEN amount_minor WHEN 'collect' THEN -amount_minor ELSE 0 END) receivable
+ FROM active_entries WHERE kind NOT IN ('capital','expense') GROUP BY party
 ), balances AS (
  SELECT coalesce((SELECT sum(p.amount_minor) FROM rental_payments p WHERE p.workspace_id=$1 AND p.currency='IDR'
  AND NOT EXISTS(SELECT FROM rental_payment_reversals r WHERE r.workspace_id=p.workspace_id AND r.payment_id=p.id)),0)
@@ -186,23 +197,35 @@ func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage,
  SELECT $2::date::timestamp AT TIME ZONE 'Asia/Jakarta' AS lo,
  ($2::date + interval '1 month') AT TIME ZONE 'Asia/Jakarta' AS hi
  ), receipts AS (
- SELECT p.amount_minor AS amount FROM rental_payments p,bounds
- WHERE p.workspace_id=$1 AND p.currency='IDR' AND p.approved_at>=lo AND p.approved_at<hi
+ SELECT p.approved_at AS at_time,p.amount_minor AS amount FROM rental_payments p,bounds
+ WHERE p.workspace_id=$1 AND p.currency='IDR' AND p.approved_at<hi
  UNION ALL
- SELECT -p.amount_minor FROM rental_payment_reversals r JOIN rental_payments p ON p.workspace_id=r.workspace_id AND p.id=r.payment_id,bounds
- WHERE r.workspace_id=$1 AND p.currency='IDR' AND r.approved_at>=lo AND r.approved_at<hi
+ SELECT r.approved_at,-p.amount_minor FROM rental_payment_reversals r JOIN rental_payments p ON p.workspace_id=r.workspace_id AND p.id=r.payment_id,bounds
+ WHERE r.workspace_id=$1 AND p.currency='IDR' AND r.approved_at<hi
  ), costs AS (
- SELECT e.id,e.kind,e.reason,e.recorded_at,e.reverses_id,original.recorded_at AS original_at,original.reason AS original_reason,coalesce(e.amount_minor,-original.amount_minor) AS amount
+ SELECT e.id,e.party,e.kind,e.reason,e.recorded_at,e.reverses_id,original.recorded_at AS original_at,original.reason AS original_reason,coalesce(e.amount_minor,-original.amount_minor) AS amount
  FROM finance_expenses e LEFT JOIN finance_expenses original ON original.workspace_id=e.workspace_id AND original.id=e.reverses_id,bounds
- WHERE e.workspace_id=$1 AND e.recorded_at>=lo AND e.recorded_at<hi
+ WHERE e.workspace_id=$1 AND e.recorded_at<hi
+ ), movements AS (
+ SELECT at_time,amount FROM receipts UNION ALL
+ SELECT recorded_at,CASE WHEN kind IN ('expense','repay','lend') THEN -amount ELSE amount END FROM costs
+ ), flows AS (
+ SELECT coalesce(sum(amount) FILTER (WHERE at_time<lo),0) opening,
+ coalesce(sum(amount) FILTER (WHERE at_time>=lo AND amount>0),0) incoming,
+ coalesce(-sum(amount) FILTER (WHERE at_time>=lo AND amount<0),0) outgoing
+ FROM movements,bounds
  ), totals AS (
- SELECT coalesce((SELECT sum(amount) FROM receipts),0) income,coalesce(sum(amount) FILTER (WHERE kind='expense'),0) expense,count(*) entries FROM costs
+ SELECT coalesce((SELECT sum(amount) FROM receipts,bounds WHERE at_time>=lo),0) income,coalesce(sum(amount) FILTER (WHERE kind='expense'),0) expense,count(*) entries FROM costs,bounds WHERE recorded_at>=lo
  ), detail AS (
- SELECT c.id,c.kind,c.reason,c.original_at,c.original_reason,c.recorded_at,c.reverses_id,c.amount::text amount_minor,
+ SELECT c.id,c.party,c.kind,c.reason,c.original_at,c.original_reason,c.recorded_at,c.reverses_id,c.amount::text amount_minor,
  EXISTS(SELECT FROM finance_expenses x WHERE x.workspace_id=$1 AND x.reverses_id=c.id) reversed
- FROM costs c ORDER BY c.recorded_at DESC,c.id DESC LIMIT 20 OFFSET $3
+ FROM costs c,bounds WHERE c.recorded_at>=lo ORDER BY c.recorded_at DESC,c.id DESC LIMIT 20 OFFSET $3
  )
- SELECT json_build_object('income_minor',income::text,'expense_minor',expense::text,'net_minor',(income-expense)::text,
- 'cash_minor',cash::text,'debt_minor',debt::text,'receivable_minor',receivable::text,'entries',entries,'records',coalesce((SELECT json_agg(detail ORDER BY recorded_at DESC,id DESC) FROM detail),'[]')) FROM totals CROSS JOIN balances`, ws, month+"-01", (page-1)*20).Scan(&result)
+ SELECT json_build_object('opening_minor',opening::text,'incoming_minor',incoming::text,'outgoing_minor',outgoing::text,
+ 'closing_minor',(opening+incoming-outgoing)::text,
+ 'parties',coalesce((SELECT json_agg(json_build_object('party',party,'debt_minor',debt::text,'receivable_minor',receivable::text) ORDER BY party)
+ FROM parties WHERE debt<>0 OR receivable<>0),'[]'),
+ 'income_minor',income::text,'expense_minor',expense::text,'net_minor',(income-expense)::text,
+ 'cash_minor',cash::text,'debt_minor',debt::text,'receivable_minor',receivable::text,'entries',entries,'records',coalesce((SELECT json_agg(detail ORDER BY recorded_at DESC,id DESC) FROM detail),'[]')) FROM totals CROSS JOIN balances CROSS JOIN flows`, ws, month+"-01", (page-1)*20).Scan(&result)
 	return result, err
 }

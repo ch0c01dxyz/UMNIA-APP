@@ -13,6 +13,7 @@ type Kind = keyof typeof types
 interface Entry { party: string, kind: Kind, original_at: string | null, original_reason: string | null, id: string, reason: string, amount_minor: string, recorded_at: string, reversed: boolean, reverses_id: string | null }
 interface Party { party: string, debt_minor: string, receivable_minor: string }
 interface Report {
+  reported_at: string
   opening_minor: string, incoming_minor: string, outgoing_minor: string, closing_minor: string
   parties: Party[]
   cash_minor: string, debt_minor: string, receivable_minor: string, income_minor: string, expense_minor: string, net_minor: string, entries: number, records: Entry[] }
@@ -31,12 +32,12 @@ const notice = ref('')
 const amount = ref('')
 const reason = ref('')
 const kind = ref<Kind>('expense')
-const party = ref('')
+const party = ref<string | null>(null)
 const partyPage = ref(1)
 const financing = computed(() => ['borrow', 'repay', 'lend', 'collect'].includes(kind.value))
 const settling = computed(() => ['repay', 'collect'].includes(kind.value))
 const available = computed(() => result.value?.parties.filter(p => (kind.value === 'repay' ? p.debt_minor : p.receivable_minor) !== '0') ?? [])
-const partyName = (name: string) => name || 'Tanpa nama (saldo lama)'
+const partyName = (name: string | null) => name || 'Tanpa nama (saldo lama)'
 const approved = ref(false)
 const target = ref<Entry | null>(null)
 const review = ref(false)
@@ -55,7 +56,8 @@ function reset() {
   review.value = false
   approved.value = false
   kind.value = 'expense'
-  party.value = amount.value = reason.value = key = ''
+  party.value = null
+  amount.value = reason.value = key = ''
 }
 async function load(n = 1) {
   const seq = ++generation
@@ -88,7 +90,7 @@ function prepare() {
     error.value = 'Pilih pihak yang masih memiliki saldo.'
     return
   }
-  if (!target.value && financing.value && !settling.value && !party.value.trim()) {
+  if (!target.value && financing.value && !settling.value && !party.value?.trim()) {
     error.value = 'Isi nama pemberi atau penerima pinjaman.'
     return
   }
@@ -139,7 +141,7 @@ async function download() {
   const r = result.value
   if (!r) return
   const period = month.value
-  const now = date(new Date().toISOString())
+  const now = 'Data per ' + date(r.reported_at)
   try {
     await exportExcel('Keuangan-' + period, ['Periode (WIB)', 'Keterangan', 'Nama pihak', 'Jumlah (Rp)'], [
       ...flow.value.map(([label, value]) => [period, label, '', value]),
@@ -197,7 +199,7 @@ onBeforeUnmount(() => { generation++ })
         <div class="card"><span>Sisa utang</span><strong>{{ money(result.debt_minor) }}</strong></div>
         <div class="card"><span>Piutang pinjaman</span><strong>{{ money(result.receivable_minor) }}</strong></div>
       </section>
-      <p class="muted">Saldo sejak awal pencatatan, termasuk transfer. Modal dan pokok pinjaman mengubah kas tanpa mengubah laba. Catat bunga yang dibayar sebagai pengeluaran. Piutang di sini hanya untuk pinjaman uang.</p>
+      <p class="muted">Data per {{ date(result.reported_at) }}. Saldo sejak awal pencatatan, termasuk transfer. Modal dan pokok pinjaman mengubah kas tanpa mengubah laba. Catat bunga yang dibayar sebagai pengeluaran. Piutang di sini hanya untuk pinjaman uang.</p>
       <section v-if="result.parties.length" class="card">
         <h2>Utang dan piutang per pihak saat ini</h2>
         <p class="muted">Utang adalah jumlah yang harus Anda bayar. Piutang adalah jumlah yang akan Anda terima.</p>
@@ -217,11 +219,12 @@ onBeforeUnmount(() => { generation++ })
         <h2>{{ target ? 'Koreksi transaksi' : 'Catat transaksi' }}</h2>
         <p v-if="target">Batalkan transaksi {{ types[target.kind] }} “{{ target.reason }}” sebesar {{ money(target.amount_minor) }} dari {{ date(target.recorded_at) }}. Jika nominal salah, catat kembali jumlah yang benar setelah koreksi.</p>
         <p class="muted">Disimpan dengan tanggal hari ini (WIB), termasuk ketika Anda melihat laporan bulan lain.</p>
-        <label v-if="!target && !review">Jenis transaksi<select v-model="kind" @change="party = ''"><option v-for="(label, type) in types" :key="type" :value="type">{{ label }}</option></select></label>
+        <label v-if="!target && !review">Jenis transaksi<select v-model="kind" @change="party = null"><option v-for="(label, type) in types" :key="type" :value="type">{{ label }}</option></select></label>
         <template v-if="financing">
           <p v-if="target || review">Nama pihak <b>{{ partyName(party) }}</b></p>
           <label v-else-if="settling">Pilih pihak
             <select v-model="party">
+              <option disabled :value="null">Pilih nama pihak</option>
               <option v-for="p in available" :key="p.party" :value="p.party">{{ partyName(p.party) }} · {{ money(kind === 'repay' ? p.debt_minor : p.receivable_minor) }}</option>
             </select>
             <small v-if="!available.length">Belum ada saldo yang perlu dilunasi.</small>

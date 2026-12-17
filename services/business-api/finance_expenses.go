@@ -60,6 +60,10 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Party = strings.Join(strings.Fields(in.Party), " ")
+	if strings.EqualFold(in.Party, "Tanpa nama (saldo lama)") {
+		writeError(w, 400, "Nama ini khusus untuk saldo lama. Gunakan nama lain.")
+		return
+	}
 	if utf8.RuneCountInString(in.Party) > 100 || strings.ContainsRune(in.Party, 0) || (in.Party != "" && (in.Kind == "capital" || in.Kind == "expense")) {
 		writeError(w, 400, "Periksa nama pihak (maksimal 100 karakter).")
 		return
@@ -88,6 +92,11 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if errors.Is(err, sql.ErrNoRows) {
+		// Old unnamed loans remain replayable, correctable and payable.
+		if in.Party == "" && in.Reverses == "" && (in.Kind == "borrow" || in.Kind == "lend") {
+			writeError(w, 400, "Isi nama pemberi atau penerima pinjaman.")
+			return
+		}
 		// The workspace lock serializes the check and insert with payments and other expenses.
 		var projected string
 		var valid bool
@@ -221,7 +230,7 @@ func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage,
  EXISTS(SELECT FROM finance_expenses x WHERE x.workspace_id=$1 AND x.reverses_id=c.id) reversed
  FROM costs c,bounds WHERE c.recorded_at>=lo ORDER BY c.recorded_at DESC,c.id DESC LIMIT 20 OFFSET $3
  )
- SELECT json_build_object('opening_minor',opening::text,'incoming_minor',incoming::text,'outgoing_minor',outgoing::text,
+ SELECT json_build_object('reported_at',statement_timestamp(),'opening_minor',opening::text,'incoming_minor',incoming::text,'outgoing_minor',outgoing::text,
  'closing_minor',(opening+incoming-outgoing)::text,
  'parties',coalesce((SELECT json_agg(json_build_object('party',party,'debt_minor',debt::text,'receivable_minor',receivable::text) ORDER BY party)
  FROM parties WHERE debt<>0 OR receivable<>0),'[]'),

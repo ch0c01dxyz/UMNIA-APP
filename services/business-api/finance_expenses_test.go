@@ -212,6 +212,19 @@ func TestFinanceDeficit(t *testing.T) {
 	post("expense", "7000", "-7000", "", 409)
 	check("-7000", "0", "0", "-7000")
 	capital := post("capital", "8000", "", "", 201)
+	party = "Tanpa nama (saldo lama)"
+	post("borrow", "100", "", "", 400)
+	party = ""
+	post("borrow", "100", "", "", 400)
+	post("lend", "100", "", "", 400)
+	legacyKey, _ := uuidNew()
+	if _, err := env.boot.Exec("INSERT INTO finance_expenses(workspace_id,recorded_by,request_key,kind,reason,amount_minor) SELECT workspace_id,recorded_by,$2,'borrow','Old',100 FROM finance_expenses WHERE workspace_id=$1 LIMIT 1", env.wsA, legacyKey); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := doDraftReq(t, env.srv, "POST", path+"expenses", env.ownerToken, []string{legacyKey}, map[string]string{"kind": "borrow", "amount_minor": "100", "reason": "Old"}); c != 200 {
+		t.Fatal(c)
+	}
+	post("repay", "100", "", "", 201)
 	party = "A"
 	loan := post("borrow", "3000", "", "", 201)
 	party = "B"
@@ -243,7 +256,7 @@ func TestFinanceDeficit(t *testing.T) {
 		party = "B"
 		post("borrow", "4000", "", "", 201)
 		snap := call(env.wsA, "finance.basic", "export", env.ownerToken, "", nil, 200)
-		if _, err := env.boot.Exec("DELETE FROM finance_expenses WHERE workspace_id=$1 AND kind='repay'", env.wsA); err != nil {
+		if _, err := env.boot.Exec("DELETE FROM finance_expenses WHERE workspace_id=$1 AND kind='repay' AND party='A'", env.wsA); err != nil {
 			t.Fatal(err)
 		}
 		party = "A"

@@ -56,6 +56,9 @@ type archiveBudget struct{ bytes, rows int }
 func archiveRead(ctx context.Context, tx *sql.Tx, ws, table string, s archiveSchema, b *archiveBudget) (archiveTable, error) {
 	t := archiveTable{Name: table, Schema: s.hash, Rows: []json.RawMessage{}}
 	order := strings.Join(s.keys, ",")
+	if table == "finance_expenses" {
+		order = "reverses_id NULLS FIRST,id"
+	}
 	if table == "inventory_movements" {
 		order = "recorded_at,id"
 	}
@@ -185,7 +188,14 @@ type archivePlanned struct {
 func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, blob []byte) (archiveReport, error) {
 	report := archiveReport{Details: []archiveDetail{}, Records: []archiveRecord{}}
 	var archived []archiveTable
-	if json.Unmarshal(blob, &archived) != nil || len(archived) != len(tables) {
+	if json.Unmarshal(blob, &archived) != nil {
+		return report, errArchiveSchema
+	}
+	// Signed snapshots before migration 032 end at deposit adjustments.
+	if len(archived)+1 == len(tables) && tables[len(archived)] == "finance_expenses" {
+		tables = tables[:len(archived)]
+	}
+	if len(archived) != len(tables) {
 		return report, errArchiveSchema
 	}
 	var budget archiveBudget
@@ -337,6 +347,26 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			}
 			if _, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT archive_row"); err != nil {
 				return report, err
+			}
+		}
+	}
+	// Check the merged state, not intermediate rows restored in primary key order.
+	if !conflict && slices.Contains(tables, "finance_expenses") {
+		newActivity := slices.ContainsFunc(additions, func(a extra) bool {
+			return a.name == "finance_expenses" || a.name == "rental_payments" || a.name == "rental_payment_reversals"
+		})
+		var invalid bool
+		if err := tx.QueryRowContext(ctx, cashBalances+" SELECT debt<0 OR receivable<0 OR ($2 AND cash<0) FROM balances", ws, newActivity).Scan(&invalid); err != nil {
+			return report, err
+		}
+		if invalid {
+			for i := range planned {
+				p := &planned[i]
+				name := tables[p.table]
+				if p.status == "missing" && (name == "finance_expenses" || name == "rental_payments" || name == "rental_payment_reversals") {
+					p.status = "conflict"
+					p.reason = "Gabungan transaksi membuat saldo kas, utang atau piutang negatif"
+				}
 			}
 		}
 	}

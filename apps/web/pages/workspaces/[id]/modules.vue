@@ -254,6 +254,7 @@ async function activate(id: ActivationModule) {
                   </p>
                   <NuxtLink v-if="card.installation.status === 'active' && id === 'rental.basic' && owner" class="settings-link" :to="`/workspaces/${wsId}/rental-settings`">Atur denda persewaan</NuxtLink>
                   <NuxtLink v-if="card.installation.status === 'active' && id === 'finance.basic'" class="settings-link" :to="`/workspaces/${wsId}/payment-summary`">Lihat catatan pembayaran</NuxtLink>
+                  <NuxtLink v-if="owner && card.installation.status === 'active' && id === 'finance.basic'" class="settings-link" :to="`/workspaces/${wsId}/finance`">Laba rugi &amp; pengeluaran</NuxtLink>
                   <NuxtLink v-if="card.installation.status === 'active' && id === 'inventory.basic'" class="settings-link" :to="`/workspaces/${wsId}/inventory`">Kelola stok barang</NuxtLink>
                   <template v-if="card.installation.status === 'inactive'">
                     <p :id="card.activationError ? undefined : `status-${id}`" tabindex="-1" role="status">

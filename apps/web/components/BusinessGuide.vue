@@ -54,7 +54,7 @@ function clear() {
       <p>Coba kata yang lebih singkat, misalnya “sewa”, atau pilih semua bagian.</p>
       <button class="btn btn-secondary" type="button" @click="clear">Tampilkan semua topik</button>
     </div>
-    <details v-for="g in matches" :key="g.title" class="topic" :open="matches.length === 1">
+    <details v-for="g in matches" :key="g.title" class="topic" :open="!!group || matches.length === 1">
       <summary>
         <span>{{ g.group }}</span>
         <strong>{{ g.title }}</strong>

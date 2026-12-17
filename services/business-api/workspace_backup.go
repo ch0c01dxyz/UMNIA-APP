@@ -28,7 +28,7 @@ var errArchiveSchema = errors.New("workspace backup coverage incomplete")
 var archiveGroups = map[string][]string{
 	"core.data":        strings.Fields("parties catalog_items"),
 	"rental.basic":     strings.Fields("physical_assets price_versions rental_contracts rental_agreed_prices rental_holds rental_late_fee_settings asset_component_rosters rental_custody rental_custody_sets rental_fixed_fee_snapshots rental_component_receipts rental_component_receipt_items rental_damage_assessments rental_exchanges"),
-	"finance.basic":    strings.Fields("rental_payment_proposals rental_payments rental_payment_reversal_proposals rental_payment_reversals customer_deposit_adjustments"),
+	"finance.basic":    strings.Fields("rental_payment_proposals rental_payments rental_payment_reversal_proposals rental_payment_reversals customer_deposit_adjustments finance_expenses"),
 	"inventory.basic":  strings.Fields("inventory_items inventory_movements"),
 	"finance.advanced": strings.Fields(""),
 	"spa.standard":     strings.Fields(""),

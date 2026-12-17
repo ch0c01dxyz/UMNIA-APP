@@ -6,9 +6,11 @@ import type { SessionState } from '~/plugins/session.client'
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  readonly projectedBalance?: string
+  constructor(status: number, message: string, projectedBalance?: string) {
     super(message.replace(/\bworkspace\b/gi, 'usaha'))
     this.status = status
+    this.projectedBalance = projectedBalance
   }
 }
 
@@ -22,7 +24,7 @@ export function resolveLoginTarget(raw: string | null | undefined): string {
   if (!raw || typeof raw !== 'string') return fallback
   if (raw.includes('\\') || raw.includes('%') || !raw.startsWith('/')) return fallback
   // Match these continuations before legacy routes strip the query.
-  const querylessTarget = raw.match(/^\/workspaces\/([0-9a-fA-F-]{36})\/(?:payment-summary|rental-settings|ai-sandbox|simulation|subscriptions)$/)
+  const querylessTarget = raw.match(/^\/workspaces\/([0-9a-fA-F-]{36})\/(?:payment-summary|finance|rental-settings|ai-sandbox|simulation|subscriptions)$/)
   if (querylessTarget && UUID_RE.test(querylessTarget[1])) return raw
   let path = raw
   let query = ''
@@ -67,12 +69,13 @@ export function redirectToLogin(session: SessionState, currentPath: string): voi
 export async function apiFetch<T>(
   session: SessionState | null,
   path: string,
-  opts: { method?: 'GET' | 'POST' | 'PUT', body?: unknown, idempotencyKey?: string } = {}
+  opts: { method?: 'GET' | 'POST' | 'PUT', body?: unknown, idempotencyKey?: string, approvedBalance?: string } = {}
 ): Promise<{ status: number, data: T }> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (session?.token.value) headers.Authorization = `Bearer ${session.token.value}`
   // Kunci idempotency hanya untuk panggilan yang memintanya secara
   // eksplisit (F2-UI-03); pemanggil lama tidak mengirim header ini.
+  if (opts.approvedBalance) headers['X-Approved-Balance'] = opts.approvedBalance
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey
   let res: Response
   try {
@@ -96,7 +99,8 @@ export async function apiFetch<T>(
       typeof (data as { error: unknown }).error === 'string'
       ? (data as { error: string }).error
       : 'Terjadi kesalahan. Coba lagi.'
-    throw new ApiError(res.status, message)
+    const balance = data && typeof data === 'object' && 'projected_balance' in data ? data.projected_balance : null
+    throw new ApiError(res.status, message, typeof balance === 'string' && /^-[1-9][0-9]*$/.test(balance) ? balance : undefined)
   }
   return { status: res.status, data: data as T }
 }

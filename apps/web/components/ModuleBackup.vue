@@ -17,14 +17,14 @@ const tableLabels: Record<string, string> = {
   rental_component_receipts: 'Penerimaan kembali', rental_component_receipt_items: 'Kelengkapan yang kembali',
   rental_damage_assessments: 'Penilaian kerusakan', rental_exchanges: 'Penukaran barang',
   rental_payment_proposals: 'Pengajuan pembayaran', rental_payments: 'Pembayaran', rental_payment_reversal_proposals: 'Pengajuan koreksi pembayaran',
-  rental_payment_reversals: 'Koreksi pembayaran', customer_deposit_adjustments: 'Koreksi deposit',
+  rental_payment_reversals: 'Koreksi pembayaran', customer_deposit_adjustments: 'Koreksi deposit', finance_expenses: 'Pengeluaran dan koreksi',
   inventory_items: 'Barang persediaan', inventory_movements: 'Pergerakan stok'
 }
 const scopeHints: Record<string, string> = {
   'core.data': 'Mencakup pelanggan dan katalog barang.',
   'inventory.basic': 'Mencakup pergerakan stok serta data pelanggan dan barang yang terkait.',
   'rental.basic': 'Mencakup sewa, unit, tarif, serah terima, serta data pelanggan dan barang.',
-  'finance.basic': 'Mencakup pembayaran, koreksi deposit, serta data sewa, pelanggan, dan barang yang terkait.',
+  'finance.basic': 'Mencakup pembayaran, pengeluaran, koreksi deposit, serta data sewa, pelanggan, dan barang yang terkait.',
   'all.data': 'Mencakup data usaha lintas modul dalam satu workspace. Akun masuk, hak akses staf, dan pengaktifan modul dikelola terpisah.'
 }
 const statuses = { missing: 'Belum ada', unchanged: 'Sudah sama', conflict: 'Berbeda' }

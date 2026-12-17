@@ -17,6 +17,7 @@ import (
 const (
 	chatRental  = "Kontrak sewa"
 	chatFinance = "Ringkasan pembayaran"
+	chatProfit  = "Laba rugi bulan ini"
 	chatStock   = "Stok barang"
 	chatFees    = "Pengaturan denda"
 )
@@ -54,6 +55,14 @@ func (s *server) chatSources(ctx context.Context, tx *sql.Tx, ws, subject string
 			}
 		case "finance.basic":
 			sources = append(sources, chatFinance)
+			// Use the same owner, permissions and entitlement predicate as expense RLS.
+			var canReadProfit bool
+			if err := tx.QueryRowContext(ctx, "SELECT app.can_adjust_deposit($1)", ws).Scan(&canReadProfit); err != nil {
+				return nil, err
+			}
+			if canReadProfit {
+				sources = append(sources, chatProfit)
+			}
 		case "inventory.basic":
 			sources = append(sources, chatStock)
 		}
@@ -99,6 +108,38 @@ func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRo
 		result = append(result, v)
 	}
 	return result, rows.Err()
+}
+
+var profitQuestion = regexp.MustCompile(`(?i)\b(?:laba|keuntungan|untung|profit|rugi|merugi|kerugian|minus|defisit|tekor|impas|pengeluaran|biaya|keuangan|pendapatan|pemasukan|hasil usaha|boncos)\b`)
+
+// Only the three signed totals can leave the business API. Expense notes stay local.
+func monthlyChatProfit(ctx context.Context, tx *sql.Tx, ws string) (map[string]string, error) {
+	var month string
+	if err := tx.QueryRowContext(ctx, "SELECT to_char(now() AT TIME ZONE 'Asia/Jakarta','YYYY-MM')").Scan(&month); err != nil {
+		return nil, err
+	}
+	raw, err := readMonthlyResult(tx, ws, month, 1)
+	if err != nil {
+		return nil, err
+	}
+	var totals struct {
+		Income  string `json:"income_minor"`
+		Expense string `json:"expense_minor"`
+		Net     string `json:"net_minor"`
+	}
+	if err := json.Unmarshal(raw, &totals); err != nil {
+		return nil, err
+	}
+	status := "Laba"
+	if totals.Net == "0" {
+		status = "Impas"
+	} else if strings.HasPrefix(totals.Net, "-") {
+		status = "Rugi"
+	}
+	return map[string]string{
+		"bulan_WIB": month, "status": status, "penerimaan_sewa_IDR": totals.Income,
+		"pengeluaran_bersih_IDR": totals.Expense, "hasil_bersih_IDR": totals.Net,
+	}, nil
 }
 
 func chatFacts(ctx context.Context, tx *sql.Tx, ws string, sources []string) (map[string]any, error) {
@@ -314,6 +355,13 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeChatAccessError(w, err)
 		return
 	}
+	if slices.Contains(sources, chatProfit) && (profitQuestion.MatchString(input.Message) || slices.ContainsFunc(input.History, profitQuestion.MatchString)) {
+		facts[chatProfit], err = monthlyChatProfit(ctx, tx, ws)
+		if err != nil {
+			writeChatAccessError(w, err)
+			return
+		}
+	}
 	var rentals []chatRentalRow
 	if slices.Contains(sources, chatRental) {
 		rentals, err = readChatRentals(ctx, tx, ws)
@@ -339,6 +387,9 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana. Untuk pertanyaan sewa, jelaskan status, periode dan harga yang tersedia. Nomor kontrak dalam rincian merujuk ke nomor baris tabel yang ditampilkan bersama jawaban. Nama penyewa dan barang ditampilkan di tabel. Jumlah kontrak mencakup semua status. Sebut sedang disewa hanya untuk barang yang sudah diserahkan dan belum kembali. Nilai kosong berarti harga belum disepakati. Hanya data berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw) + proposalInstruction}}
+	if _, ok := facts[chatProfit]; ok {
+		messages[0]["content"] += " Untuk laba rugi, sebutkan bulan WIB dan jelaskan penerimaan sewa terkonfirmasi dikurangi pengeluaran bersih setelah koreksi. Kembalian, deposit dan tagihan belum dibayar tidak dihitung. Jika rugi, jelaskan selisihnya dan sarankan pemeriksaan pembayaran, biaya dan koreksi melalui Fitur → Keuangan Sederhana → Laba rugi & pengeluaran. Jangan menebak penyebab atau jenis biaya dari total saja."
+	}
 	kind := explicitChatAction(input.Message)
 	if kind != "" {
 		input.History = nil

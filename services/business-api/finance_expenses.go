@@ -1,0 +1,208 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+func (s *server) expenseTx(w http.ResponseWriter, r *http.Request) (*sql.Tx, string, string) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	actor, ok := s.authedSubject(w, r)
+	if !ok || !s.requireDB(w) {
+		return nil, "", ""
+	}
+	ws := strings.ToLower(r.PathValue("id"))
+	if !isValidUUID(ws) {
+		writeError(w, 400, "Usaha tidak valid.")
+		return nil, "", ""
+	}
+	tx, _, ok := s.paymentOpenTx(w, actor, ws)
+	if !ok {
+		return nil, "", ""
+	}
+	if !requirePaymentOwner(w, tx, ws, actor) {
+		tx.Rollback()
+		return nil, "", ""
+	}
+	return tx, ws, actor
+}
+
+func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
+	key, ok := paymentKey(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Kind            string `json:"kind"`
+		ApprovedBalance string `json:"approved_balance"`
+		Amount          string `json:"amount_minor"`
+		Reason          string `json:"reason"`
+		Reverses        string `json:"reverses_id"`
+	}
+	if !isValidUUID(key) || r.URL.RawQuery != "" || decodeStrictJSON(w, r, &in) != nil {
+		writeError(w, 400, "Permintaan pengeluaran tidak valid.")
+		return
+	}
+	if in.Kind == "" {
+		in.Kind = "expense"
+	}
+	switch in.Kind {
+	case "expense", "capital", "borrow", "repay", "lend", "collect":
+	default:
+		writeError(w, 400, "Jenis transaksi tidak valid.")
+		return
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	in.Reverses = strings.ToLower(in.Reverses)
+	amount, err := strconv.ParseInt(in.Amount, 10, 64)
+	if in.Reason == "" || utf8.RuneCountInString(in.Reason) > 300 || strings.ContainsRune(in.Reason, 0) ||
+		(in.Reverses == "" && (err != nil || amount <= 0 || strconv.FormatInt(amount, 10) != in.Amount)) ||
+		(in.Reverses != "" && (!isValidUUID(in.Reverses) || in.Amount != "")) {
+		writeError(w, 400, "Isi keterangan dan nominal rupiah bulat positif atau pilih catatan yang perlu dikoreksi.")
+		return
+	}
+	tx, ws, actor := s.expenseTx(w, r)
+	if tx == nil {
+		return
+	}
+	defer tx.Rollback()
+	var id, priorAmount, priorReason, priorTarget, priorKind, priorApproval string
+	err = tx.QueryRow(`SELECT id,coalesce(amount_minor::text,''),reason,coalesce(reverses_id::text,''),kind,coalesce(approved_balance::text,'') FROM finance_expenses
+ WHERE workspace_id=$1 AND request_key=$2`, ws, key).Scan(&id, &priorAmount, &priorReason, &priorTarget, &priorKind, &priorApproval)
+	status := 200
+	if err == nil {
+		if priorAmount != in.Amount || priorReason != in.Reason || priorTarget != in.Reverses || priorKind != in.Kind || priorApproval != in.ApprovedBalance {
+			writeError(w, 409, "Permintaan ini sudah digunakan untuk catatan lain.")
+			return
+		}
+	} else if errors.Is(err, sql.ErrNoRows) {
+		// The workspace lock serializes the check and insert with payments and other expenses.
+		var projected string
+		var valid bool
+		err = tx.QueryRow(cashBalances+`
+		SELECT (cash + sign*value*CASE WHEN $2 IN ('expense','repay','lend') THEN -1 ELSE 1 END)::text,
+		debt + sign*value*CASE $2 WHEN 'borrow' THEN 1 WHEN 'repay' THEN -1 ELSE 0 END >=0
+		AND receivable + sign*value*CASE $2 WHEN 'lend' THEN 1 WHEN 'collect' THEN -1 ELSE 0 END >=0
+		FROM balances CROSS JOIN (
+		  SELECT 1 AS sign,$3::numeric AS value WHERE $4=''
+		  UNION ALL SELECT -1,amount_minor FROM finance_expenses
+		  WHERE workspace_id=$1 AND id=nullif($4,'')::uuid AND kind=$2 AND reverses_id IS NULL
+		  AND NOT EXISTS(SELECT FROM finance_expenses WHERE workspace_id=$1 AND reverses_id=nullif($4,'')::uuid)
+		) movement`, ws, in.Kind, strconv.FormatInt(amount, 10), in.Reverses).Scan(&projected, &valid)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !valid {
+			writeError(w, 409, "Periksa catatan asal dan sisa utang atau piutang.")
+			return
+		}
+		if err != nil {
+			writeError(w, 500, "Saldo tidak dapat diperiksa.")
+			return
+		}
+		outgoing := in.Kind == "expense" || in.Kind == "repay" || in.Kind == "lend"
+		if outgoing == (in.Reverses == "") && strings.HasPrefix(projected, "-") {
+			if in.ApprovedBalance != projected {
+				writeError(w, 409, "Kas akan defisit. Muat ulang laporan dan setujui saldo terbaru.")
+				return
+			}
+		} else if in.ApprovedBalance != "" {
+			writeError(w, 409, "Saldo berubah. Muat ulang laporan.")
+			return
+		}
+		status = 201
+		action := "expense_recorded"
+		if in.Reverses != "" {
+			action = "expense_reversed"
+		}
+		if in.Kind != "expense" {
+			action = "financing_recorded"
+			if in.Reverses != "" {
+				action = "financing_reversed"
+			}
+		}
+		err = tx.QueryRow(`INSERT INTO finance_expenses(workspace_id,request_key,recorded_by,reason,amount_minor,reverses_id,kind,approved_balance)
+ SELECT $1,$2,$3,$4,nullif($5,'')::bigint,nullif($6,'')::uuid,$7,nullif($8,'')::numeric
+ WHERE $6='' OR EXISTS(SELECT FROM finance_expenses WHERE workspace_id=$1 AND id=nullif($6,'')::uuid AND reverses_id IS NULL)
+ ON CONFLICT DO NOTHING RETURNING id`, ws, key, actor, in.Reason, in.Amount, in.Reverses, in.Kind, in.ApprovedBalance).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, 409, "Pengeluaran tidak ditemukan atau sudah dikoreksi.")
+			return
+		}
+		if err == nil {
+			err = writeBusinessAudit(tx, ws, actor, action, "finance_expense", id, `{"currency":"IDR"}`)
+		}
+	}
+	if err != nil || tx.Commit() != nil {
+		writeError(w, 500, "Pengeluaran belum dapat disimpan.")
+		return
+	}
+	writeJSON(w, status, map[string]string{"id": id})
+}
+
+// Apply corrections in their posting month. Earlier reports keep their original amounts.
+func (s *server) handleFinanceResults(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	month := q.Get("month")
+	page, err := strconv.Atoi(q.Get("page"))
+	_, dateErr := time.Parse("2006-01", month)
+	if err != nil || dateErr != nil || month[:4] == "0000" || page < 1 || page > 1000000 || r.URL.RawQuery != "month="+month+"&page="+strconv.Itoa(page) {
+		writeError(w, 400, "Pilih bulan dan halaman yang valid.")
+		return
+	}
+	tx, ws, _ := s.expenseTx(w, r)
+	if tx == nil {
+		return
+	}
+	defer tx.Rollback()
+	result, err := readMonthlyResult(tx, ws, month, page)
+	if err != nil || tx.Commit() != nil {
+		writeError(w, 500, "Laporan belum dapat dimuat.")
+		return
+	}
+	writeJSON(w, 200, result)
+}
+
+// Tracked operating funds exclude customer deposits and change. Financing changes
+// current funds and principal balances independently of the monthly result.
+const cashBalances = `WITH active_entries AS (
+ SELECT e.kind,e.amount_minor FROM finance_expenses e WHERE e.workspace_id=$1 AND e.reverses_id IS NULL
+ AND NOT EXISTS (SELECT FROM finance_expenses x WHERE x.workspace_id=e.workspace_id AND x.reverses_id=e.id)
+), balances AS (
+ SELECT coalesce((SELECT sum(p.amount_minor) FROM rental_payments p WHERE p.workspace_id=$1 AND p.currency='IDR'
+ AND NOT EXISTS(SELECT FROM rental_payment_reversals r WHERE r.workspace_id=p.workspace_id AND r.payment_id=p.id)),0)
+ + coalesce(sum(CASE WHEN kind IN ('expense','repay','lend') THEN -amount_minor ELSE amount_minor END),0) cash,
+ coalesce(sum(CASE kind WHEN 'borrow' THEN amount_minor WHEN 'repay' THEN -amount_minor ELSE 0 END),0) debt,
+ coalesce(sum(CASE kind WHEN 'lend' THEN amount_minor WHEN 'collect' THEN -amount_minor ELSE 0 END),0) receivable
+ FROM active_entries
+)`
+
+func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage, error) {
+	var result json.RawMessage
+	err := tx.QueryRow(cashBalances+`, bounds AS (
+ SELECT $2::date::timestamp AT TIME ZONE 'Asia/Jakarta' AS lo,
+ ($2::date + interval '1 month') AT TIME ZONE 'Asia/Jakarta' AS hi
+ ), receipts AS (
+ SELECT p.amount_minor AS amount FROM rental_payments p,bounds
+ WHERE p.workspace_id=$1 AND p.currency='IDR' AND p.approved_at>=lo AND p.approved_at<hi
+ UNION ALL
+ SELECT -p.amount_minor FROM rental_payment_reversals r JOIN rental_payments p ON p.workspace_id=r.workspace_id AND p.id=r.payment_id,bounds
+ WHERE r.workspace_id=$1 AND p.currency='IDR' AND r.approved_at>=lo AND r.approved_at<hi
+ ), costs AS (
+ SELECT e.id,e.kind,e.reason,e.recorded_at,e.reverses_id,original.recorded_at AS original_at,original.reason AS original_reason,coalesce(e.amount_minor,-original.amount_minor) AS amount
+ FROM finance_expenses e LEFT JOIN finance_expenses original ON original.workspace_id=e.workspace_id AND original.id=e.reverses_id,bounds
+ WHERE e.workspace_id=$1 AND e.recorded_at>=lo AND e.recorded_at<hi
+ ), totals AS (
+ SELECT coalesce((SELECT sum(amount) FROM receipts),0) income,coalesce(sum(amount) FILTER (WHERE kind='expense'),0) expense,count(*) entries FROM costs
+ ), detail AS (
+ SELECT c.id,c.kind,c.reason,c.original_at,c.original_reason,c.recorded_at,c.reverses_id,c.amount::text amount_minor,
+ EXISTS(SELECT FROM finance_expenses x WHERE x.workspace_id=$1 AND x.reverses_id=c.id) reversed
+ FROM costs c ORDER BY c.recorded_at DESC,c.id DESC LIMIT 20 OFFSET $3
+ )
+ SELECT json_build_object('income_minor',income::text,'expense_minor',expense::text,'net_minor',(income-expense)::text,
+ 'cash_minor',cash::text,'debt_minor',debt::text,'receivable_minor',receivable::text,'entries',entries,'records',coalesce((SELECT json_agg(detail ORDER BY recorded_at DESC,id DESC) FROM detail),'[]')) FROM totals CROSS JOIN balances`, ws, month+"-01", (page-1)*20).Scan(&result)
+	return result, err
+}

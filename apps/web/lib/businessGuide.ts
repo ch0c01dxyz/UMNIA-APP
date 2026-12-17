@@ -152,6 +152,20 @@ export const guides: Guide[] = [
     sample: ['POST rental/contracts/{draft_id}/damage-assessment', '{"amount_minor":75000,"reason":"Penggantian tutup lensa yang retak"}','{"amount_minor":75000,"reason":"Penggantian tutup lensa yang retak"}']
   },
   {
+    group: 'Keuangan', title: 'Laba rugi dan pengeluaran', menu: 'Fitur → Keuangan Sederhana → Laba rugi & pengeluaran',
+    steps: [
+      'Sebagai Pemilik, pilih bulan laporan. Penerimaan mencakup pembayaran sewa dalam rupiah setelah koreksi. Deposit dan kembalian tidak menambah penerimaan.',
+      'Pilih jenis transaksi. Masukkan jumlah positif dan keterangan. Pilih Periksa dulu. Jika kas akan defisit, periksa jumlahnya dan centang persetujuan sebelum Simpan. Tanggal pencatatan mengikuti waktu Jakarta saat disimpan.',
+      'Untuk membatalkan biaya yang keliru, pilih Koreksi pada baris asal dan tulis alasannya. Nominal lama tetap terlihat. Jika perlu, catat biaya yang benar secara terpisah.'
+    ],
+    check: 'Laba berbasis kas adalah penerimaan dikurangi pengeluaran bersih. Koreksi memengaruhi bulan saat disimpan. Dana awal dicatat sebagai Modal masuk. Pokok utang dan piutang pinjaman dihitung terpisah dari laba. Tanyakan kepada Asisten AI mengapa usaha rugi untuk meninjau bulan berjalan.',
+    endpoints: [
+      ['GET finance/results?month=2026-12&page=1','Pilih tahun-bulan dan halaman mulai dari 1. Maksimal 20 catatan per halaman. income_minor, expense_minor dan net_minor mencakup seluruh bulan. cash_minor, debt_minor dan receivable_minor adalah saldo terkini.'],
+      ['POST finance/expenses','Kirim Idempotency-Key berupa UUID. Gunakan kembali kunci yang sama saat mencoba ulang. Gunakan kind expense, capital, borrow, repay, lend atau collect. Untuk pengurangan kas yang menghasilkan defisit, sertakan approved_balance berupa teks saldo negatif yang disetujui Pemilik. Sertakan reason dan salah satu dari amount_minor (teks rupiah bulat positif) atau reverses_id (UUID pengeluaran asal).']
+    ],
+    sample: ['POST finance/expenses','{"amount_minor":"25000","reason":"Ongkos kirim"}','{"id":"<UUID>"}']
+  },
+  {
     group: 'Keuangan', title: 'Pembayaran, persetujuan dan deposit', menu: 'Draf sewa → Pembayaran → Ringkasan pembayaran',
     steps: [
       'Cocokkan pelanggan, tagihan tersisa dan uang diterima. Pilih tunai atau transfer. Untuk tagihan Rp20.000,00 yang dibayar tunai Rp40.000,00, tentukan apakah selisih Rp20.000,00 menjadi kembalian atau deposit. Kelebihan transfer menjadi deposit.',
@@ -164,7 +178,7 @@ export const guides: Guide[] = [
       ['POST rental/contracts/{draft_id}/payment-proposals','Kirim amount_minor, currency, method dan reference. Cantumkan tendered_minor serta excess_action berupa change atau deposit untuk kelebihan bayar.'],
       ['POST rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals','Pemilik mengirim {} untuk menyetujui.'],
       ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals','Koreksi pencatatan dengan reason. Tidak mengirim dana ke pelanggan.'],
-      ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals/{proposal_id}/approvals','Persetujuan koreksi oleh Pemilik dengan {}.'],
+      ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals/{proposal_id}/approvals','Pemilik mengirim {}. Jika respons 409 berisi projected_balance negatif, tampilkan defisit dan minta persetujuan Pemilik. Setelah disetujui, kirim ulang dengan header X-Approved-Balance sesuai nilai tersebut.'],
       ['POST customers/{customer}/deposit-adjustments','Kirim direction berupa credit atau debit, amount_minor dan reason.'],
       ['GET finance/summary','Baca currencies untuk ringkasan per mata uang.']
     ],

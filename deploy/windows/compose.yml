@@ -203,6 +203,7 @@ services:
       - /migrations/032_finance_expenses.sql
       - /migrations/033_finance_parties.sql
       - /migrations/034_finance_due_dates.sql
+      - /migrations/035_finance_budgets.sql
     depends_on:
       postgres-business:
         condition: service_healthy

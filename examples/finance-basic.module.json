@@ -47,7 +47,8 @@
       "rental_payment_reversal_proposals",
       "rental_payment_reversals",
       "customer_deposit_adjustments",
-      "finance_expenses"
+      "finance_expenses",
+      "finance_budgets"
     ]
   }
 }

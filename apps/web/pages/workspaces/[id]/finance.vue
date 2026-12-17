@@ -10,10 +10,19 @@ const types = {
   repay: 'Bayar pokok utang', lend: 'Berikan pinjaman', collect: 'Terima pelunasan piutang'
 }
 type Kind = keyof typeof types
-interface Entry { due_date: string | null, party: string, kind: Kind, original_at: string | null, original_reason: string | null, id: string, reason: string, amount_minor: string, recorded_at: string, reversed: boolean, reverses_id: string | null }
+const categories: Record<string, string> = {
+  supplies: 'Perlengkapan', transport: 'Transportasi dan pengiriman', utilities: 'Listrik, air dan internet',
+  maintenance: 'Perawatan', rent: 'Sewa tempat', wages: 'Upah', marketing: 'Promosi', other: 'Lainnya'
+}
+const categoryName = (code: string) => categories[code] || 'Belum dikategorikan'
+interface Entry { category: string, due_date: string | null, party: string, kind: Kind, original_at: string | null, original_reason: string | null, id: string, reason: string, amount_minor: string, recorded_at: string, reversed: boolean, reverses_id: string | null }
 interface Party { party: string, debt_minor: string, receivable_minor: string }
 interface Due { id: string, party: string, kind: 'borrow' | 'lend', due_date: string, recorded_at: string, remaining_minor: string, days_left: number }
 interface Report {
+  categories: { code: string, spent_minor: string }[]
+  budget_revision: number
+  budget_minor: string
+  available_minor: string | null
   schedule: Due[]
   trend: {month: string, change_minor: string}[]
   reported_at: string
@@ -32,6 +41,9 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const notice = ref('')
+const category = ref('')
+const budget = ref('')
+const editingBudget = ref(false)
 const amount = ref('')
 const reason = ref('')
 const kind = ref<Kind>('expense')
@@ -65,6 +77,7 @@ function reset() {
   review.value = false
   approved.value = false
   kind.value = 'expense'
+  category.value = ''
   dueDate.value = ''
   party.value = null
   amount.value = reason.value = key = ''
@@ -72,6 +85,8 @@ function reset() {
 async function load(n = 1) {
   const seq = ++generation
   error.value = ''
+  editingBudget.value = false
+  budget.value = ''
   result.value = null
   page.value = n
   duePage.value = partyPage.value = 1
@@ -92,6 +107,7 @@ function correct(row: Entry) {
   target.value = row
   kind.value = row.kind
   party.value = row.party
+  category.value = row.category
   notice.value = error.value = ''
   form.value?.focus()
 }
@@ -104,6 +120,7 @@ function prepare() {
     error.value = 'Isi nama pemberi atau penerima pinjaman.'
     return
   }
+  if (editingBudget.value) return
   if (!reason.value.trim() || (!target.value && !/^[1-9]\d{0,17}$/.test(amount.value))) {
     error.value = 'Isi keterangan dan nominal rupiah bulat lebih dari nol.'
     return
@@ -120,7 +137,7 @@ async function save() {
   try {
     const { data } = await apiFetch<{id:string}>(session, path + 'expenses', {
       method: 'POST', idempotencyKey: key,
-      body: { kind: kind.value, ...(dueDate.value ? { due_date: dueDate.value } : {}), party: financing.value ? party.value : '', ...(needsApproval.value ? { approved_balance: String(projected.value) } : {}), reason: reason.value.trim(), ...(target.value ? { reverses_id: target.value.id } : { amount_minor: amount.value }) }
+      body: { kind: kind.value, ...(kind.value === 'expense' && !target.value ? { category: category.value } : {}), ...(dueDate.value ? { due_date: dueDate.value } : {}), party: financing.value ? party.value : '', ...(needsApproval.value ? { approved_balance: String(projected.value) } : {}), reason: reason.value.trim(), ...(target.value ? { reverses_id: target.value.id } : { amount_minor: amount.value }) }
     })
     if (!data?.id) throw new Error()
     if (seq !== generation) return
@@ -136,6 +153,30 @@ async function save() {
       return
     }
     if (seq === generation) error.value = e instanceof ApiError && e.status < 500 ? e.message : 'Penyimpanan belum terkonfirmasi. Tekan Simpan lagi untuk memeriksa tanpa mencatat dua kali.'
+  } finally {
+    saving.value = false
+  }
+}
+async function saveBudget() {
+  const r = result.value
+  if (!r || saving.value || review.value || target.value || !/^(0|[1-9][0-9]{0,17})$/.test(budget.value)) return
+  const seq = generation
+  saving.value = true
+  error.value = notice.value = ''
+  try {
+    await apiFetch(session, path + 'budgets', {
+      method: 'POST', idempotencyKey: crypto.randomUUID(),
+      body: { month: month.value, revision: r.budget_revision, amount_minor: budget.value }
+    })
+    if (seq !== generation) return
+    notice.value = budget.value === '0' ? 'Anggaran dinonaktifkan.' : 'Anggaran tersimpan.'
+    await load()
+  } catch (e) {
+    if (seq !== generation) return
+    if (e instanceof ApiError && e.status === 409) {
+      await load()
+      error.value = 'Anggaran telah berubah. Periksa nilai terbaru sebelum mengedit lagi.'
+    } else error.value = 'Anggaran belum terkonfirmasi. Perbarui laporan untuk memeriksa.'
   } finally {
     saving.value = false
   }
@@ -158,6 +199,8 @@ async function download() {
       [period, 'Penerimaan sewa', '', r.income_minor], [period, 'Pengeluaran bersih', '', r.expense_minor],
       [period, 'Laba atau rugi', '', r.net_minor],
       [now, 'Kas saat ini', '', r.cash_minor], [now, 'Total utang', '', r.debt_minor], [now, 'Total piutang', '', r.receivable_minor],
+      ...(r.available_minor === null ? [] : [[period, 'Anggaran', '', r.budget_minor], [period, 'Sisa anggaran', '', r.available_minor]]),
+      ...r.categories.map(c => [period, 'Pengeluaran · ' + categoryName(c.code), '', c.spent_minor]),
       ...r.trend.map(t => [t.month, 'Perubahan kas bersih', '', t.change_minor]),
       ...r.schedule.map(d => [now, (d.kind === 'borrow' ? 'Utang' : 'Piutang') + ' jatuh tempo ' + calendar(d.due_date) + ' · ' + dueLabel(d.days_left), partyName(d.party), d.remaining_minor]),
       ...r.parties.flatMap(p => [[now, 'Utang', partyName(p.party), p.debt_minor], [now, 'Piutang', partyName(p.party), p.receivable_minor]])
@@ -182,7 +225,7 @@ onBeforeUnmount(() => { generation++ })
     <NuxtLink :to="'/workspaces/' + ws + '/modules'">← Fitur Usaha</NuxtLink>
     <header class="flex flex-wrap items-end justify-between gap-3">
       <div><p class="kicker">Keuangan Sederhana</p><h1>Laba rugi &amp; pengeluaran</h1></div>
-      <label>Bulan laporan<input v-model="month" type="month" required :disabled="saving || review || !!target" @change="notice = ''; load()"></label>
+      <label>Bulan laporan<input v-model="month" type="month" required :disabled="editingBudget || saving || review || !!target" @change="notice = ''; load()"></label>
     </header>
     <p class="muted">Pembayaran sewa yang dikonfirmasi dikurangi pengeluaran tercatat, dalam rupiah. Kembalian, deposit dan tagihan yang belum dibayar tidak dihitung. Koreksi masuk pada bulan pencatatan (WIB).</p>
     <p v-if="loading" role="status">Memuat laporan…</p>
@@ -197,6 +240,34 @@ onBeforeUnmount(() => { generation++ })
       </section>
       <p v-if="status === 'Rugi'" class="note error">Pengeluaran bersih melebihi penerimaan sebesar {{ money(result.net_minor.slice(1)) }}. Periksa pembayaran dan koreksi pada bulan ini.</p>
       <p v-if="result.expense_minor.startsWith('-') || result.income_minor.startsWith('-')" class="note">Nilai bersih negatif bisa terjadi ketika koreksi transaksi lama lebih besar daripada transaksi baru bulan ini.</p>
+      <section class="card" aria-label="Anggaran bulanan">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2>Anggaran · {{ monthName(month) }}</h2>
+          <button v-if="!editingBudget" class="btn btn-secondary" :disabled="saving || review || !!target" @click="budget = result.budget_minor === '0' ? '' : result.budget_minor; editingBudget = true">{{ result.available_minor === null ? 'Atur anggaran' : 'Ubah anggaran' }}</button>
+        </div>
+        <p v-if="result.available_minor === null" class="muted">Belum ada anggaran untuk bulan ini. Tetapkan batas pengeluaran agar Anda tahu kapan belanja melebihinya.</p>
+        <template v-else>
+          <p>Pengeluaran bersih {{ money(result.expense_minor) }} dari {{ money(result.budget_minor) }}</p>
+          <progress class="w-full accent-orange-500" aria-label="Anggaran terpakai" :max="Number(result.budget_minor)" :value="Math.max(0, Number(result.expense_minor))" />
+          <p v-if="result.available_minor.startsWith('-')" class="error" role="status">Melebihi anggaran sebesar {{ money(result.available_minor.slice(1)) }}. Anda tetap dapat mencatat transaksi.</p>
+          <b v-else>Sisa anggaran {{ money(result.available_minor) }}</b>
+        </template>
+        <form v-if="editingBudget" @submit.prevent="saveBudget">
+          <label>Anggaran pengeluaran (Rp)
+            <input v-model.trim="budget" inputmode="numeric" pattern="0|[1-9][0-9]{0,17}" maxlength="18" required :disabled="saving" placeholder="Contoh 1500000">
+            <small v-if="/^[1-9][0-9]*$/.test(budget)">{{ money(budget) }}</small>
+          </label>
+          <p class="muted">Masukkan 0 untuk menonaktifkan anggaran bulan ini. Anggaran tidak mengubah saldo kas.</p>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn" :disabled="saving">Simpan anggaran</button>
+            <button type="button" class="btn btn-secondary" :disabled="saving" @click="editingBudget = false">Batal</button>
+          </div>
+        </form>
+        <div v-for="c in result.categories" :key="c.code" class="flex flex-wrap justify-between gap-2">
+          <span>{{ categoryName(c.code) }}</span><b>{{ money(c.spent_minor) }}</b>
+        </div>
+        <p class="muted">Untuk meninjau bulan berjalan, buka <NuxtLink :to="'/workspaces/' + ws + '/ai-sandbox'">Asisten AI</NuxtLink> dan pilih “Tinjau kesehatan keuangan”.</p>
+      </section>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2>Arus kas bulan pilihan</h2>
         <button type="button" class="btn btn-secondary" @click="download">Unduh ringkasan Excel</button>
@@ -224,7 +295,7 @@ onBeforeUnmount(() => { generation++ })
       <section class="card" aria-label="Pengingat pembayaran">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2>Pengingat pembayaran</h2>
-          <button class="btn btn-secondary" :disabled="saving || review || !!target" @click="load(page)">Perbarui laporan</button>
+          <button class="btn btn-secondary" :disabled="editingBudget || saving || review || !!target" @click="load(page)">Perbarui laporan</button>
         </div>
         <p v-if="!result.schedule.length" class="muted">Belum ada pinjaman terbuka dengan tanggal jatuh tempo.</p>
         <template v-else>
@@ -262,6 +333,10 @@ onBeforeUnmount(() => { generation++ })
         <p v-if="target">Batalkan transaksi {{ types[target.kind] }} “{{ target.reason }}” sebesar {{ money(target.amount_minor) }} dari {{ date(target.recorded_at) }}. Jika nominal salah, catat kembali jumlah yang benar setelah koreksi.</p>
         <p class="muted">Disimpan dengan tanggal hari ini (WIB), termasuk ketika Anda melihat laporan bulan lain.</p>
         <label v-if="!target && !review">Jenis transaksi<select v-model="kind" @change="party = null; dueDate = ''" ><option v-for="(label, type) in types" :key="type" :value="type">{{ label }}</option></select></label>
+        <label v-if="kind === 'expense' && !target && !review">Kategori pengeluaran
+          <select v-model="category"><option value="">Belum dikategorikan</option><option v-for="(name, code) in categories" :key="code" :value="code">{{ name }}</option></select>
+        </label>
+        <p v-else-if="kind === 'expense'">Kategori · {{ categoryName(category) }}</p>
         <template v-if="financing">
           <p class="muted">Pelunasan mengurangi pinjaman yang dicatat paling awal untuk pihak dan jenis yang sama, termasuk pinjaman tanpa tanggal jatuh tempo.</p>
           <label v-if="!settling && !review && !target">Jatuh tempo (opsional)
@@ -293,7 +368,7 @@ onBeforeUnmount(() => { generation++ })
           <label v-if="needsApproval" class="approval error"><input v-model="approved" type="checkbox" required :disabled="saving">Saya menyetujui defisit kas sebesar {{ money(String(-projected)) }}.</label>
         </div>
         <div class="flex flex-wrap gap-3">
-          <button class="btn" type="submit" :disabled="saving || (review && needsApproval && !approved)">{{ saving ? 'Menyimpan…' : review ? 'Simpan' : 'Periksa dulu' }}</button>
+          <button class="btn" type="submit" :disabled="editingBudget || saving || (review && needsApproval && !approved)">{{ saving ? 'Menyimpan…' : review ? 'Simpan' : 'Periksa dulu' }}</button>
           <button v-if="review || target" type="button" class="btn btn-secondary" :disabled="saving" @click="reset(); error = ''">Batal</button>
         </div>
       </form>
@@ -303,15 +378,15 @@ onBeforeUnmount(() => { generation++ })
         <table v-else>
           <thead><tr><th>Waktu</th><th>Keterangan</th><th>Perubahan kas</th><th>Tindakan</th></tr></thead>
           <tbody><tr v-for="row in result.records" :key="row.id">
-            <td>{{ date(row.recorded_at) }}</td><td><b>{{ types[row.kind] }}</b><span v-if="row.party"> · {{ row.party }}</span> · {{ row.reason }}<small v-if="row.due_date">Jatuh tempo {{ calendar(row.due_date) }}</small><small v-if="row.original_at" class="muted">Koreksi atas “{{ row.original_reason }}” pada {{ date(row.original_at) }}</small></td><td>{{ money(String(cashChange(row.kind, row.amount_minor))) }}</td>
+            <td>{{ date(row.recorded_at) }}</td><td><b>{{ types[row.kind] }}</b><span v-if="row.kind === 'expense'"> · {{ categoryName(row.category) }}</span><span v-if="row.party"> · {{ row.party }}</span> · {{ row.reason }}<small v-if="row.due_date">Jatuh tempo {{ calendar(row.due_date) }}</small><small v-if="row.original_at" class="muted">Koreksi atas “{{ row.original_reason }}” pada {{ date(row.original_at) }}</small></td><td>{{ money(String(cashChange(row.kind, row.amount_minor))) }}</td>
             <td><span v-if="row.reverses_id">Koreksi</span><span v-else-if="row.reversed">Sudah dikoreksi</span>
-              <button v-else type="button" class="btn btn-secondary" :disabled="saving || review || !!target || !!amount || !!reason" @click="correct(row)">Koreksi</button></td>
+              <button v-else type="button" class="btn btn-secondary" :disabled="editingBudget || saving || review || !!target || !!amount || !!reason" @click="correct(row)">Koreksi</button></td>
           </tr></tbody>
         </table>
         <nav v-if="result.entries > 20" aria-label="Halaman riwayat" class="flex flex-wrap items-center gap-3">
-          <button class="btn btn-secondary" :disabled="page === 1 || review || !!target" @click="load(page - 1)">Sebelumnya</button>
+          <button class="btn btn-secondary" :disabled="page === 1 || editingBudget || saving || review || !!target" @click="load(page - 1)">Sebelumnya</button>
           <span>Halaman {{ page }}</span>
-          <button class="btn btn-secondary" :disabled="page * 20 >= result.entries || review || !!target" @click="load(page + 1)">Berikutnya</button>
+          <button class="btn btn-secondary" :disabled="page * 20 >= result.entries || editingBudget || saving || review || !!target" @click="load(page + 1)">Berikutnya</button>
         </nav>
       </section>
     </template>

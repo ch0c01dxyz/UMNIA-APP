@@ -16,8 +16,8 @@ import (
 )
 
 type archiveSchema struct {
-	columns, keys []string
-	hash          string
+	columns, keys     []string
+	hash, beforeParty string
 }
 
 func archiveColumns(ctx context.Context, tx *sql.Tx, table string) (archiveSchema, error) {
@@ -35,6 +35,9 @@ func archiveColumns(ctx context.Context, tx *sql.Tx, table string) (archiveSchem
 		var generated, key bool
 		if err = rows.Scan(&name, &typ, &generated, &key); err != nil {
 			return s, err
+		}
+		if table == "finance_expenses" && name == "party" {
+			s.beforeParty = hex.EncodeToString(h.Sum(nil))
 		}
 		fmt.Fprintf(h, "%s:%s:%t:%t\n", name, typ, generated, key)
 		if !generated {
@@ -222,7 +225,25 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			return report, err
 		}
 		schemas[n] = sc
-		if sc.hash != src.Schema {
+		// Recreate PostgreSQL's canonical JSONB order for signed snapshots from 032.
+		if name == "finance_expenses" && sc.beforeParty != "" && src.Schema == sc.beforeParty {
+			raw, err := json.Marshal(src.Rows)
+			if err != nil {
+				return report, err
+			}
+			var upgraded json.RawMessage
+			if err = tx.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(v || '{"party":""}'::jsonb ORDER BY pos),'[]')
+ FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS rows(v,pos)`, raw).Scan(&upgraded); err != nil {
+				return report, err
+			}
+			canonical, err := json.Marshal(upgraded)
+			if err != nil {
+				return report, err
+			}
+			if err = json.Unmarshal(canonical, &src.Rows); err != nil {
+				return report, err
+			}
+		} else if sc.hash != src.Schema {
 			return report, errArchiveSchema
 		}
 		live, err := archiveRead(ctx, tx, ws, name, sc, &budget)
@@ -356,7 +377,7 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			return a.name == "finance_expenses" || a.name == "rental_payments" || a.name == "rental_payment_reversals"
 		})
 		var invalid bool
-		if err := tx.QueryRowContext(ctx, cashBalances+" SELECT debt<0 OR receivable<0 OR ($2 AND cash<0) FROM balances", ws, newActivity).Scan(&invalid); err != nil {
+		if err := tx.QueryRowContext(ctx, cashBalances+" SELECT EXISTS(SELECT FROM parties WHERE debt<0 OR receivable<0) OR ($2 AND cash<0) FROM balances", ws, newActivity).Scan(&invalid); err != nil {
 			return report, err
 		}
 		if invalid {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { apiFetch, ApiError, loginUrl } from '~/lib/api'
 
+import { exportExcel } from '~/lib/exportExcel'
+
 definePageMeta({ key: route => route.path })
 useHead({ title: 'Laba rugi & pengeluaran — UMNIA' })
 const types = {
@@ -8,8 +10,13 @@ const types = {
   repay: 'Bayar pokok utang', lend: 'Berikan pinjaman', collect: 'Terima pelunasan piutang'
 }
 type Kind = keyof typeof types
-interface Entry { kind: Kind, original_at: string | null, original_reason: string | null, id: string, reason: string, amount_minor: string, recorded_at: string, reversed: boolean, reverses_id: string | null }
-interface Report { cash_minor: string, debt_minor: string, receivable_minor: string, income_minor: string, expense_minor: string, net_minor: string, entries: number, records: Entry[] }
+interface Entry { party: string, kind: Kind, original_at: string | null, original_reason: string | null, id: string, reason: string, amount_minor: string, recorded_at: string, reversed: boolean, reverses_id: string | null }
+interface Party { party: string, debt_minor: string, receivable_minor: string }
+interface Report {
+  reported_at: string
+  opening_minor: string, incoming_minor: string, outgoing_minor: string, closing_minor: string
+  parties: Party[]
+  cash_minor: string, debt_minor: string, receivable_minor: string, income_minor: string, expense_minor: string, net_minor: string, entries: number, records: Entry[] }
 const route = useRoute()
 const ws = String(route.params.id)
 const session = useNuxtApp().$session
@@ -25,6 +32,12 @@ const notice = ref('')
 const amount = ref('')
 const reason = ref('')
 const kind = ref<Kind>('expense')
+const party = ref<string | null>(null)
+const partyPage = ref(1)
+const financing = computed(() => ['borrow', 'repay', 'lend', 'collect'].includes(kind.value))
+const settling = computed(() => ['repay', 'collect'].includes(kind.value))
+const available = computed(() => result.value?.parties.filter(p => (kind.value === 'repay' ? p.debt_minor : p.receivable_minor) !== '0') ?? [])
+const partyName = (name: string | null) => name || 'Tanpa nama (saldo lama)'
 const approved = ref(false)
 const target = ref<Entry | null>(null)
 const review = ref(false)
@@ -43,6 +56,7 @@ function reset() {
   review.value = false
   approved.value = false
   kind.value = 'expense'
+  party.value = null
   amount.value = reason.value = key = ''
 }
 async function load(n = 1) {
@@ -50,6 +64,7 @@ async function load(n = 1) {
   error.value = ''
   result.value = null
   page.value = n
+  partyPage.value = 1
   loading.value = true
   try {
     const { data } = await apiFetch<Report>(session, path + 'results?month=' + month.value + '&page=' + n)
@@ -66,10 +81,19 @@ function correct(row: Entry) {
   reset()
   target.value = row
   kind.value = row.kind
+  party.value = row.party
   notice.value = error.value = ''
   form.value?.focus()
 }
 function prepare() {
+  if (!target.value && settling.value && !available.value.some(p => p.party === party.value)) {
+    error.value = 'Pilih pihak yang masih memiliki saldo.'
+    return
+  }
+  if (!target.value && financing.value && !settling.value && !party.value?.trim()) {
+    error.value = 'Isi nama pemberi atau penerima pinjaman.'
+    return
+  }
   if (!reason.value.trim() || (!target.value && !/^[1-9]\d{0,17}$/.test(amount.value))) {
     error.value = 'Isi keterangan dan nominal rupiah bulat lebih dari nol.'
     return
@@ -86,7 +110,7 @@ async function save() {
   try {
     const { data } = await apiFetch<{id:string}>(session, path + 'expenses', {
       method: 'POST', idempotencyKey: key,
-      body: { kind: kind.value, ...(needsApproval.value ? { approved_balance: String(projected.value) } : {}), reason: reason.value.trim(), ...(target.value ? { reverses_id: target.value.id } : { amount_minor: amount.value }) }
+      body: { kind: kind.value, party: financing.value ? party.value : '', ...(needsApproval.value ? { approved_balance: String(projected.value) } : {}), reason: reason.value.trim(), ...(target.value ? { reverses_id: target.value.id } : { amount_minor: amount.value }) }
     })
     if (!data?.id) throw new Error()
     if (seq !== generation) return
@@ -104,6 +128,30 @@ async function save() {
     if (seq === generation) error.value = e instanceof ApiError && e.status < 500 ? e.message : 'Penyimpanan belum terkonfirmasi. Tekan Simpan lagi untuk memeriksa tanpa mencatat dua kali.'
   } finally {
     saving.value = false
+  }
+}
+const flow = computed(() => {
+  const r = result.value
+  return r ? [
+    ['Saldo awal', r.opening_minor], ['Kas masuk', r.incoming_minor],
+    ['Kas keluar', r.outgoing_minor], ['Saldo akhir', r.closing_minor]
+  ] as const : []
+})
+async function download() {
+  const r = result.value
+  if (!r) return
+  const period = month.value
+  const now = 'Data per ' + date(r.reported_at)
+  try {
+    await exportExcel('Keuangan-' + period, ['Periode (WIB)', 'Keterangan', 'Nama pihak', 'Jumlah (Rp)'], [
+      ...flow.value.map(([label, value]) => [period, label, '', value]),
+      [period, 'Penerimaan sewa', '', r.income_minor], [period, 'Pengeluaran bersih', '', r.expense_minor],
+      [period, 'Laba atau rugi', '', r.net_minor],
+      [now, 'Kas saat ini', '', r.cash_minor], [now, 'Total utang', '', r.debt_minor], [now, 'Total piutang', '', r.receivable_minor],
+      ...r.parties.flatMap(p => [[now, 'Utang', partyName(p.party), p.debt_minor], [now, 'Piutang', partyName(p.party), p.receivable_minor]])
+    ])
+  } catch {
+    error.value = 'Excel belum dapat diunduh. Silakan coba lagi.'
   }
 }
 onMounted(() => watch([session.token, session.subjectId], () => {
@@ -137,18 +185,56 @@ onBeforeUnmount(() => { generation++ })
       </section>
       <p v-if="status === 'Rugi'" class="note error">Pengeluaran bersih melebihi penerimaan sebesar {{ money(result.net_minor.slice(1)) }}. Periksa pembayaran dan koreksi pada bulan ini.</p>
       <p v-if="result.expense_minor.startsWith('-') || result.income_minor.startsWith('-')" class="note">Nilai bersih negatif bisa terjadi ketika koreksi transaksi lama lebih besar daripada transaksi baru bulan ini.</p>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2>Arus kas bulan pilihan</h2>
+        <button type="button" class="btn btn-secondary" @click="download">Unduh ringkasan Excel</button>
+      </div>
+      <p class="muted">Saldo awal ditambah kas masuk, lalu dikurangi kas keluar. Termasuk modal, pinjaman dan koreksi.</p>
+      <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Arus kas">
+        <div v-for="[label, value] in flow" :key="label" class="card"><span>{{ label }}</span><strong>{{ money(value) }}</strong></div>
+      </section>
       <h2>Posisi dana saat ini</h2>
       <section class="grid gap-3 lg:grid-cols-3" aria-label="Saldo saat ini">
         <div class="card" :class="{ error: result.cash_minor.startsWith('-') }"><span>{{ result.cash_minor.startsWith('-') ? 'Defisit kas' : 'Kas tercatat' }}</span><strong>{{ money(result.cash_minor) }}</strong></div>
         <div class="card"><span>Sisa utang</span><strong>{{ money(result.debt_minor) }}</strong></div>
         <div class="card"><span>Piutang pinjaman</span><strong>{{ money(result.receivable_minor) }}</strong></div>
       </section>
-      <p class="muted">Saldo sejak awal pencatatan, termasuk transfer. Modal dan pokok pinjaman mengubah kas tanpa mengubah laba. Catat bunga yang dibayar sebagai pengeluaran. Piutang di sini hanya untuk pinjaman uang.</p>
+      <p class="muted">Data per {{ date(result.reported_at) }}. Saldo sejak awal pencatatan, termasuk transfer. Modal dan pokok pinjaman mengubah kas tanpa mengubah laba. Catat bunga yang dibayar sebagai pengeluaran. Piutang di sini hanya untuk pinjaman uang.</p>
+      <section v-if="result.parties.length" class="card">
+        <h2>Utang dan piutang per pihak saat ini</h2>
+        <p class="muted">Utang adalah jumlah yang harus Anda bayar. Piutang adalah jumlah yang akan Anda terima.</p>
+        <table><thead><tr><th>Nama pihak</th><th>Utang</th><th>Piutang</th></tr></thead>
+          <tbody><tr v-for="p in result.parties.slice((partyPage-1)*20, partyPage*20)" :key="p.party">
+            <td>{{ partyName(p.party) }}</td><td><span class="md:hidden">Utang </span>{{ money(p.debt_minor) }}</td>
+            <td><span class="md:hidden">Piutang </span>{{ money(p.receivable_minor) }}</td>
+          </tr></tbody>
+        </table>
+        <nav v-if="result.parties.length > 20" aria-label="Halaman pihak" class="flex flex-wrap items-center gap-3">
+          <button class="btn btn-secondary" :disabled="partyPage === 1" @click="partyPage--">Sebelumnya</button>
+          {{ partyPage }} / {{ Math.ceil(result.parties.length / 20) }}
+          <button class="btn btn-secondary" :disabled="partyPage*20 >= result.parties.length" @click="partyPage++">Berikutnya</button>
+        </nav>
+      </section>
       <form ref="form" tabindex="-1" class="card" @submit.prevent="review ? save() : prepare()">
         <h2>{{ target ? 'Koreksi transaksi' : 'Catat transaksi' }}</h2>
         <p v-if="target">Batalkan transaksi {{ types[target.kind] }} “{{ target.reason }}” sebesar {{ money(target.amount_minor) }} dari {{ date(target.recorded_at) }}. Jika nominal salah, catat kembali jumlah yang benar setelah koreksi.</p>
         <p class="muted">Disimpan dengan tanggal hari ini (WIB), termasuk ketika Anda melihat laporan bulan lain.</p>
-        <label v-if="!target && !review">Jenis transaksi<select v-model="kind"><option v-for="(label, type) in types" :key="type" :value="type">{{ label }}</option></select></label>
+        <label v-if="!target && !review">Jenis transaksi<select v-model="kind" @change="party = null"><option v-for="(label, type) in types" :key="type" :value="type">{{ label }}</option></select></label>
+        <template v-if="financing">
+          <p v-if="target || review">Nama pihak <b>{{ partyName(party) }}</b></p>
+          <label v-else-if="settling">Pilih pihak
+            <select v-model="party">
+              <option disabled :value="null">Pilih nama pihak</option>
+              <option v-for="p in available" :key="p.party" :value="p.party">{{ partyName(p.party) }} · {{ money(kind === 'repay' ? p.debt_minor : p.receivable_minor) }}</option>
+            </select>
+            <small v-if="!available.length">Belum ada saldo yang perlu dilunasi.</small>
+          </label>
+          <label v-else>Nama {{ kind === 'borrow' ? 'pemberi' : 'penerima' }} pinjaman
+            <input v-model.trim="party" maxlength="100" required list="parties" placeholder="Contoh Budi Toko Melati">
+            <datalist id="parties"><option v-for="p in result.parties" :key="p.party" :value="p.party" /></datalist>
+            <small>Gunakan nama yang sama persis untuk pihak yang sama. Tambahkan pembeda jika namanya sama.</small>
+          </label>
+        </template>
         <div v-if="!review" class="fields">
           <label v-if="!target">Jumlah (Rp)<input v-model.trim="amount" inputmode="numeric" pattern="[1-9][0-9]{0,17}" maxlength="18" required placeholder="Contoh 25000"><small v-if="/^[1-9]\d*$/.test(amount)">{{ money(amount) }}</small></label>
           <label>{{ target ? 'Alasan koreksi' : 'Keterangan' }}<input v-model="reason" maxlength="300" required :placeholder="target ? 'Misalnya tercatat dua kali' : 'Misalnya ongkos kirim'"></label>
@@ -169,7 +255,7 @@ onBeforeUnmount(() => { generation++ })
         <table v-else>
           <thead><tr><th>Waktu</th><th>Keterangan</th><th>Perubahan kas</th><th>Tindakan</th></tr></thead>
           <tbody><tr v-for="row in result.records" :key="row.id">
-            <td>{{ date(row.recorded_at) }}</td><td><b>{{ types[row.kind] }}</b> · {{ row.reason }}<small v-if="row.original_at" class="muted">Koreksi atas “{{ row.original_reason }}” pada {{ date(row.original_at) }}</small></td><td>{{ money(String(cashChange(row.kind, row.amount_minor))) }}</td>
+            <td>{{ date(row.recorded_at) }}</td><td><b>{{ types[row.kind] }}</b><span v-if="row.party"> · {{ row.party }}</span> · {{ row.reason }}<small v-if="row.original_at" class="muted">Koreksi atas “{{ row.original_reason }}” pada {{ date(row.original_at) }}</small></td><td>{{ money(String(cashChange(row.kind, row.amount_minor))) }}</td>
             <td><span v-if="row.reverses_id">Koreksi</span><span v-else-if="row.reversed">Sudah dikoreksi</span>
               <button v-else type="button" class="btn btn-secondary" :disabled="saving || review || !!target || !!amount || !!reason" @click="correct(row)">Koreksi</button></td>
           </tr></tbody>

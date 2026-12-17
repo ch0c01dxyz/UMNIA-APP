@@ -67,6 +67,34 @@ func TestFinanceExpenses(t *testing.T) {
 		}
 	}
 	check(month, "20000", "7000", "13000")
+	flow := report(env.ownerToken, month, 200)
+	if flow["opening_minor"] != "0" || flow["incoming_minor"] != "20000" || flow["outgoing_minor"] != "7000" || flow["closing_minor"] != "13000" {
+		t.Fatal(flow)
+	}
+	t.Run("legacy snapshot without party", func(t *testing.T) {
+		tx, err := env.boot.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		ctx := t.Context()
+		sc, err := archiveColumns(ctx, tx, "finance_expenses")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var raw json.RawMessage
+		if err = tx.QueryRow(`SELECT to_jsonb(e)-'party' FROM finance_expenses e WHERE workspace_id=$1`, env.wsA).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		blob, err := json.Marshal([]archiveTable{{Name: "finance_expenses", Schema: sc.beforeParty, Rows: []json.RawMessage{raw}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := archiveMerge(ctx, tx, env.wsA, []string{"finance_expenses"}, blob)
+		if err != nil || report.Unchanged != 1 || !report.CanRestore {
+			t.Fatal(report, err)
+		}
+	})
 	paymentID := p["id"].(string)
 	if c, p = proposeReversal(t, env.srv, env.wsA, draft, paymentID, env.mgrToken, "cost-correct", map[string]any{"reason": "Wrong payment"}); c != 201 {
 		t.Fatal(c, p)
@@ -80,6 +108,9 @@ func TestFinanceExpenses(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("2025-01", "0", "0", "0")
+	if prior := report(env.ownerToken, "2025-03", 200); prior["opening_minor"] != "-7000" || prior["closing_minor"] != "-7000" || prior["outgoing_minor"] != "0" {
+		t.Fatal(prior)
+	}
 	check("2025-02", "0", "7000", "-7000")
 	key, _ = uuidNew()
 	rev := post(env.ownerToken, key, "", "Wrong entry", id, 201)
@@ -87,6 +118,9 @@ func TestFinanceExpenses(t *testing.T) {
 	post(env.ownerToken, key, "", "Duplicate", id, 409)
 	post(env.ownerToken, key, "", "Invalid", rev, 409)
 	check(month, "20000", "-7000", "27000")
+	if current := report(env.ownerToken, month, 200); current["opening_minor"] != "-7000" || current["incoming_minor"] != "27000" || current["closing_minor"] != "20000" {
+		t.Fatal(current)
+	}
 	check("2025-02", "0", "7000", "-7000")
 	var n int
 	if err := env.boot.QueryRow("SELECT count(*) FROM audit_events WHERE workspace_id=$1 AND entity_type='finance_expense'", env.wsA).Scan(&n); err != nil || n != 2 {
@@ -150,10 +184,11 @@ func TestFinanceDeficit(t *testing.T) {
 		}
 	})
 	path := "/workspaces/" + env.wsA + "/finance/"
+	party := ""
 	post := func(kind, amount, approval, target string, want int) string {
 		t.Helper()
 		key, _ := uuidNew()
-		body := map[string]string{"kind": kind, "amount_minor": amount, "reason": "Test", "approved_balance": approval, "reverses_id": target}
+		body := map[string]string{"party": party, "kind": kind, "amount_minor": amount, "reason": "Test", "approved_balance": approval, "reverses_id": target}
 		c, r := doDraftReq(t, env.srv, "POST", path+"expenses", env.ownerToken, []string{key}, body)
 		if c != want {
 			t.Fatal(kind, c, r)
@@ -177,14 +212,36 @@ func TestFinanceDeficit(t *testing.T) {
 	post("expense", "7000", "-7000", "", 409)
 	check("-7000", "0", "0", "-7000")
 	capital := post("capital", "8000", "", "", 201)
+	party = "Tanpa nama (saldo lama)"
+	post("borrow", "100", "", "", 400)
+	party = ""
+	post("borrow", "100", "", "", 400)
+	post("lend", "100", "", "", 400)
+	legacyKey, _ := uuidNew()
+	if _, err := env.boot.Exec("INSERT INTO finance_expenses(workspace_id,recorded_by,request_key,kind,reason,amount_minor) SELECT workspace_id,recorded_by,$2,'borrow','Old',100 FROM finance_expenses WHERE workspace_id=$1 LIMIT 1", env.wsA, legacyKey); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := doDraftReq(t, env.srv, "POST", path+"expenses", env.ownerToken, []string{legacyKey}, map[string]string{"kind": "borrow", "amount_minor": "100", "reason": "Old"}); c != 200 {
+		t.Fatal(c)
+	}
+	post("repay", "100", "", "", 201)
+	party = "A"
 	loan := post("borrow", "3000", "", "", 201)
+	party = "B"
+	post("repay", "1", "", "", 409)
+	post("borrow", "", "", loan, 409)
+	party = "A"
 	post("lend", "2000", "", "", 201)
 	check("2000", "3000", "2000", "-7000")
+	party = "B"
+	post("collect", "1", "", "", 409)
+	party = "A"
 	post("collect", "2001", "", "", 409)
 	post("repay", "3001", "", "", 409)
 	post("collect", "1000", "", "", 201)
 	post("repay", "3000", "", "", 201)
 	post("borrow", "", "", loan, 409)
+	party = ""
 	post("capital", "", "", capital, 409)
 	post("capital", "", "-8000", capital, 201)
 	check("-8000", "0", "1000", "-7000")
@@ -195,16 +252,20 @@ func TestFinanceDeficit(t *testing.T) {
 		t.Setenv("UMNIA_WORKSPACE_BACKUP_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 		call := archiveTestClient(t, env)
 		post("capital", "10000", "", "", 201)
+		// Another party has enough debt to mask an invalid merged repayment.
+		party = "B"
+		post("borrow", "4000", "", "", 201)
 		snap := call(env.wsA, "finance.basic", "export", env.ownerToken, "", nil, 200)
-		if _, err := env.boot.Exec("DELETE FROM finance_expenses WHERE workspace_id=$1 AND kind='repay'", env.wsA); err != nil {
+		if _, err := env.boot.Exec("DELETE FROM finance_expenses WHERE workspace_id=$1 AND kind='repay' AND party='A'", env.wsA); err != nil {
 			t.Fatal(err)
 		}
+		party = "A"
 		post("repay", "3000", "", "", 201)
 		var preview archiveReport
 		if err := json.Unmarshal(call(env.wsA, "finance.basic", "preview", env.ownerToken, "", snap, 200), &preview); err != nil || preview.CanRestore || preview.Conflicts != 1 {
 			t.Fatal(preview, err)
 		}
 		call(env.wsA, "finance.basic", "restore", env.ownerToken, preview.Plan, snap, 409)
-		check("2000", "0", "1000", "-7000")
+		check("6000", "4000", "1000", "-7000")
 	})
 }

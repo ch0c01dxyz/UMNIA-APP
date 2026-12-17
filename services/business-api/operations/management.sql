@@ -665,6 +665,7 @@ BEGIN
             ('catalog_item_created','catalog'),('catalog_item_updated','catalog'),('catalog_item_deleted','catalog'),
             ('asset_registered','catalog'),('asset_components_saved','catalog'),
             ('inventory_movement_posted','inventory.basic'),
+            ('financing_recorded','finance.basic'),('financing_reversed','finance.basic'),
             ('expense_recorded','finance.basic'),('expense_reversed','finance.basic'),
             ('customer_deposit_adjusted','finance.basic'),('rental_payment_proposed','finance.basic'),
             ('rental_payment_posted','finance.basic'),('rental_payment_reversal_proposed','finance.basic'),

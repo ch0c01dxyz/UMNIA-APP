@@ -350,6 +350,26 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			}
 		}
 	}
+	// Check the merged state, not intermediate rows restored in primary key order.
+	if !conflict && slices.Contains(tables, "finance_expenses") {
+		newActivity := slices.ContainsFunc(additions, func(a extra) bool {
+			return a.name == "finance_expenses" || a.name == "rental_payments" || a.name == "rental_payment_reversals"
+		})
+		var invalid bool
+		if err := tx.QueryRowContext(ctx, cashBalances+" SELECT debt<0 OR receivable<0 OR ($2 AND cash<0) FROM balances", ws, newActivity).Scan(&invalid); err != nil {
+			return report, err
+		}
+		if invalid {
+			for i := range planned {
+				p := &planned[i]
+				name := tables[p.table]
+				if p.status == "missing" && (name == "finance_expenses" || name == "rental_payments" || name == "rental_payment_reversals") {
+					p.status = "conflict"
+					p.reason = "Gabungan transaksi membuat saldo kas, utang atau piutang negatif"
+				}
+			}
+		}
+	}
 	// Cover all rows, including those beyond the display sample.
 	digest := sha256.New()
 	for _, row := range planned {

@@ -2,7 +2,7 @@ export const moduleLessons = {
   'rental.basic': {
     name: 'Persewaan', quantity: 'Perkiraan jumlah penyewaan', amount: 'Tarif rata-rata per hari (Rp)',
     factor: 'Rata-rata lama sewa (hari)', total: 'Pendapatan sewa kotor', average: 'Pendapatan rata-rata per hari',
-    explanation: 'Jumlah penyewaan × lama sewa × tarif harian. Angka ini belum memperhitungkan denda, diskon, atau biaya.',
+    explanation: 'Pendapatan sewa kotor dihitung dari jumlah penyewaan × lama sewa × tarif harian, sebelum denda, diskon dan biaya.',
     example: ['12', '50000', '2'], steps: ['Pilih periode yang ingin Anda perkirakan.', 'Isi jumlah penyewaan, tarif harian, dan lama sewa yang biasa dipilih pelanggan.', 'Bandingkan hasil jika jumlah penyewaan berubah.']
   },
   'inventory.basic': {
@@ -22,7 +22,7 @@ export const moduleLessons = {
 export type SimulationModule = keyof typeof moduleLessons
 export const simulationModules = Object.keys(moduleLessons) as SimulationModule[]
 
-type ProfitInputs = { periodCosts: string, inventoryRevenue: string }
+type ProfitInputs = { periodCosts: string, variableCosts: string, inventoryRevenue: string }
 
 function parsePeriodAmount(value: string) {
   return /^(?:\d{1,15}|\d{1,3}(?:\.\d{3}){1,4})$/.test(value) ? Number(value.replaceAll('.', '')) : NaN
@@ -30,7 +30,7 @@ function parsePeriodAmount(value: string) {
 
 type Projection = {
   total: number, daily: number, balance: number
-  profit?: { revenue: number, otherCosts: number, inventoryCost: number, costs: number, net: number }
+  profit?: { revenue: number, fixed: number, variable: number, inventoryCost: number, costs: number, net: number, target: bigint | null }
 }
 
 export function projectBusiness(module: SimulationModule, days: number, quantity: string, amount: string, factor: string, profitInputs?: ProfitInputs): Projection | null {
@@ -53,11 +53,17 @@ export function projectBusiness(module: SimulationModule, days: number, quantity
   if (!Number.isSafeInteger(total)) return null
   const projection = { total, daily: Math.round(total / days), balance }
   if (!profitInputs) return projection
-  const otherCosts = parsePeriodAmount(profitInputs.periodCosts)
+  const fixed = parsePeriodAmount(profitInputs.periodCosts)
   const inventoryCost = module === 'inventory.basic' ? total : 0
   const revenue = module === 'inventory.basic' ? parsePeriodAmount(profitInputs.inventoryRevenue)
     : module === 'finance.basic' ? gross : total
-  const costs = inventoryCost + otherCosts
+  const variable = inventoryCost + parsePeriodAmount(profitInputs.variableCosts)
+  const costs = fixed + variable
   if (!Number.isSafeInteger(revenue) || !Number.isSafeInteger(costs)) return null
-  return { ...projection, profit: { revenue, otherCosts, inventoryCost, costs, net: revenue - costs } }
+  // At the projected variable cost ratio, round the revenue target up to a whole rupiah.
+  const contribution = BigInt(revenue - variable)
+  const target = contribution > 0n
+    ? (BigInt(fixed) * BigInt(revenue) + contribution - 1n) / contribution
+    : null
+  return { ...projection, profit: { revenue, fixed, variable, inventoryCost, costs, net: revenue - costs, target } }
 }

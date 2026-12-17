@@ -144,7 +144,7 @@ function endDemo() {
 }
 
 const financeActive = computed(() => activeModules.value.includes('finance.basic'))
-const periodCosts = ref(''), inventoryRevenue = ref('')
+const periodCosts = ref(''), variableCosts = ref(''), inventoryRevenue = ref('')
 const days = ref(30)
 const quantity = ref(''), unitPrice = ref(''), factor = ref('')
 const projection = ref<ReturnType<typeof projectBusiness>>(null)
@@ -154,16 +154,17 @@ const reference = ref('')
 
 function resetForecast() {
   ;[quantity.value, unitPrice.value, factor.value] = lesson.value.example
-  periodCosts.value = '250000'
+  periodCosts.value = '200000'
+  variableCosts.value = '50000'
   inventoryRevenue.value = '900000'
   projection.value = null
   estimateError.value = ''
 }
 watch(chosen, resetForecast, { flush: 'sync', immediate: true })
-watch([days, quantity, unitPrice, factor, periodCosts, inventoryRevenue, financeActive], () => { projection.value = null; estimateError.value = '' }, { flush: 'sync' })
+watch([days, quantity, unitPrice, factor, periodCosts, variableCosts, inventoryRevenue, financeActive], () => { projection.value = null; estimateError.value = '' }, { flush: 'sync' })
 function forecast() {
   projection.value = projectBusiness(chosen.value, days.value, quantity.value, unitPrice.value, factor.value,
-    financeActive.value ? { periodCosts: periodCosts.value, inventoryRevenue: inventoryRevenue.value } : undefined)
+    financeActive.value ? { periodCosts: periodCosts.value, variableCosts: variableCosts.value, inventoryRevenue: inventoryRevenue.value } : undefined)
   if (!projection.value) {
     estimateError.value = chosen.value === 'finance.basic' ? 'Isi angka bulat dan persentase 0 sampai 100.' :
       chosen.value === 'rental.basic' ? 'Isi angka bulat. Lama sewa minimal satu hari dan maksimal sepanjang periode.' : 'Periksa jumlah unit dan biaya. Gunakan angka bulat positif atau nol.'
@@ -287,7 +288,7 @@ function runTrial() {
   }
   runAt.value = new Date().toLocaleString('id-ID')
 }
-const money = (value: number) => formatRateAmount(String(value), 'IDR')
+const money = (value: number | bigint) => formatRateAmount(String(value), 'IDR')
 </script>
 
 <template>
@@ -376,9 +377,13 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
             <p v-if="chosen === 'finance.basic'">Gunakan tagihan untuk barang atau jasa yang sudah diberikan selama periode ini. Pisahkan uang muka dan deposit pelanggan.</p>
             <div v-if="chosen === 'inventory.basic'" class="field"><label for="projection-revenue">Pendapatan terkait pemakaian stok selama periode (Rp)</label>
               <input id="projection-revenue" v-model="inventoryRevenue" inputmode="numeric" maxlength="19" required></div>
-            <div class="field"><label for="projection-costs">{{ chosen === 'inventory.basic' ? 'Biaya lain di luar pemakaian stok (Rp)' : 'Seluruh biaya usaha dalam periode ini (Rp)' }}</label>
+            <div class="field"><label for="projection-costs">Biaya tetap selama {{ days }} hari (Rp)</label>
               <input id="projection-costs" v-model="periodCosts" inputmode="numeric" maxlength="19" aria-describedby="projection-costs-hint" required>
-              <p id="projection-costs-hint" class="hint">Masukkan perkiraan biaya seperti upah, perawatan, dan sewa tempat. Isi 0 jika tidak ada biaya.</p></div>
+              <p id="projection-costs-hint" class="hint">Biaya yang tetap dibayar meski tidak ada penjualan, misalnya sewa tempat. Isi 0 jika tidak ada.</p></div>
+            <div class="field"><label for="projection-variable">Biaya variabel selama {{ days }} hari (Rp)</label>
+              <input id="projection-variable" v-model="variableCosts" inputmode="numeric" maxlength="19" aria-describedby="variable-hint" required>
+              <p id="variable-hint" class="hint">Jumlah biaya yang berubah mengikuti penjualan, misalnya kemasan dan ongkir. Isi 0 jika tidak ada.
+                <span v-if="chosen === 'inventory.basic'">Biaya pemakaian stok sudah dihitung otomatis. Jangan masukkan lagi.</span></p></div>
           </fieldset>
           <p v-if="estimateError" class="field-error" role="alert">{{ estimateError }}</p>
           <button class="btn run" type="submit">Hitung perkiraan</button>
@@ -396,15 +401,25 @@ const money = (value: number) => formatRateAmount(String(value), 'IDR')
               <h3>Perkiraan laba rugi · {{ days }} hari</h3>
               <dl>
                 <dt>Pendapatan periode ini</dt><dd>{{ money(projection.profit.revenue) }}</dd>
-                <template v-if="chosen === 'inventory.basic'">
-                  <dt>Biaya pemakaian stok</dt><dd>{{ money(projection.profit.inventoryCost) }}</dd>
-                  <dt>Biaya lainnya</dt><dd>{{ money(projection.profit.otherCosts) }}</dd>
-                </template>
+                <dt>Biaya tetap</dt><dd>{{ money(projection.profit.fixed) }}</dd>
+                <dt>Biaya variabel<span v-if="chosen === 'inventory.basic'"> (termasuk stok {{ money(projection.profit.inventoryCost) }})</span></dt><dd>{{ money(projection.profit.variable) }}</dd>
                 <dt>Total biaya</dt><dd>{{ money(projection.profit.costs) }}</dd>
                 <dt><strong>{{ projection.profit.net < 0 ? 'Perkiraan rugi' : projection.profit.net === 0 ? 'Impas' : 'Perkiraan laba' }}</strong></dt>
-                <dd><strong>{{ money(Math.abs(projection.profit.net)) }}</strong></dd>
+                <dd :class="{ loss: projection.profit.net < 0, gain: projection.profit.net > 0 }"><strong>{{ money(Math.abs(projection.profit.net)) }}</strong></dd>
               </dl>
               <p>Pendapatan dikurangi total biaya selama periode pilihan. Hasil dihitung sebelum pajak.</p>
+              <h3>Titik impas (BEP) · {{ days }} hari</h3>
+              <p v-if="!projection.profit.revenue">Isi perkiraan pendapatan di atas nol agar perbandingan biaya variabel dengan pendapatan bisa dihitung.</p>
+              <template v-else-if="projection.profit.target !== null">
+                <p>Pendapatan minimum agar tidak rugi <strong>{{ money(projection.profit.target) }}</strong>.</p>
+                <p v-if="projection.profit.net < 0">Anda masih perlu menambah pendapatan sebesar <strong>{{ money(projection.profit.target - BigInt(projection.profit.revenue)) }}</strong>.</p>
+                <p v-else>Perkiraan pendapatan sudah menutup seluruh biaya.</p>
+                <p class="hint">Target dibulatkan ke atas dengan asumsi biaya tetap dan persentase biaya variabel terhadap pendapatan tidak berubah.</p>
+              </template>
+              <p v-else-if="projection.profit.variable > projection.profit.revenue">Biaya variabel melebihi pendapatan. Menambah penjualan akan memperbesar rugi. Coba naikkan harga atau kurangi biaya per transaksi.</p>
+              <p v-else-if="projection.profit.fixed">Seluruh pendapatan habis untuk biaya variabel. Agar biaya tetap ikut tertutup, coba naikkan harga atau kurangi biaya per transaksi.</p>
+              <p v-else>Usaha impas di setiap tingkat penjualan karena tidak ada biaya tetap dan biaya variabel sama dengan pendapatan.</p>
+              <p v-if="chosen === 'finance.basic'" class="hint">Dasar hitungnya adalah nilai tagihan atas barang atau jasa yang sudah diberikan, termasuk yang belum dibayar.</p>
             </template>
             <p>{{ lesson.explanation }}</p><p class="details">Sumber: asumsi pada formulir · {{ chosen }} / v1 · {{ estimatedAt }}. Rata-rata dibulatkan ke rupiah terdekat.</p>
           </template>
@@ -470,6 +485,8 @@ nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .choices .field { min-width: min(100%, 17rem); }
 .preview { align-self: start; }
 .profit-inputs { min-width: 0; margin: 1.25rem 0 0; padding: 1rem; border: 1px solid var(--line); border-radius: .65rem; }
+dd.loss { color: var(--danger); }
+dd.gain { color: var(--ok); }
 .profit-inputs legend { font-weight: 650; padding-inline: .3rem; }
 .run { margin: 1.25rem 0 0; min-height: 44px; }
 dl { margin: 1rem 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; }

@@ -83,6 +83,40 @@ func TestWorkspaceChatScope(t *testing.T) {
 		t.Fatal("missing live facts")
 	}
 	check("POST", route, env.cashToken, body, 200)
+
+	if _, err := env.boot.Exec(`INSERT INTO finance_expenses(workspace_id,recorded_by,request_key,amount_minor,reason)
+		VALUES ($1,$2,gen_random_uuid(),7000,'Private expense memo')`, env.wsA, env.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := env.boot.Exec("DELETE FROM finance_expenses WHERE workspace_id=$1", env.wsA); err != nil {
+			t.Error(err)
+		}
+	})
+	loss := map[string]string{"message": "Mengapa saya rugi bulan ini?"}
+	check("POST", route, env.mgrToken, loss, 200)
+	if strings.Contains(prompts[len(prompts)-1], chatProfit) || strings.Contains(prompts[len(prompts)-1], "hasil_bersih_IDR") {
+		t.Fatal("manager received owner financial data")
+	}
+	check("POST", route, env.ownerToken, loss, 200)
+	if json.Unmarshal([]byte(prompts[len(prompts)-1]), &payload) != nil {
+		t.Fatal("invalid prompt")
+	}
+	system := payload.Messages[0].Content
+	if !strings.Contains(system, `"hasil_bersih_IDR":"-7000"`) || !strings.Contains(system, `"status":"Rugi"`) || strings.Contains(system, "Private expense memo") {
+		t.Fatal("incorrect monthly loss or leaked expense memo")
+	}
+	check("POST", route, env.ownerToken, body, 200)
+	if strings.Contains(prompts[len(prompts)-1], "hasil_bersih_IDR") {
+		t.Fatal("unrelated question sent monthly figures")
+	}
+	during = func() { revokeEntitlement(t, env.boot, env.wsA, "finance.basic") }
+	check("POST", route, env.ownerToken, loss, 403)
+	during = nil
+	check("POST", route, env.ownerToken, loss, 200)
+	if strings.Contains(prompts[len(prompts)-1], chatProfit) {
+		t.Fatal("revoked finance data sent to gateway")
+	}
 	during = func() { revokeEntitlement(t, env.boot, env.wsA, "rental.basic") }
 	check("POST", route, env.ownerToken, body, 403)
 	during = nil

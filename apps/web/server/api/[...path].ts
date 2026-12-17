@@ -264,6 +264,9 @@ export default defineEventHandler(async (event) => {
   if (typeof auth === 'string' && auth !== '') headers.Authorization = auth
   const plan = event.node.req.headers['x-restore-plan']
   if (matched === BACKUP_RESTORE && typeof plan === 'string') headers['X-Restore-Plan'] = plan
+  const approved = event.node.req.headers['x-approved-balance']
+  if (segments.includes('reversal-proposals') && segments.at(-1) === 'approvals' && typeof approved === 'string' && /^-[1-9][0-9]*$/.test(approved))
+    headers['X-Approved-Balance'] = approved
   const idem = event.node.req.headers['idempotency-key']
   if (!isPaymentSummary && typeof idem === 'string' && idem !== '') headers['Idempotency-Key'] = idem
 

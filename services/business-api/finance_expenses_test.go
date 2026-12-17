@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -30,7 +32,11 @@ func TestFinanceExpenses(t *testing.T) {
 	report(env.ownerToken, "2026-13", 400)
 	post := func(token, key, amount, reason, target string, want int) string {
 		t.Helper()
-		c, r := doDraftReq(t, env.srv, "POST", path+"expenses", token, []string{key}, map[string]string{"amount_minor": amount, "reason": reason, "reverses_id": target})
+		body := map[string]string{"amount_minor": amount, "reason": reason, "reverses_id": target}
+		if reason == "Packing" && (amount == "7000" || amount == "8000") {
+			body["approved_balance"] = "-7000"
+		}
+		c, r := doDraftReq(t, env.srv, "POST", path+"expenses", token, []string{key}, body)
 		if c != want {
 			t.Fatal(c, r)
 		}
@@ -59,6 +65,15 @@ func TestFinanceExpenses(t *testing.T) {
 		if r["income_minor"] != income || r["expense_minor"] != cost || r["net_minor"] != net {
 			t.Fatal(r)
 		}
+	}
+	check(month, "20000", "7000", "13000")
+	paymentID := p["id"].(string)
+	if c, p = proposeReversal(t, env.srv, env.wsA, draft, paymentID, env.mgrToken, "cost-correct", map[string]any{"reason": "Wrong payment"}); c != 201 {
+		t.Fatal(c, p)
+	}
+	proposalID := p["id"].(string)
+	if c, p = approveReversal(t, env.srv, env.wsA, draft, paymentID, proposalID, env.ownerToken, "cost-confirm"); c != 409 || p["projected_balance"] != "-7000" {
+		t.Fatal(c, p)
 	}
 	check(month, "20000", "7000", "13000")
 	if _, err := env.boot.Exec("UPDATE finance_expenses SET recorded_at='2025-01-31 17:00:00+00' WHERE id=$1", id); err != nil {
@@ -106,5 +121,90 @@ func TestFinanceExpenses(t *testing.T) {
 		}
 		call(env.wsA, "finance.basic", "restore", env.ownerToken, preview.Plan, snap, 200)
 		check(month, "20000", "-6000", "26000")
+		req, err := http.NewRequest("POST", env.srv.URL+"/workspaces/"+env.wsA+"/rental/contracts/"+draft+"/payments/"+paymentID+"/reversal-proposals/"+proposalID+"/approvals", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+env.ownerToken)
+		req.Header.Set("Idempotency-Key", "cost-confirm")
+		req.Header.Set("X-Approved-Balance", "-1000")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 201 {
+			t.Fatal(resp.StatusCode)
+		}
+		check(month, "0", "-6000", "6000")
+	})
+}
+
+func TestFinanceDeficit(t *testing.T) {
+	env := setupPayments(t)
+	seedPaymentChainOn(t, env, env.wsA, env.ownerToken, "CASH", "cash", "20000", 24)
+	t.Cleanup(func() {
+		if _, e := env.boot.Exec("DELETE FROM finance_expenses WHERE workspace_id=$1", env.wsA); e != nil {
+			t.Error(e)
+		}
+	})
+	path := "/workspaces/" + env.wsA + "/finance/"
+	post := func(kind, amount, approval, target string, want int) string {
+		t.Helper()
+		key, _ := uuidNew()
+		body := map[string]string{"kind": kind, "amount_minor": amount, "reason": "Test", "approved_balance": approval, "reverses_id": target}
+		c, r := doDraftReq(t, env.srv, "POST", path+"expenses", env.ownerToken, []string{key}, body)
+		if c != want {
+			t.Fatal(kind, c, r)
+		}
+		id, _ := r["id"].(string)
+		return id
+	}
+	check := func(cash, debt, receivable, net string) {
+		t.Helper()
+		month := time.Now().In(time.FixedZone("WIB", 7*3600)).Format("2006-01")
+		c, r := doJSON(t, env.srv, "GET", path+"results?month="+month+"&page=1", env.ownerToken, nil)
+		if c != 200 || r["cash_minor"] != cash || r["debt_minor"] != debt || r["receivable_minor"] != receivable || r["net_minor"] != net {
+			t.Fatal(c, r)
+		}
+	}
+	post("expense", "-100", "", "", 400)
+	post("expense", "7000", "", "", 409)
+	post("expense", "7000", "-1", "", 409)
+	check("0", "0", "0", "0")
+	post("expense", "7000", "-7000", "", 201)
+	post("expense", "7000", "-7000", "", 409)
+	check("-7000", "0", "0", "-7000")
+	capital := post("capital", "8000", "", "", 201)
+	loan := post("borrow", "3000", "", "", 201)
+	post("lend", "2000", "", "", 201)
+	check("2000", "3000", "2000", "-7000")
+	post("collect", "2001", "", "", 409)
+	post("repay", "3001", "", "", 409)
+	post("collect", "1000", "", "", 201)
+	post("repay", "3000", "", "", 201)
+	post("borrow", "", "", loan, 409)
+	post("capital", "", "", capital, 409)
+	post("capital", "", "-8000", capital, 201)
+	check("-8000", "0", "1000", "-7000")
+	t.Run("reject double repayment on restore", func(t *testing.T) {
+		if os.Getenv("UMNIA_WORKSPACE_BACKUP_DATABASE_URL") == "" {
+			t.Skip("archive QA database login required")
+		}
+		t.Setenv("UMNIA_WORKSPACE_BACKUP_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+		call := archiveTestClient(t, env)
+		post("capital", "10000", "", "", 201)
+		snap := call(env.wsA, "finance.basic", "export", env.ownerToken, "", nil, 200)
+		if _, err := env.boot.Exec("DELETE FROM finance_expenses WHERE workspace_id=$1 AND kind='repay'", env.wsA); err != nil {
+			t.Fatal(err)
+		}
+		post("repay", "3000", "", "", 201)
+		var preview archiveReport
+		if err := json.Unmarshal(call(env.wsA, "finance.basic", "preview", env.ownerToken, "", snap, 200), &preview); err != nil || preview.CanRestore || preview.Conflicts != 1 {
+			t.Fatal(preview, err)
+		}
+		call(env.wsA, "finance.basic", "restore", env.ownerToken, preview.Plan, snap, 409)
+		check("2000", "0", "1000", "-7000")
 	})
 }

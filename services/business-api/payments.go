@@ -1434,10 +1434,26 @@ func (s *server) handleApproveReversal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
 	}
-	details, _ := json.Marshal(map[string]string{
+	// The reversal is still uncommitted. Require explicit consent for the exact resulting deficit.
+	var deficit string
+	if err := tx.QueryRow(cashBalances+` SELECT CASE WHEN cash<0 AND EXISTS (
+ SELECT FROM rental_payments WHERE workspace_id=$1 AND id=$2 AND currency='IDR'
+ ) THEN cash::text ELSE '' END FROM balances`, wsID, paymentID).Scan(&deficit); err != nil {
+		writeError(w, 500, "Saldo kas belum dapat diperiksa.")
+		return
+	}
+	if deficit != r.Header.Get("X-Approved-Balance") {
+		writeJSON(w, 409, map[string]string{"error": "Saldo kas berubah. Periksa kembali sebelum menyetujui.", "projected_balance": deficit})
+		return
+	}
+	fields := map[string]string{
 		"rental_contract_id": draftID, "payment_id": paymentID,
 		"reversal_proposal_id": proposalID, "reversal_id": id, "reason": proposal.Reason,
-	})
+	}
+	if deficit != "" {
+		fields["approved_balance"] = deficit
+	}
+	details, _ := json.Marshal(fields)
 	if err := writeBusinessAudit(tx, wsID, subject, "rental_payment_reversal_posted", "rental_payment_reversal", id, string(details)); err != nil {
 		writeError(w, http.StatusInternalServerError, "audit gagal ditulis")
 		return

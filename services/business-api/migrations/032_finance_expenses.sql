@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS finance_expenses (
     FOREIGN KEY (workspace_id,reverses_id) REFERENCES finance_expenses(workspace_id,id),
     CHECK ((amount_minor IS NULL) = (reverses_id IS NOT NULL) AND id IS DISTINCT FROM reverses_id)
 );
+ALTER TABLE finance_expenses ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'expense' CHECK(kind IN ('expense','capital','borrow','repay','lend','collect'));
+ALTER TABLE finance_expenses ADD COLUMN IF NOT EXISTS approved_balance numeric CHECK(approved_balance<0);
 CREATE INDEX IF NOT EXISTS finance_expenses_history ON finance_expenses(workspace_id,recorded_at DESC,id DESC);
 ALTER TABLE finance_expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance_expenses FORCE ROW LEVEL SECURITY;
@@ -22,7 +24,7 @@ CREATE POLICY expense_owner ON finance_expenses FOR SELECT TO umnia_business
 DROP POLICY IF EXISTS expense_post ON finance_expenses;
 CREATE POLICY expense_post ON finance_expenses FOR INSERT TO umnia_business
     WITH CHECK (app.can_adjust_deposit(workspace_id) AND recorded_by=nullif(current_setting('app.current_subject_id',true),'')::uuid);
-GRANT SELECT, INSERT(workspace_id,request_key,recorded_by,reason,amount_minor,reverses_id) ON finance_expenses TO umnia_business;
+GRANT SELECT, INSERT(workspace_id,request_key,recorded_by,reason,amount_minor,reverses_id,kind,approved_balance) ON finance_expenses TO umnia_business;
 GRANT SELECT, INSERT ON finance_expenses TO umnia_workspace_archive;
 DROP POLICY IF EXISTS archive_owner ON finance_expenses;
 CREATE POLICY archive_owner ON finance_expenses TO umnia_workspace_archive
@@ -35,7 +37,7 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
     IF NEW.reverses_id IS NOT NULL AND NOT EXISTS (
         SELECT FROM public.finance_expenses e WHERE e.workspace_id=NEW.workspace_id
-        AND e.id=NEW.reverses_id AND e.amount_minor IS NOT NULL AND e.recorded_at<=NEW.recorded_at
+        AND e.id=NEW.reverses_id AND e.amount_minor IS NOT NULL AND e.kind=NEW.kind AND e.recorded_at<=NEW.recorded_at
     ) THEN
         RAISE EXCEPTION 'Invalid expense correction' USING ERRCODE='23514';
     END IF;

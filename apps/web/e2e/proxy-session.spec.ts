@@ -1489,6 +1489,8 @@ test.describe.serial('proxy + sesi', () => {
     await form.getByLabel('Keterangan').fill('Ongkos kirim')
     await form.getByText('Periksa dulu').click()
     await expect(page.locator('.finance tbody tr')).toHaveCount(0)
+    await expect(form.getByText('Simpan', { exact: true })).toBeDisabled()
+    await form.getByRole('checkbox').check()
     await form.getByText('Simpan', { exact: true }).click()
     await expect(page.locator('.finance tbody tr')).toHaveCount(1)
     await page.getByRole('button', { name: 'Koreksi', exact: true }).click()

@@ -615,6 +615,9 @@ const revPropBusy = ref(false)
 const revApprAttempt = ref<RevApprAttempt | null>(null)
 const revApprUnknown = ref(false)
 const revApprConflict = ref<'key' | null>(null)
+const deficit = ref<string>()
+const approveDeficit = ref(false)
+watch(revApprAttempt, () => { deficit.value = undefined; approveDeficit.value = false }, { flush: 'sync' })
 const revApprPostDenied = ref<string | null>(null)
 const revApprReplayError = ref<string | null>(null)
 const revApprSettleError = ref<string | null>(null)
@@ -1892,7 +1895,7 @@ async function submitRevAppr(resend = false) {
   revApprBusy.value = true
   try {
     const { status, data } = await apiFetch<ReversalRow>(s, `/api/workspaces/${a.workspaceId}/rental/contracts/${a.draftId}/payments/${a.paymentId}/reversal-proposals/${a.proposalId}/approvals`, {
-      method: 'POST',
+      method: 'POST', approvedBalance: approveDeficit.value ? deficit.value : undefined,
       body: {},
       idempotencyKey: a.key
     })
@@ -1917,6 +1920,8 @@ async function submitRevAppr(resend = false) {
         revApprReplayError.value = err.message
         revApprUnknown.value = true
       } else {
+        deficit.value = err.projectedBalance
+        approveDeficit.value = false
         revApprPostDenied.value = err.message
       }
       focusStage('reversal-approval', gen)
@@ -2357,10 +2362,11 @@ async function resendRevAppr() {
                 Persetujuan membatalkan catatan pembayaran ini. Ini bukan pengembalian uang. Pastikan
                 alasan pembalikan sudah benar sebelum menyetujui.
               </p>
+              <label v-if="deficit"><input v-model="approveDeficit" type="checkbox" :disabled="revApprBusy"> Saya menyetujui defisit kas sebesar Rp{{ BigInt(deficit.slice(1)).toLocaleString('id-ID') }},00 setelah koreksi.</label>
               <p v-if="revApprPostDenied" class="field-error">{{ revApprPostDenied }}</p>
               <p v-if="isFinanceDenied(revApprPostDenied)">{{ FINANCE_GUIDANCE }}</p>
               <p>
-                <button type="button" class="btn" :disabled="revApprBusy || !revApprTargetLive" @click="submitRevAppr(false)">
+                <button type="button" class="btn" :disabled="revApprBusy || !revApprTargetLive || (!!deficit && !approveDeficit)" @click="submitRevAppr(false)">
                   {{ revApprBusy ? 'Menyetujui…' : 'Setujui pembalikan' }}
                 </button>
                 <button type="button" class="btn btn-secondary" :disabled="revApprBusy" @click="cancelRevApprConfirmation">Batalkan</button>

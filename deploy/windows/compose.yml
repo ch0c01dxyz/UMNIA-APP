@@ -199,6 +199,8 @@ services:
       - /migrations/030_workspace_backup.sql
       - -f
       - /migrations/031_ai_settings.sql
+      - -f
+      - /migrations/032_finance_expenses.sql
     depends_on:
       postgres-business:
         condition: service_healthy

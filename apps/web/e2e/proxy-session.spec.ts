@@ -1474,6 +1474,31 @@ test.describe.serial('proxy + sesi', () => {
     expect(h1.reversals[0].payment_id).toBe(apprBody.id)
   })
 
+  test('finance: owner reviews an expense and corrects it without deleting history', async ({ page, request }) => {
+    const path = `/workspaces/${wsId}/finance`
+    const month = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).format(new Date())
+    const denied = await request.get(`/api${path}/results?month=${month}&page=1`, { headers: { Authorization: `Bearer ${otherToken}` } })
+    expect(denied.status()).toBe(403)
+    expect(denied.headers()['cache-control']).toBe('private, no-store')
+    await page.goto('/login?next=' + encodeURIComponent(path))
+    await page.fill('#login-email', ownerEmail)
+    await page.fill('#login-password', PASSWORD)
+    await page.click('button[type=submit]')
+    const form = page.locator('.finance form')
+    await form.locator('input[inputmode=numeric]').fill('25000')
+    await form.getByLabel('Keterangan').fill('Ongkos kirim')
+    await form.getByText('Periksa dulu').click()
+    await expect(page.locator('.finance tbody tr')).toHaveCount(0)
+    await form.getByText('Simpan', { exact: true }).click()
+    await expect(page.locator('.finance tbody tr')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Koreksi', exact: true }).click()
+    await form.getByLabel('Alasan koreksi').fill('Tercatat dua kali')
+    await form.getByText('Periksa dulu').click()
+    await form.getByText('Simpan', { exact: true }).click()
+    await expect(page.locator('.finance tbody tr')).toHaveCount(2)
+    await expect(page.locator('.finance tbody')).toContainText('Sudah dikoreksi')
+  })
+
   test('proxy: query pembayaran 400; UUID buruk 400/404; upstream mati 502', async ({ request }) => {
     const auth = { Authorization: `Bearer ${ownerToken}` }
     const ghost = randomUUID()

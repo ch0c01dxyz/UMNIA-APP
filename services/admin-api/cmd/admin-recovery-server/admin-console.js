@@ -719,6 +719,7 @@ function analytics() {
     customer_created: "Menambah pelanggan", customer_updated: "Mengubah pelanggan", customer_deleted: "Menghapus pelanggan",
     catalog_item_created: "Menambah barang", catalog_item_updated: "Mengubah barang", catalog_item_deleted: "Menghapus barang",
     asset_registered: "Mendaftarkan unit", asset_components_saved: "Mencatat kelengkapan unit",
+    expense_recorded: "Mencatat pengeluaran", expense_reversed: "Mengoreksi pengeluaran",
     inventory_movement_posted: "Mencatat perubahan stok", customer_deposit_adjusted: "Menyesuaikan deposit",
     rental_payment_proposed: "Mengajukan pembayaran", rental_payment_posted: "Mengonfirmasi pembayaran",
     rental_payment_reversal_proposed: "Mengajukan koreksi pembayaran", rental_payment_reversal_posted: "Mengonfirmasi koreksi pembayaran",

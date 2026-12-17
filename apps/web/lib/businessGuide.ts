@@ -152,6 +152,20 @@ export const guides: Guide[] = [
     sample: ['POST rental/contracts/{draft_id}/damage-assessment', '{"amount_minor":75000,"reason":"Penggantian tutup lensa yang retak"}','{"amount_minor":75000,"reason":"Penggantian tutup lensa yang retak"}']
   },
   {
+    group: 'Keuangan', title: 'Laba rugi dan pengeluaran', menu: 'Fitur → Keuangan Sederhana → Laba rugi & pengeluaran',
+    steps: [
+      'Sebagai Pemilik, pilih bulan laporan. Penerimaan mencakup pembayaran sewa dalam rupiah setelah koreksi. Deposit dan kembalian tidak menambah penerimaan.',
+      'Isi jumlah dalam rupiah bulat dan keterangan. Pilih Periksa dulu, lalu Simpan. Tanggal pencatatan mengikuti waktu Jakarta saat disimpan.',
+      'Untuk membatalkan biaya yang keliru, pilih Koreksi pada baris asal dan tulis alasannya. Nominal lama tetap terlihat. Jika perlu, catat biaya yang benar secara terpisah.'
+    ],
+    check: 'Laba berbasis kas adalah penerimaan dikurangi pengeluaran bersih. Koreksi memengaruhi bulan saat disimpan. Pastikan semua biaya sudah dicatat sebelum membaca hasilnya.',
+    endpoints: [
+      ['GET finance/results?month=2026-12&page=1','Pilih tahun-bulan dan halaman mulai dari 1. Maksimal 20 catatan per halaman. income_minor, expense_minor dan net_minor mencakup seluruh bulan.'],
+      ['POST finance/expenses','Kirim Idempotency-Key berupa UUID. Gunakan kembali kunci yang sama saat mencoba ulang. Sertakan reason dan salah satu dari amount_minor (teks rupiah bulat positif) atau reverses_id (UUID pengeluaran asal).']
+    ],
+    sample: ['POST finance/expenses','{"amount_minor":"25000","reason":"Ongkos kirim"}','{"id":"<UUID>"}']
+  },
+  {
     group: 'Keuangan', title: 'Pembayaran, persetujuan dan deposit', menu: 'Draf sewa → Pembayaran → Ringkasan pembayaran',
     steps: [
       'Cocokkan pelanggan, tagihan tersisa dan uang diterima. Pilih tunai atau transfer. Untuk tagihan Rp20.000,00 yang dibayar tunai Rp40.000,00, tentukan apakah selisih Rp20.000,00 menjadi kembalian atau deposit. Kelebihan transfer menjadi deposit.',

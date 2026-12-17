@@ -12,7 +12,7 @@ const UPSTREAM_TIMEOUT_MS = 10000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
 
-type Route = { method: 'GET' | 'POST' | 'PUT', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote' | 'page', noStore?: boolean }
+type Route = { method: 'GET' | 'POST' | 'PUT', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote' | 'page' | 'results', noStore?: boolean }
 const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'summary'] }
 const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true }
 const AI_CHAT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true }
@@ -52,6 +52,8 @@ const ALLOWLIST: Route[] = [
   { method: 'POST', segments: ['workspaces', 'uuid', 'customers'] },
   { method: 'POST', segments: ['workspaces', 'uuid', 'customers', 'uuid', 'edit'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'customers', 'uuid', 'delete'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'results'], query: 'results', noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'finance', 'expenses'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'customers', 'uuid', 'deposit-adjustments'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'catalog', 'items'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'catalog', 'items'] },
@@ -226,6 +228,7 @@ export default defineEventHandler(async (event) => {
       : want === segments[i]))
   if (queryPart !== null && !(matched?.query === 'quote'
     ? queryPart === 'price_basis=current'
+    : matched?.query === 'results' ? /^month=\d{4}-(0[1-9]|1[0-2])&page=([1-9][0-9]{0,5}|1000000)$/.test(queryPart)
     : matched?.query === 'page' ? /^page=([1-9][0-9]{0,5}|1000000)$/.test(queryPart)
     : matched?.query && validListQuery(queryPart))) {
     return fail(event, 400, 'permintaan tidak valid')

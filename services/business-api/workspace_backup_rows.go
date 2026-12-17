@@ -56,6 +56,9 @@ type archiveBudget struct{ bytes, rows int }
 func archiveRead(ctx context.Context, tx *sql.Tx, ws, table string, s archiveSchema, b *archiveBudget) (archiveTable, error) {
 	t := archiveTable{Name: table, Schema: s.hash, Rows: []json.RawMessage{}}
 	order := strings.Join(s.keys, ",")
+	if table == "finance_expenses" {
+		order = "reverses_id NULLS FIRST,id"
+	}
 	if table == "inventory_movements" {
 		order = "recorded_at,id"
 	}
@@ -185,7 +188,14 @@ type archivePlanned struct {
 func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, blob []byte) (archiveReport, error) {
 	report := archiveReport{Details: []archiveDetail{}, Records: []archiveRecord{}}
 	var archived []archiveTable
-	if json.Unmarshal(blob, &archived) != nil || len(archived) != len(tables) {
+	if json.Unmarshal(blob, &archived) != nil {
+		return report, errArchiveSchema
+	}
+	// Signed snapshots before migration 032 end at deposit adjustments.
+	if len(archived)+1 == len(tables) && tables[len(archived)] == "finance_expenses" {
+		tables = tables[:len(archived)]
+	}
+	if len(archived) != len(tables) {
 		return report, errArchiveSchema
 	}
 	var budget archiveBudget

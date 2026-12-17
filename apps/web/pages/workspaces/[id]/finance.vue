@@ -10,9 +10,12 @@ const types = {
   repay: 'Bayar pokok utang', lend: 'Berikan pinjaman', collect: 'Terima pelunasan piutang'
 }
 type Kind = keyof typeof types
-interface Entry { party: string, kind: Kind, original_at: string | null, original_reason: string | null, id: string, reason: string, amount_minor: string, recorded_at: string, reversed: boolean, reverses_id: string | null }
+interface Entry { due_date: string | null, party: string, kind: Kind, original_at: string | null, original_reason: string | null, id: string, reason: string, amount_minor: string, recorded_at: string, reversed: boolean, reverses_id: string | null }
 interface Party { party: string, debt_minor: string, receivable_minor: string }
+interface Due { id: string, party: string, kind: 'borrow' | 'lend', due_date: string, recorded_at: string, remaining_minor: string, days_left: number }
 interface Report {
+  schedule: Due[]
+  trend: {month: string, change_minor: string}[]
   reported_at: string
   opening_minor: string, incoming_minor: string, outgoing_minor: string, closing_minor: string
   parties: Party[]
@@ -33,6 +36,12 @@ const amount = ref('')
 const reason = ref('')
 const kind = ref<Kind>('expense')
 const party = ref<string | null>(null)
+const dueDate = ref('')
+const duePage = ref(1)
+const dueLabel = (days: number) => days < 0 ? 'Terlambat ' + -days + ' hari' : days === 0 ? 'Hari ini' : days + ' hari lagi'
+const calendar = (day: string) => new Date(day + 'T00:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })
+const monthName = (m: string) => new Date(m + '-01T00:00:00+07:00').toLocaleDateString('id-ID', { month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })
+const peak = computed(() => result.value?.trend.reduce((n, row) => Math.max(n, Math.abs(Number(row.change_minor))), 1) ?? 1)
 const partyPage = ref(1)
 const financing = computed(() => ['borrow', 'repay', 'lend', 'collect'].includes(kind.value))
 const settling = computed(() => ['repay', 'collect'].includes(kind.value))
@@ -56,6 +65,7 @@ function reset() {
   review.value = false
   approved.value = false
   kind.value = 'expense'
+  dueDate.value = ''
   party.value = null
   amount.value = reason.value = key = ''
 }
@@ -64,7 +74,7 @@ async function load(n = 1) {
   error.value = ''
   result.value = null
   page.value = n
-  partyPage.value = 1
+  duePage.value = partyPage.value = 1
   loading.value = true
   try {
     const { data } = await apiFetch<Report>(session, path + 'results?month=' + month.value + '&page=' + n)
@@ -110,7 +120,7 @@ async function save() {
   try {
     const { data } = await apiFetch<{id:string}>(session, path + 'expenses', {
       method: 'POST', idempotencyKey: key,
-      body: { kind: kind.value, party: financing.value ? party.value : '', ...(needsApproval.value ? { approved_balance: String(projected.value) } : {}), reason: reason.value.trim(), ...(target.value ? { reverses_id: target.value.id } : { amount_minor: amount.value }) }
+      body: { kind: kind.value, ...(dueDate.value ? { due_date: dueDate.value } : {}), party: financing.value ? party.value : '', ...(needsApproval.value ? { approved_balance: String(projected.value) } : {}), reason: reason.value.trim(), ...(target.value ? { reverses_id: target.value.id } : { amount_minor: amount.value }) }
     })
     if (!data?.id) throw new Error()
     if (seq !== generation) return
@@ -148,6 +158,8 @@ async function download() {
       [period, 'Penerimaan sewa', '', r.income_minor], [period, 'Pengeluaran bersih', '', r.expense_minor],
       [period, 'Laba atau rugi', '', r.net_minor],
       [now, 'Kas saat ini', '', r.cash_minor], [now, 'Total utang', '', r.debt_minor], [now, 'Total piutang', '', r.receivable_minor],
+      ...r.trend.map(t => [t.month, 'Perubahan kas bersih', '', t.change_minor]),
+      ...r.schedule.map(d => [now, (d.kind === 'borrow' ? 'Utang' : 'Piutang') + ' jatuh tempo ' + calendar(d.due_date) + ' · ' + dueLabel(d.days_left), partyName(d.party), d.remaining_minor]),
       ...r.parties.flatMap(p => [[now, 'Utang', partyName(p.party), p.debt_minor], [now, 'Piutang', partyName(p.party), p.receivable_minor]])
     ])
   } catch {
@@ -193,6 +205,15 @@ onBeforeUnmount(() => { generation++ })
       <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Arus kas">
         <div v-for="[label, value] in flow" :key="label" class="card"><span>{{ label }}</span><strong>{{ money(value) }}</strong></div>
       </section>
+      <section class="card" aria-label="Tren kas">
+        <h2>Perubahan kas bersih</h2>
+        <p class="muted">Kas masuk dikurangi kas keluar setiap bulan. Batang ke kiri berarti kas berkurang, ke kanan berarti bertambah.</p>
+        <div v-for="t in result.trend" :key="t.month" class="trend">
+          <span>{{ monthName(t.month) }}</span>
+          <span aria-hidden="true" class="axis"><i :class="{ loss: t.change_minor.startsWith('-') }" :style="{ width: Math.abs(Number(t.change_minor)) / peak * 50 + '%' }" /></span>
+          <b>{{ money(t.change_minor) }}</b>
+        </div>
+      </section>
       <h2>Posisi dana saat ini</h2>
       <section class="grid gap-3 lg:grid-cols-3" aria-label="Saldo saat ini">
         <div class="card" :class="{ error: result.cash_minor.startsWith('-') }"><span>{{ result.cash_minor.startsWith('-') ? 'Defisit kas' : 'Kas tercatat' }}</span><strong>{{ money(result.cash_minor) }}</strong></div>
@@ -200,6 +221,27 @@ onBeforeUnmount(() => { generation++ })
         <div class="card"><span>Piutang pinjaman</span><strong>{{ money(result.receivable_minor) }}</strong></div>
       </section>
       <p class="muted">Data per {{ date(result.reported_at) }}. Saldo sejak awal pencatatan, termasuk transfer. Modal dan pokok pinjaman mengubah kas tanpa mengubah laba. Catat bunga yang dibayar sebagai pengeluaran. Piutang di sini hanya untuk pinjaman uang.</p>
+      <section class="card" aria-label="Pengingat pembayaran">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2>Pengingat pembayaran</h2>
+          <button class="btn btn-secondary" :disabled="saving || review || !!target" @click="load(page)">Perbarui laporan</button>
+        </div>
+        <p v-if="!result.schedule.length" class="muted">Belum ada pinjaman terbuka dengan tanggal jatuh tempo.</p>
+        <template v-else>
+          <p class="muted">Per {{ date(result.reported_at) }} · {{ result.schedule.filter(d => d.days_left < 0).length }} terlambat · {{ result.schedule.filter(d => d.days_left === 0).length }} hari ini · {{ result.schedule.filter(d => d.days_left > 0 && d.days_left <= 7).length }} dalam 7 hari ke depan.</p>
+          <article v-for="d in result.schedule.slice((duePage-1)*20, duePage*20)" :key="d.id" class="due">
+            <div><b>{{ d.kind === 'borrow' ? 'Bayar utang ke' : 'Tagih piutang dari' }} {{ partyName(d.party) }}</b>
+              <small>Dicatat {{ date(d.recorded_at) }}</small></div>
+            <div>{{ calendar(d.due_date) }}<small :class="{ error: d.days_left < 0 }">{{ dueLabel(d.days_left) }}</small></div>
+            <b>{{ money(d.remaining_minor) }}</b>
+          </article>
+          <nav v-if="result.schedule.length > 20" aria-label="Halaman pengingat" class="flex flex-wrap items-center gap-3">
+            <button class="btn btn-secondary" :disabled="duePage === 1" @click="duePage--">Sebelumnya</button>
+            {{ duePage }} / {{ Math.ceil(result.schedule.length / 20) }}
+            <button class="btn btn-secondary" :disabled="duePage*20 >= result.schedule.length" @click="duePage++">Berikutnya</button>
+          </nav>
+        </template>
+      </section>
       <section v-if="result.parties.length" class="card">
         <h2>Utang dan piutang per pihak saat ini</h2>
         <p class="muted">Utang adalah jumlah yang harus Anda bayar. Piutang adalah jumlah yang akan Anda terima.</p>
@@ -219,8 +261,14 @@ onBeforeUnmount(() => { generation++ })
         <h2>{{ target ? 'Koreksi transaksi' : 'Catat transaksi' }}</h2>
         <p v-if="target">Batalkan transaksi {{ types[target.kind] }} “{{ target.reason }}” sebesar {{ money(target.amount_minor) }} dari {{ date(target.recorded_at) }}. Jika nominal salah, catat kembali jumlah yang benar setelah koreksi.</p>
         <p class="muted">Disimpan dengan tanggal hari ini (WIB), termasuk ketika Anda melihat laporan bulan lain.</p>
-        <label v-if="!target && !review">Jenis transaksi<select v-model="kind" @change="party = null"><option v-for="(label, type) in types" :key="type" :value="type">{{ label }}</option></select></label>
+        <label v-if="!target && !review">Jenis transaksi<select v-model="kind" @change="party = null; dueDate = ''" ><option v-for="(label, type) in types" :key="type" :value="type">{{ label }}</option></select></label>
         <template v-if="financing">
+          <p class="muted">Pelunasan mengurangi pinjaman yang dicatat paling awal untuk pihak dan jenis yang sama, termasuk pinjaman tanpa tanggal jatuh tempo.</p>
+          <label v-if="!settling && !review && !target">Jatuh tempo (opsional)
+            <input v-model="dueDate" type="date" min="0001-01-01" max="9999-12-31">
+            <small>Pengingat muncul di laporan ini. Tidak ada pesan yang dikirim ke pihak lain.</small>
+          </label>
+          <p v-if="dueDate || target?.due_date">Jatuh tempo {{ calendar(dueDate || target?.due_date || '') }}</p>
           <p v-if="target || review">Nama pihak <b>{{ partyName(party) }}</b></p>
           <label v-else-if="settling">Pilih pihak
             <select v-model="party">
@@ -255,7 +303,7 @@ onBeforeUnmount(() => { generation++ })
         <table v-else>
           <thead><tr><th>Waktu</th><th>Keterangan</th><th>Perubahan kas</th><th>Tindakan</th></tr></thead>
           <tbody><tr v-for="row in result.records" :key="row.id">
-            <td>{{ date(row.recorded_at) }}</td><td><b>{{ types[row.kind] }}</b><span v-if="row.party"> · {{ row.party }}</span> · {{ row.reason }}<small v-if="row.original_at" class="muted">Koreksi atas “{{ row.original_reason }}” pada {{ date(row.original_at) }}</small></td><td>{{ money(String(cashChange(row.kind, row.amount_minor))) }}</td>
+            <td>{{ date(row.recorded_at) }}</td><td><b>{{ types[row.kind] }}</b><span v-if="row.party"> · {{ row.party }}</span> · {{ row.reason }}<small v-if="row.due_date">Jatuh tempo {{ calendar(row.due_date) }}</small><small v-if="row.original_at" class="muted">Koreksi atas “{{ row.original_reason }}” pada {{ date(row.original_at) }}</small></td><td>{{ money(String(cashChange(row.kind, row.amount_minor))) }}</td>
             <td><span v-if="row.reverses_id">Koreksi</span><span v-else-if="row.reversed">Sudah dikoreksi</span>
               <button v-else type="button" class="btn btn-secondary" :disabled="saving || review || !!target || !!amount || !!reason" @click="correct(row)">Koreksi</button></td>
           </tr></tbody>
@@ -276,6 +324,17 @@ onBeforeUnmount(() => { generation++ })
 .finance h1 { font-size:clamp(1.5rem,4vw,2rem) }
 .finance h2 { font-size:1.15rem }
 .finance .card { display:grid; min-width:0; gap:.85rem; align-content:start }
+.due { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.75rem; padding:.8rem 0; border-top:1px solid var(--line) }
+.due small { display:block }
+.trend { display:grid; grid-template-columns:5rem minmax(0,1fr) minmax(7rem,28%); gap:.5rem; align-items:center; font-variant-numeric:tabular-nums }
+.trend b { text-align:right }
+.axis { height:.75rem; position:relative; background:linear-gradient(90deg,transparent 49.5%,currentColor 49.5% 50.5%,transparent 50.5%) }
+.axis i { position:absolute; left:50%; height:100%; background:var(--ok); border-radius:.25rem }
+.axis i.loss { left:auto; right:50%; background:var(--danger) }
+@media(max-width:540px) {
+  .trend { grid-template-columns:5rem minmax(0,1fr) }
+  .axis { grid-column:1/-1; grid-row:2 }
+}
 .balance { border-top:3px solid var(--line) }
 .balance[data-status="Rugi"] { color:var(--danger); border-color:currentColor }
 .balance[data-status="Laba"] { color:var(--ok); border-color:currentColor }

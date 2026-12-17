@@ -83,7 +83,7 @@ func TestFinanceExpenses(t *testing.T) {
 			t.Fatal(err)
 		}
 		var raw json.RawMessage
-		if err = tx.QueryRow(`SELECT to_jsonb(e)-'party' FROM finance_expenses e WHERE workspace_id=$1`, env.wsA).Scan(&raw); err != nil {
+		if err = tx.QueryRow(`SELECT to_jsonb(e)-'party'-'due_date' FROM finance_expenses e WHERE workspace_id=$1`, env.wsA).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
 		blob, err := json.Marshal([]archiveTable{{Name: "finance_expenses", Schema: sc.beforeParty, Rows: []json.RawMessage{raw}}})
@@ -184,11 +184,12 @@ func TestFinanceDeficit(t *testing.T) {
 		}
 	})
 	path := "/workspaces/" + env.wsA + "/finance/"
+	due := ""
 	party := ""
 	post := func(kind, amount, approval, target string, want int) string {
 		t.Helper()
 		key, _ := uuidNew()
-		body := map[string]string{"party": party, "kind": kind, "amount_minor": amount, "reason": "Test", "approved_balance": approval, "reverses_id": target}
+		body := map[string]string{"due_date": due, "party": party, "kind": kind, "amount_minor": amount, "reason": "Test", "approved_balance": approval, "reverses_id": target}
 		c, r := doDraftReq(t, env.srv, "POST", path+"expenses", env.ownerToken, []string{key}, body)
 		if c != want {
 			t.Fatal(kind, c, r)
@@ -226,12 +227,72 @@ func TestFinanceDeficit(t *testing.T) {
 	}
 	post("repay", "100", "", "", 201)
 	party = "A"
+	today := time.Now().In(time.FixedZone("WIB", 7*3600))
+	due = "2026-02-30"
+	post("borrow", "3000", "", "", 400)
+	due = today.AddDate(0, 0, -1).Format(time.DateOnly)
 	loan := post("borrow", "3000", "", "", 201)
+	due = ""
 	party = "B"
 	post("repay", "1", "", "", 409)
 	post("borrow", "", "", loan, 409)
 	party = "A"
+	due = today.AddDate(0, 0, 7).Format(time.DateOnly)
 	post("lend", "2000", "", "", 201)
+	due = ""
+	schedule := func() []any {
+		t.Helper()
+		c, r := doJSON(t, env.srv, "GET", path+"results?month="+today.Format("2006-01")+"&page=1", env.ownerToken, nil)
+		if c != 200 {
+			t.Fatal(c, r)
+		}
+		trend := r["trend"].([]any)
+		if len(trend) != 6 || trend[5].(map[string]any)["change_minor"] != r["cash_minor"] {
+			t.Fatal(trend, r)
+		}
+		return r["schedule"].([]any)
+	}
+	if rows := schedule(); len(rows) != 2 || rows[0].(map[string]any)["days_left"] != float64(-1) || rows[1].(map[string]any)["days_left"] != float64(7) {
+		t.Fatal(rows)
+	}
+	t.Run("older undated principal is paid first", func(t *testing.T) {
+		party = "C"
+		undated := post("borrow", "500", "", "", 201)
+		t.Run("033 snapshot preserves named party", func(t *testing.T) {
+			tx, err := env.boot.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			sc, err := archiveColumns(t.Context(), tx, "finance_expenses")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var raw json.RawMessage
+			if err = tx.QueryRow(`SELECT to_jsonb(e)-'due_date' FROM finance_expenses e WHERE workspace_id=$1 AND id=$2`, env.wsA, undated).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			blob, err := json.Marshal([]archiveTable{{Name: "finance_expenses", Schema: sc.beforeDue, Rows: []json.RawMessage{raw}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			report, err := archiveMerge(t.Context(), tx, env.wsA, []string{"finance_expenses"}, blob)
+			if err != nil || report.Unchanged != 1 || !report.CanRestore {
+				t.Fatal(report, err)
+			}
+		})
+		due = today.Format(time.DateOnly)
+		post("borrow", "700", "", "", 201)
+		due = ""
+		post("repay", "600", "", "", 201)
+		if rows := schedule(); len(rows) != 3 || rows[1].(map[string]any)["remaining_minor"] != "600" || rows[1].(map[string]any)["days_left"] != float64(0) {
+			t.Fatal(rows)
+		}
+		post("repay", "600", "", "", 201)
+		if rows := schedule(); len(rows) != 2 {
+			t.Fatal(rows)
+		}
+	})
 	check("2000", "3000", "2000", "-7000")
 	party = "B"
 	post("collect", "1", "", "", 409)
@@ -240,6 +301,9 @@ func TestFinanceDeficit(t *testing.T) {
 	post("repay", "3001", "", "", 409)
 	post("collect", "1000", "", "", 201)
 	post("repay", "3000", "", "", 201)
+	if rows := schedule(); len(rows) != 1 || rows[0].(map[string]any)["remaining_minor"] != "1000" {
+		t.Fatal(rows)
+	}
 	post("borrow", "", "", loan, 409)
 	party = ""
 	post("capital", "", "", capital, 409)

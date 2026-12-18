@@ -200,6 +200,10 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	if json.Unmarshal(blob, &archived) != nil {
 		return report, errArchiveSchema
 	}
+	// Before 036, rental data ended at exchanges, including in combined archives.
+	if i := slices.Index(tables, "asset_recoveries"); i >= 0 && (len(archived) <= i || archived[i].Name != "asset_recoveries") {
+		tables = slices.Delete(slices.Clone(tables), i, i+1)
+	}
 	if len(archived) < len(tables) && tables[len(tables)-1] == "finance_budgets" {
 		tables = tables[:len(tables)-1]
 	}

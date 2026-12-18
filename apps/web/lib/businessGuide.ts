@@ -95,7 +95,9 @@ export const guides: Guide[] = [
       ['GET prices','Daftar tarif lintas barang.'],['GET catalog/items/{item_id}/prices','Riwayat tarif barang.'],
       ['POST catalog/items/{item_id}/prices','Kirim amount_minor, currency dan billing_period berupa day, week atau month. Jadwal opsional memakai valid_from dan valid_to.'],
       ['POST catalog/items/{item_id}/prices/{price_id}/edit','Kirim amount_minor, currency dan billing_period baru.'],['POST catalog/items/{item_id}/prices/{price_id}/remove','Kirim {} untuk menghentikan tarif terpilih.'],
-      ['GET assets','Daftar unit fisik.'],['POST assets','Kirim catalog_item_id dan serial.'],
+      ['GET assets','Kondisi unit ditandai ready (baik), damaged (rusak) atau lost (hilang). Periksa jadwal secara terpisah.'],
+      ['GET assets/{asset_id}/recoveries','Pilih Unit → Riwayat kondisi untuk melihat hingga 20 kejadian terakhir.'],
+      ['POST assets/{asset_id}/recoveries','Pemilik dengan Persewaan aktif memeriksa unit, mengisi catatan, mencentang kelayakan dan memilih Simpan pemeriksaan. Kirim rental_contract_id dari riwayat terkini dan note (1–500 karakter). Jika menerima 409, muat ulang riwayat. Tagihan tidak berubah.'],['POST assets','Kirim catalog_item_id dan serial.'],
       ['GET assets/{asset_id}/components','Baca revision dan daftar items.'],['POST assets/{asset_id}/components','Kirim expected_revision dan items berisi code, name dan asset_cost_idr.']
     ],
     sample: ['POST catalog/items/{item_id}/prices', '{"amount_minor":"10000","currency":"IDR","billing_period":"day"}','{"id":"<UUID>","amount_minor":"10000","billing_period":"day"}']

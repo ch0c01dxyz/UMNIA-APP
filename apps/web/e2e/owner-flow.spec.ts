@@ -5741,6 +5741,16 @@ test.describe.serial('alur pemilik', () => {
     expect(cb.resolved_by).toBeTruthy()
     expect(psql(`SELECT condition FROM physical_assets WHERE id='${b.asset.id}'`).trim()).toBe('lost')
     expect(countAudits(b.ws, 'rental_loss_declared')).toBe(1)
+    await gotoAuthed(page, `/workspaces/${b.ws}/assets`, b.email)
+    await page.getByRole('button', { name: `Riwayat kondisi ${b.asset.serial}`, exact: true }).click()
+    await page.getByLabel('Catatan pemeriksaan').fill('Unit lengkap dan berfungsi')
+    const saveInspection = page.getByRole('button', { name: 'Simpan pemeriksaan' })
+    await expect(saveInspection).toBeDisabled()
+    await page.getByLabel(/Saya sudah memeriksa unit/).check()
+    await saveInspection.click()
+    await expect(page.getByText('Unit lengkap dan berfungsi', { exact: true })).toBeVisible()
+    expect(countAudits(b.ws, 'asset_recovered')).toBe(1)
+    expect(psql(`SELECT condition FROM physical_assets WHERE id='${b.asset.id}'`).trim()).toBe('ready')
   })
 
   test('serah terima: replay identik hold/handover/return; kunci dipakai ulang 409; tanpa audit ganda', async ({ page }) => {

@@ -15,7 +15,7 @@ const tableLabels: Record<string, string> = {
   rental_late_fee_settings: 'Pengaturan denda', asset_component_rosters: 'Kelengkapan unit',
   rental_custody: 'Serah terima', rental_custody_sets: 'Rincian serah terima', rental_fixed_fee_snapshots: 'Ketentuan denda',
   rental_component_receipts: 'Penerimaan kembali', rental_component_receipt_items: 'Kelengkapan yang kembali',
-  rental_damage_assessments: 'Penilaian kerusakan', rental_exchanges: 'Penukaran barang',
+  rental_damage_assessments: 'Penilaian kerusakan', rental_exchanges: 'Penukaran barang', asset_recoveries: 'Pemulihan unit',
   rental_payment_proposals: 'Pengajuan pembayaran', rental_payments: 'Pembayaran', rental_payment_reversal_proposals: 'Pengajuan koreksi pembayaran',
   rental_payment_reversals: 'Koreksi pembayaran', customer_deposit_adjustments: 'Koreksi deposit', finance_expenses: 'Pengeluaran dan koreksi', finance_budgets: 'Anggaran bulanan',
   inventory_items: 'Barang persediaan', inventory_movements: 'Pergerakan stok'

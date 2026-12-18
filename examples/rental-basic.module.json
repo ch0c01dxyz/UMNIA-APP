@@ -64,7 +64,8 @@
       "rental_component_receipts",
       "rental_component_receipt_items",
       "rental_damage_assessments",
-      "rental_exchanges"
+      "rental_exchanges",
+      "asset_recoveries"
     ]
   }
 }

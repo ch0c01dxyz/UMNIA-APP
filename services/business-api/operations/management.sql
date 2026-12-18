@@ -547,7 +547,7 @@ DO $guards$
 DECLARE grp record;
 BEGIN
     FOR grp IN SELECT module, unnest(string_to_array(tables,' ')) rel FROM (VALUES
-        ('rental.basic','physical_assets price_versions rental_contracts rental_agreed_prices rental_holds rental_late_fee_settings asset_component_rosters rental_custody rental_custody_sets rental_fixed_fee_snapshots rental_component_receipts rental_component_receipt_items rental_damage_assessments rental_exchanges'),
+        ('rental.basic','physical_assets price_versions rental_contracts rental_agreed_prices rental_holds rental_late_fee_settings asset_component_rosters rental_custody rental_custody_sets rental_fixed_fee_snapshots rental_component_receipts rental_component_receipt_items rental_damage_assessments rental_exchanges asset_recoveries'),
         ('finance.basic','rental_payment_proposals rental_payments rental_payment_reversal_proposals rental_payment_reversals customer_deposit_adjustments finance_expenses finance_budgets'),
         ('inventory.basic','inventory_items inventory_movements')
     ) groups(module,tables) LOOP

@@ -20,7 +20,7 @@ import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 useHead({ title: 'Unit — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface AssetRow { catalog_label?: string, id: string, workspace_id: string, catalog_item_id: string, serial: string, created_at: string, updated_at: string }
+interface AssetRow { condition?: "ready" | "damaged" | "lost", catalog_label?: string, id: string, workspace_id: string, catalog_item_id: string, serial: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 
 const PAGE_LIMIT = 50
@@ -210,6 +210,7 @@ onMounted(async () => {
 })
 
 watch(wsId, async () => {
+  inspection.value = null
   listGen++
   postGen++
   loadMoreGen++
@@ -595,9 +596,12 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
-const tableHeaders = ['Nomor unit', 'Barang']
+const inspection = ref<string | null>(null)
+const selected = computed(() => items.value.find(row => row.id === inspection.value))
+const conditionLabel = (row: AssetRow) => row.condition === 'ready' ? 'Baik' : row.condition === 'damaged' ? 'Rusak' : row.condition === 'lost' ? 'Hilang' : 'Belum diketahui'
+const tableHeaders = ['Nomor unit', 'Barang', 'Kondisi']
 function exportCells(row: AssetRow): string[] {
-  return [row.serial, row.catalog_label ?? catalogLabel(row.catalog_item_id)]
+  return [row.serial, row.catalog_label ?? catalogLabel(row.catalog_item_id), conditionLabel(row)]
 }
 </script>
 
@@ -635,6 +639,7 @@ function exportCells(row: AssetRow): string[] {
             <h2 id="list-heading">Daftar unit</h2>
             <a class="btn btn-secondary" href="#add-heading">Tambah unit</a>
           </div>
+          <p class="hint">Kondisi baik berarti unit layak pakai. Periksa jadwal sebelum menyewakan. Untuk unit rusak atau hilang, buka Riwayat kondisi.</p>
           <p v-if="reloadError" class="alert" role="alert">
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshAssets(reloadError)">Muat ulang daftar</button>
@@ -646,11 +651,19 @@ function exportCells(row: AssetRow): string[] {
             <tr v-for="row in items" :key="row.id">
                 <td data-label="Nomor unit" class="record-name">{{ row.serial }}</td>
                 <td data-label="Barang">{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>
-                <td data-label="Tindakan"><button type="button" class="link-button" :aria-label="`Isi set ${row.serial}`" :aria-expanded="openRoster === row.id"
+                <td data-label="Kondisi"><strong :class="{ 'field-error': row.condition === 'lost' || row.condition === 'damaged' }">{{ conditionLabel(row) }}</strong></td>
+                <td data-label="Tindakan">
+                  <div class="record-actions">
+                  <button type="button" class="link-button" :aria-label="`Riwayat kondisi ${row.serial}`" :aria-expanded="inspection === row.id"
+                    @click="inspection = inspection === row.id ? null : row.id">Riwayat kondisi</button>
+                  <button type="button" class="link-button" :aria-label="`Isi set ${row.serial}`" :aria-expanded="openRoster === row.id"
                       @click="openRoster = openRoster === row.id ? null : row.id">Isi set</button>
+                  </div>
               <AssetComponentEditor v-if="openRoster === row.id" :workspace="wsId.toLowerCase()" :asset="row.id" :serial="row.serial" /></td>
             </tr>
           </WorkspaceDataTable>
+          <AssetRecovery v-if="selected && session" :key="[wsId,selected.id,session.subjectId.value].join(':')" :workspace="wsId" :asset="selected.id" :serial="selected.serial"
+            @condition="value => { if (selected) selected.condition = value }" @close="inspection = null" />
           <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
           <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
         </section>

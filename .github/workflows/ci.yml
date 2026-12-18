@@ -182,7 +182,8 @@ jobs:
             -f services/business-api/migrations/032_finance_expenses.sql \
             -f services/business-api/migrations/033_finance_parties.sql \
             -f services/business-api/migrations/034_finance_due_dates.sql \
-            -f services/business-api/migrations/035_finance_budgets.sql
+            -f services/business-api/migrations/035_finance_budgets.sql \
+            -f services/business-api/migrations/036_asset_recoveries.sql
           # Fixture DB bisnis (F1-OPERATOR-ENTITLEMENT-CI-FIX): skema
           # penuh 001-019, seperti deployment (configure-postgres.sh
           # selalu menerapkan 001-019 ke umnia_business). Preflight
@@ -226,7 +227,8 @@ jobs:
             -f services/business-api/migrations/032_finance_expenses.sql \
             -f services/business-api/migrations/033_finance_parties.sql \
             -f services/business-api/migrations/034_finance_due_dates.sql \
-            -f services/business-api/migrations/035_finance_budgets.sql
+            -f services/business-api/migrations/035_finance_budgets.sql \
+            -f services/business-api/migrations/036_asset_recoveries.sql
           # Fixture negatif readiness: database yang berhenti di 002
           # (tanpa registry 003) harus dilaporkan belum siap.
           PGPASSWORD=ci-bootstrap-only psql -h localhost -U postgres -d umnia_partial \
@@ -342,6 +344,7 @@ jobs:
             -f services/business-api/migrations/033_finance_parties.sql \
             -f services/business-api/migrations/034_finance_due_dates.sql \
             -f services/business-api/migrations/035_finance_budgets.sql \
+            -f services/business-api/migrations/036_asset_recoveries.sql \
             -c "INSERT INTO schema_migrations (version) VALUES ('999_future') ON CONFLICT (version) DO NOTHING;"
       # Bukti klaster tunggal: jalur TCP (yang dipakai tes/snapshot) dan
       # jalur peer lokal (yang dipakai configure-postgres.sh via
@@ -502,7 +505,8 @@ jobs:
             -f services/business-api/migrations/032_finance_expenses.sql \
             -f services/business-api/migrations/033_finance_parties.sql \
             -f services/business-api/migrations/034_finance_due_dates.sql \
-            -f services/business-api/migrations/035_finance_budgets.sql
+            -f services/business-api/migrations/035_finance_budgets.sql \
+            -f services/business-api/migrations/036_asset_recoveries.sql
       - name: Exercise optional local Admin controls on the disposable business database
         run: |
           python3 -B scripts/test_umnia_management_broker.py

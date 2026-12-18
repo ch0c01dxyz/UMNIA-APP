@@ -100,7 +100,7 @@ func inventoryAccess(tx *sql.Tx, w http.ResponseWriter, wsID string) bool {
 	return err == nil && allowed
 }
 
-func (s *server) inventoryTx(w http.ResponseWriter, r *http.Request) (*sql.Tx, string, string) {
+func (s *server) workspaceViewTx(w http.ResponseWriter, r *http.Request) (*sql.Tx, string, string) {
 	if !s.requireDB(w) {
 		return nil, "", ""
 	}
@@ -138,7 +138,7 @@ func (s *server) inventoryTx(w http.ResponseWriter, r *http.Request) (*sql.Tx, s
 }
 
 func (s *server) handleListInventory(w http.ResponseWriter, r *http.Request) {
-	tx, wsID, subject := s.inventoryTx(w, r)
+	tx, wsID, subject := s.workspaceViewTx(w, r)
 	if tx == nil {
 		return
 	}
@@ -234,7 +234,7 @@ func (body *inventoryRequest) normalize() bool {
 }
 
 func (s *server) handlePostInventory(w http.ResponseWriter, r *http.Request) {
-	tx, wsID, subject := s.inventoryTx(w, r)
+	tx, wsID, subject := s.workspaceViewTx(w, r)
 	if tx == nil {
 		return
 	}

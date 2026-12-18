@@ -266,9 +266,7 @@ const cashBalances = `WITH active_entries AS (
  FROM active_entries
 )`
 
-func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage, error) {
-	var result json.RawMessage
-	err := tx.QueryRow(cashBalances+`, bounds AS (
+const financeReportSQL = cashBalances + `, bounds AS (
  SELECT $2::date::timestamp AT TIME ZONE 'Asia/Jakarta' AS lo,
  ($2::date + interval '1 month') AT TIME ZONE 'Asia/Jakarta' AS hi
  ), receipts AS (
@@ -322,7 +320,7 @@ func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage,
  FROM active_entries e JOIN parties p USING(party) WHERE e.kind IN ('borrow','lend')
  ), schedule AS (
  SELECT id,party,kind,due_date,recorded_at,remaining::text AS remaining_minor,
- due_date-(statement_timestamp() AT TIME ZONE 'Asia/Jakarta')::date AS days_left
+ due_date-(now() AT TIME ZONE 'Asia/Jakarta')::date AS days_left
  FROM loans WHERE remaining>0 AND due_date IS NOT NULL
  ), category_totals AS (
  SELECT coalesce(nullif(category,''),'uncategorized') AS code,sum(amount)::text AS spent_minor
@@ -331,12 +329,16 @@ func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage,
  SELECT revision,amount_minor FROM finance_budgets WHERE workspace_id=$1 AND period=$2::date ORDER BY revision DESC LIMIT 1
  ), totals AS (
  SELECT coalesce((SELECT sum(amount) FROM receipts,bounds WHERE at_time>=lo),0) income,coalesce(sum(amount) FILTER (WHERE kind='expense'),0) expense,count(*) entries FROM costs,bounds WHERE recorded_at>=lo
- ), detail AS (
+ )`
+
+func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage, error) {
+	var result json.RawMessage
+	err := tx.QueryRow(financeReportSQL+`, detail AS (
  SELECT c.id,c.category,c.due_date,c.party,c.kind,c.reason,c.original_at,c.original_reason,c.recorded_at,c.reverses_id,c.amount::text amount_minor,
  EXISTS(SELECT FROM finance_expenses x WHERE x.workspace_id=$1 AND x.reverses_id=c.id) reversed
  FROM costs c,bounds WHERE c.recorded_at>=lo ORDER BY c.recorded_at DESC,c.id DESC LIMIT 20 OFFSET $3
  )
- SELECT json_build_object('reported_at',statement_timestamp(),'opening_minor',opening::text,'incoming_minor',incoming::text,'outgoing_minor',outgoing::text,
+ SELECT json_build_object('reported_at',now(),'opening_minor',opening::text,'incoming_minor',incoming::text,'outgoing_minor',outgoing::text,
  'budget_revision',coalesce((SELECT revision FROM budget),0),
  'budget_minor',coalesce((SELECT amount_minor FROM budget),0)::text,
  'available_minor',(SELECT (amount_minor-expense)::text FROM budget WHERE amount_minor>0),

@@ -1506,6 +1506,10 @@ test.describe.serial('proxy + sesi', () => {
     await expect(annual.locator('tbody tr')).toHaveCount(Number(month.slice(5)))
     await expect(annual.locator('tbody tr').last().locator('td').nth(3)).toContainText('Rp0,00')
     await expect(history.locator('tbody tr')).toHaveCount(2)
+    await page.getByText('← Fitur Usaha', { exact: true }).click()
+    const overview = page.getByRole('region', { name: 'Kesehatan usaha' })
+    await expect(overview.getByText('Hasil bersih bulan ini')).toBeVisible()
+    await expect(overview.getByRole('heading', { name: /Pusat notifikasi/ })).toBeVisible()
   })
 
   test('proxy: query pembayaran 400; UUID buruk 400/404; upstream mati 502', async ({ request }) => {

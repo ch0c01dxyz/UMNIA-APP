@@ -22,6 +22,7 @@ interface AnnualMonth {
   month: string, income_minor: string, expense_minor: string, previous_income_minor: string, previous_expense_minor: string
 }
 interface Report {
+  incidents?: { damaged: number, lost: number, unknown: number, damaged_cost_minor: string, lost_cost_minor: string, damage_billed_minor: string } | null
   annual: AnnualMonth[]
   categories: { code: string, spent_minor: string }[]
   budget_revision: number
@@ -67,6 +68,7 @@ const approved = ref(false)
 const target = ref<Entry | null>(null)
 const review = ref(false)
 const form = ref<HTMLElement>()
+const incidentCost = (count: number, cost: string) => count && cost === '0' ? 'Belum diketahui' : money(cost)
 const money = (v: string) => (v.startsWith('-') ? '−Rp' : 'Rp') + BigInt(v.replace('-', '')).toLocaleString('id-ID') + ',00'
 const cashChange = (type: Kind, value: string) => BigInt(value) * (['expense','repay','lend'].includes(type) ? -1n : 1n)
 const movement = computed(() => cashChange(kind.value, target.value ? '-' + target.value.amount_minor : /^[1-9]\d*$/.test(amount.value) ? amount.value : '0'))
@@ -273,6 +275,12 @@ async function download() {
       ...flow.value.map(([label, value]) => [period, label, '', value]),
       [period, 'Penerimaan sewa', '', r.income_minor], [period, 'Pengeluaran bersih', '', r.expense_minor],
       [period, 'Laba atau rugi', '', r.net_minor],
+      ...(r.incidents ? [
+        [period, 'Modal barang rusak (' + r.incidents.damaged + ' barang)', '', r.incidents.damaged && r.incidents.damaged_cost_minor === '0' ? '' : r.incidents.damaged_cost_minor],
+        [period, 'Modal barang hilang (' + r.incidents.lost + ' barang)', '', r.incidents.lost && r.incidents.lost_cost_minor === '0' ? '' : r.incidents.lost_cost_minor],
+        [period, 'Modal belum diketahui (' + r.incidents.unknown + ' barang)', '', ''],
+        [period, 'Denda kerusakan yang ditagihkan', '', r.incidents.damage_billed_minor]
+      ] : []),
       [now, 'Kas saat ini', '', r.cash_minor], [now, 'Total utang', '', r.debt_minor], [now, 'Total piutang', '', r.receivable_minor],
       ...(r.available_minor === null ? [] : [[period, 'Anggaran', '', r.budget_minor], [period, 'Sisa anggaran', '', r.available_minor]]),
       ...r.categories.map(c => [period, 'Pengeluaran · ' + categoryName(c.code), '', c.spent_minor]),
@@ -392,6 +400,20 @@ onBeforeUnmount(() => { generation++; request++ })
         <button type="button" class="btn btn-secondary" @click="download">Unduh ringkasan Excel</button>
       </div>
       <p class="muted">Saldo awal ditambah kas masuk, lalu dikurangi kas keluar. Termasuk modal, pinjaman dan koreksi.</p>
+      <section v-if="result.incidents" class="card incidents" aria-labelledby="incident-heading">
+        <h2 id="incident-heading">Kerusakan dan kehilangan</h2>
+        <p v-if="!result.incidents.damaged && !result.incidents.lost && result.incidents.damage_billed_minor === '0'">Tidak ada barang rusak, barang hilang, atau denda kerusakan yang dicatat bulan ini.</p>
+        <template v-else>
+          <div class="grid gap-3 lg:grid-cols-3">
+            <div><span>{{ result.incidents.damaged }} barang rusak</span><strong>{{ incidentCost(result.incidents.damaged, result.incidents.damaged_cost_minor) }}</strong><small>Modal barang rusak</small></div>
+            <div><span>{{ result.incidents.lost }} barang hilang</span><strong>{{ incidentCost(result.incidents.lost, result.incidents.lost_cost_minor) }}</strong><small>Modal barang hilang</small></div>
+            <div><span>Denda kerusakan</span><strong>{{ money(result.incidents.damage_billed_minor) }}</strong><small>Ditagihkan bulan ini</small></div>
+          </div>
+          <p v-if="result.incidents.unknown" class="note">Modal {{ result.incidents.unknown }} barang belum diketahui dan belum masuk jumlah di atas.</p>
+          <p class="muted">Nilai modal saat serah terima menunjukkan nilai barang yang terdampak. Kerugian akhir bisa berbeda setelah perbaikan atau penemuan. Denda baru menambah kas setelah pembayaran dikonfirmasi.</p>
+        </template>
+        <NuxtLink :to="'/workspaces/' + ws + '/assets'">Lihat riwayat kondisi di menu Unit →</NuxtLink>
+      </section>
       <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Arus kas">
         <div v-for="[label, value] in flow" :key="label" class="card"><span>{{ label }}</span><strong>{{ money(value) }}</strong></div>
       </section>
@@ -541,6 +563,8 @@ onBeforeUnmount(() => { generation++; request++ })
 .approval input { width:1.25rem; height:1.25rem; flex:none }
 td small { display:block }
 select { width:100%; min-width:0 }
+.incidents .grid > div { display:grid; gap:.35rem; background:var(--canvas); border:1px solid var(--line); padding:1rem; border-radius:1rem; min-width:0; overflow-wrap:anywhere }
+.incidents small { color:var(--muted) }
 .kicker { font-weight:700; color:var(--link) }
 strong { font-size:clamp(1.25rem,2vw,1.65rem); font-variant-numeric:tabular-nums }
 .fields { display:flex; flex-wrap:wrap; gap:1rem }

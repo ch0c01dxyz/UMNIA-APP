@@ -1484,6 +1484,7 @@ test.describe.serial('proxy + sesi', () => {
     await page.fill('#login-email', ownerEmail)
     await page.fill('#login-password', PASSWORD)
     await page.click('button[type=submit]')
+    await expect(page.getByRole('heading', { name: 'Kerusakan dan kehilangan' })).toBeVisible()
     const form = page.locator('.finance form')
     await form.locator('input[inputmode=numeric]').fill('25000')
     await form.getByLabel('Keterangan').fill('Ongkos kirim')

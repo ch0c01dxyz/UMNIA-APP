@@ -234,7 +234,7 @@ func custodySnapshot(t *testing.T, boot *sql.DB) map[string]string {
 		"custody":     `SELECT coalesce(string_agg(id::text || '|' || workspace_id::text || '|' || rental_contract_id::text || '|' || rental_agreed_price_id::text || '|' || asset_id::text || '|' || hold_id::text || '|' || client_request_id || '|' || coalesce(return_client_request_id,'') || '|' || status || '|' || handed_out_at::text || '|' || coalesce(returned_at::text,'') || '|' || handed_out_by::text || '|' || coalesce(returned_by::text,'') || '|' || coalesce(resolved_at::text,'') || '|' || coalesce(resolved_by::text,''), chr(10) ORDER BY id), '') FROM rental_custody`,
 		"holds":       `SELECT coalesce(string_agg(id::text || '|' || workspace_id::text || '|' || draft_id::text || '|' || asset_id::text || '|' || client_request_id || '|' || status || '|' || starts_at::text || '|' || ends_at::text || '|' || expires_at::text || '|' || created_at::text || '|' || updated_at::text || '|' || period::text, chr(10) ORDER BY id), '') FROM rental_holds`,
 		"policies":    `SELECT coalesce(string_agg(tablename || ':' || policyname || ':' || cmd || ':' || coalesce(qual,'') || ':' || coalesce(with_check,''), chr(10) ORDER BY tablename, policyname), '') FROM pg_policies WHERE tablename IN ('rental_custody', 'rental_holds')`,
-		"acl":         `SELECT coalesce(string_agg(relname || ':' || coalesce(relacl::text,''), chr(10) ORDER BY relname), '') FROM pg_class WHERE relname IN ('rental_custody', 'rental_holds')`,
+		"acl":         `SELECT coalesce(string_agg(relname || ':' || ARRAY(SELECT entry::text FROM unnest(relacl) entry ORDER BY entry::text)::text, chr(10) ORDER BY relname), '') FROM pg_class WHERE relname IN ('rental_custody', 'rental_holds')`,
 		"markers":     `SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations`,
 		"constraints": `SELECT coalesce(string_agg(conrelid::regclass::text || ':' || conname || ':' || contype::text, chr(10) ORDER BY conrelid::regclass::text, conname), '') FROM pg_constraint WHERE conrelid IN ('rental_custody'::regclass, 'rental_holds'::regclass, 'rental_agreed_prices'::regclass)`,
 		"indexes":     `SELECT coalesce(string_agg(indexrelid::regclass::text || ':' || coalesce(pg_get_expr(indpred, indrelid),''), chr(10) ORDER BY indexrelid::regclass::text), '') FROM pg_index WHERE indrelid = 'rental_custody'::regclass`,
@@ -1879,6 +1879,17 @@ func TestCustodyDamagedLostOutcomes(t *testing.T) {
 	// GET custody membaca DTO yang sama (resolved_* ikut).
 	if code, body := getCustody(t, env.srv, env.wsA, refsL.draftID, env.ownerToken); code != http.StatusOK || body["status"] != "lost" || body["returned_at"] != nil || body["resolved_at"] == nil {
 		t.Fatalf("GET custody lost: want 200 lost + returned null + resolved terisi, got %d (%v)", code, body)
+	}
+	// Loss alone is not a damage assessment, even for authorized staff.
+	path := "/workspaces/" + env.wsA + "/rental/contracts/" + refsL.draftID + "/damage-assessment"
+	if code, assessment := doJSON(t, env.srv, "GET", path, env.mgrToken, nil); code != 200 || assessment["eligible"] != false {
+		t.Fatal(code, assessment)
+	}
+	if code, assessment := doJSON(t, env.srv, "POST", path, env.mgrToken, map[string]any{"amount_minor": 5000, "reason": "Lost unit"}); code != 403 {
+		t.Fatal(code, assessment)
+	}
+	if code, bill := getPayments(t, env.srv, env.wsA, refsL.draftID, env.ownerToken); code != 200 || bill["outstanding_minor"] != bill["total_minor"] || bill["total_minor"] == nil {
+		t.Fatal(code, bill)
 	}
 }
 

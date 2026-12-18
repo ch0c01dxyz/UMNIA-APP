@@ -26,7 +26,7 @@ func TestDamageAssessmentRentalBill(t *testing.T) {
 		t.Fatal(code, out)
 	}
 	t.Cleanup(func() {
-		for _, table := range []string{"rental_payments", "rental_payment_proposals", "rental_damage_assessments"} {
+		for _, table := range []string{"rental_payment_reversals", "rental_payment_reversal_proposals", "rental_payments", "rental_payment_proposals", "rental_damage_assessments"} {
 			if _, err := env.boot.Exec("DELETE FROM "+table+" WHERE workspace_id=$1", env.wsA); err != nil {
 				t.Error(err)
 			}
@@ -44,6 +44,14 @@ func TestDamageAssessmentRentalBill(t *testing.T) {
 		t.Fatal(h)
 	}
 	activateFinance(t, env, env.wsA, env.ownerToken)
+	checkCash := func(want string) {
+		t.Helper()
+		finance := overview(t, env, env.ownerToken)["finance"].(map[string]any)
+		if finance["cash"] != want {
+			t.Fatalf("cash = %v, want %s", finance["cash"], want)
+		}
+	}
+	checkCash("0")
 	due := strconv.FormatInt(base+5000, 10)
 	code, prop := proposePayment(t, env.srv, env.wsA, a.draftID, env.mgrToken, "assess-prop", map[string]any{"amount_minor": due, "currency": "IDR", "method": "cash"})
 	if code != 201 {
@@ -58,4 +66,22 @@ func TestDamageAssessmentRentalBill(t *testing.T) {
 		t.Fatal(code, report)
 	}
 	assertSummaryCurrency(t, report, "IDR", due, due, "0", 1, 0, 0, 0)
+	checkCash(due)
+
+	// Reversing a mistaken payment reopens the full bill, including damage.
+	payment := paid["id"].(string)
+	code, rev := proposeReversal(t, env.srv, env.wsA, a.draftID, payment, env.mgrToken, "assess-reverse", map[string]any{"reason": "Incorrect payment"})
+	if code != 201 {
+		t.Fatal(code, rev)
+	}
+	checkCash(due)
+	if code, out := approveReversal(t, env.srv, env.wsA, a.draftID, payment, rev["id"].(string), env.ownerToken, "assess-reverse-ok"); code != 201 {
+		t.Fatal(code, out)
+	}
+	checkCash("0")
+	code, report = getFinanceSummary(t, env.srv, env.wsA, env.ownerToken)
+	if code != 200 {
+		t.Fatal(code, report)
+	}
+	assertSummaryCurrency(t, report, "IDR", due, "0", due, 1, 1, 0, 0)
 }

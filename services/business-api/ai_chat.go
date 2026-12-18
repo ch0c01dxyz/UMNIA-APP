@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"net/http"
 	"regexp"
 	"slices"
@@ -307,6 +308,41 @@ func writeChatAccessError(w http.ResponseWriter, err error) {
 	writeError(w, 500, "Konteks usaha belum dapat dibaca.")
 }
 
+type financeScenario struct {
+	Through       string `json:"through"`
+	Income        string `json:"income_minor"`
+	Expense       string `json:"expense_minor"`
+	IncomeChange  int    `json:"income_change"`
+	ExpenseChange int    `json:"expense_change"`
+}
+
+func (f financeScenario) facts() (map[string]any, bool) {
+	month, err := time.Parse("2006-01", f.Through)
+	if err != nil || month.Year() == 0 || f.Through > time.Now().In(time.FixedZone("WIB", 7*3600)).Format("2006-01") || f.IncomeChange < -100 || f.IncomeChange > 100 || f.ExpenseChange < -100 || f.ExpenseChange > 100 {
+		return nil, false
+	}
+	project := func(raw string, change int) *big.Int {
+		if len(raw) > 40 {
+			return nil
+		}
+		total, ok := new(big.Int).SetString(raw, 10)
+		if !ok || total.Sign() < 0 || total.String() != raw {
+			return nil
+		}
+		divisor := int64(month.Month()) * 100
+		total.Mul(total, big.NewInt(int64(100+change)))
+		total.Add(total, big.NewInt(divisor/2))
+		return total.Quo(total, big.NewInt(divisor))
+	}
+	income, cost := project(f.Income, f.IncomeChange), project(f.Expense, f.ExpenseChange)
+	if income == nil || cost == nil {
+		return nil, false
+	}
+	return map[string]any{"sampai_WIB": f.Through, "penerimaan_sejak_Januari_IDR": f.Income, "biaya_sejak_Januari_IDR": f.Expense,
+		"perubahan_penerimaan_persen": f.IncomeChange, "perubahan_biaya_persen": f.ExpenseChange,
+		"proyeksi_penerimaan_IDR": income.String(), "proyeksi_biaya_IDR": cost.String(), "proyeksi_hasil_IDR": new(big.Int).Sub(income, cost).String()}, true
+}
+
 func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -320,9 +356,10 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Message string   `json:"message"`
-		Route   string   `json:"route"`
-		History []string `json:"history"`
+		Scenario *financeScenario `json:"scenario"`
+		Message  string           `json:"message"`
+		Route    string           `json:"route"`
+		History  []string         `json:"history"`
 	}
 	if r.Method == "POST" {
 		if decodeStrictJSON(w, r, &input) != nil || len(input.History) > 4 {
@@ -378,7 +415,16 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "Layanan AI sedang sibuk. Coba lagi sebentar.")
 		return
 	}
-	health := healthQuestion.MatchString(input.Message)
+	scenario := input.Scenario != nil
+	if scenario {
+		if !slices.Contains(sources, chatProfit) {
+			writeError(w, 403, "Analisis simulasi hanya tersedia untuk Pemilik dengan Keuangan aktif.")
+			return
+		}
+		input.Message = "Jelaskan simulasi hasil usaha untuk satu bulan berikutnya."
+		input.History = nil
+	}
+	health := scenario || healthQuestion.MatchString(input.Message)
 	factSources := sources
 	if health && slices.Contains(sources, chatProfit) {
 		factSources = []string{chatProfit}
@@ -388,7 +434,14 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeChatAccessError(w, err)
 		return
 	}
-	if slices.Contains(sources, chatProfit) && (profitQuestion.MatchString(input.Message) || slices.ContainsFunc(input.History, profitQuestion.MatchString)) {
+	if scenario {
+		values, valid := input.Scenario.facts()
+		if !valid {
+			writeError(w, 400, "Periksa periode dan asumsi simulasi.")
+			return
+		}
+		facts["simulasi"] = values
+	} else if slices.Contains(sources, chatProfit) && (profitQuestion.MatchString(input.Message) || slices.ContainsFunc(input.History, profitQuestion.MatchString)) {
 		facts[chatProfit], err = monthlyChatProfit(ctx, tx, ws, health)
 		if err != nil {
 			writeChatAccessError(w, err)
@@ -420,6 +473,9 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana. Untuk pertanyaan sewa, jelaskan status, periode dan harga yang tersedia. Nomor kontrak dalam rincian merujuk ke nomor baris tabel yang ditampilkan bersama jawaban. Nama penyewa dan barang ditampilkan di tabel. Jumlah kontrak mencakup semua status. Sebut sedang disewa hanya untuk barang yang sudah diserahkan dan belum kembali. Nilai kosong berarti harga belum disepakati. Hanya data berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw) + proposalInstruction}}
+	if scenario {
+		messages[0]["content"] = "Jelaskan dalam bahasa Indonesia simulasi satu bulan berdasarkan rata-rata Januari sampai bulan pilihan, termasuk bulan kosong. Gunakan hanya hasil hitung berikut dari skenario pengguna, bukan transaksi aktual. Jelaskan asumsi, laba atau rugi dan satu hal yang perlu dicek. Jangan menjamin hasil atau menawarkan pencatatan. Jawab JSON dengan answer berupa teks dan proposal null. " + string(raw)
+	}
 	if _, ok := facts[chatProfit]; ok {
 		messages[0]["content"] += " Untuk laba rugi, sebutkan bulan WIB dan jelaskan penerimaan sewa terkonfirmasi dikurangi pengeluaran bersih setelah koreksi. Kembalian, deposit dan tagihan belum dibayar tidak dihitung. Jika rugi, jelaskan selisihnya dan sarankan pemeriksaan pembayaran, biaya dan koreksi melalui Fitur → Keuangan Sederhana → Laba rugi & pengeluaran. Jangan menebak penyebab atau jenis biaya dari total saja."
 		if health {
@@ -445,6 +501,10 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeGatewayError(w, errModelFormat)
 		return
+	}
+	if scenario {
+		proposal = nil
+		kind = ""
 	}
 	if kind != "" && (proposal == nil || proposal.Kind != kind) {
 		proposal = &chatProposal{Kind: kind, Fields: map[string]string{}}

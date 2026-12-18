@@ -4,6 +4,10 @@ Start with the [verified checkpoint](../development/current-status.md) and [GitH
 
 Keep concise contracts, decisions and acceptance summaries here. Keep new raw logs and temporary probes under ignored `.local/` or in linked GitHub Actions artifacts.
 
+## Acceptance checks
+
+- [F2 rental outcomes and Finance Basic](f2-rental-finance-audit.md) covers the December 2026 integration checks and unresolved decisions.
+
 ## Current proposals
 
 - [Independent Admin authentication](admin-authentication-design.md) proposes staff enrollment, sign-in, recovery and acceptance tests.

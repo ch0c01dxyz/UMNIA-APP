@@ -289,6 +289,22 @@ func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage,
  coalesce(sum(amount) FILTER (WHERE at_time>=lo AND amount>0),0) incoming,
  coalesce(-sum(amount) FILTER (WHERE at_time>=lo AND amount<0),0) outgoing
  FROM movements,bounds
+ ), operating AS (
+ SELECT at_time,amount AS received,0::bigint AS spent FROM receipts
+ UNION ALL
+ SELECT recorded_at,0,amount FROM costs WHERE kind='expense'
+ ), by_month AS (
+ SELECT date_trunc('month',at_time AT TIME ZONE 'Asia/Jakarta') AS period,
+ sum(received) AS received,sum(spent) AS spent
+ FROM operating WHERE at_time >= (date_trunc('year',$2::timestamp)-interval '1 year') AT TIME ZONE 'Asia/Jakarta'
+ GROUP BY 1
+ ), annual AS (
+ SELECT to_char(m,'YYYY-MM') AS month,coalesce(cur.received,0)::text AS income_minor,
+ coalesce(cur.spent,0)::text AS expense_minor,coalesce(prev.received,0)::text AS previous_income_minor,
+ coalesce(prev.spent,0)::text AS previous_expense_minor
+ FROM generate_series(date_trunc('year',$2::timestamp),$2::timestamp,interval '1 month') AS m
+ LEFT JOIN by_month cur ON cur.period=m
+ LEFT JOIN by_month prev ON prev.period=m-interval '1 year'
  ), monthly AS (
  SELECT date_trunc('month',at_time AT TIME ZONE 'Asia/Jakarta') AS period,sum(amount) AS net
  FROM movements WHERE at_time >= ($2::date - interval '5 months') AT TIME ZONE 'Asia/Jakarta'
@@ -325,6 +341,7 @@ func readMonthlyResult(tx *sql.Tx, ws, month string, page int) (json.RawMessage,
  'budget_minor',coalesce((SELECT amount_minor FROM budget),0)::text,
  'available_minor',(SELECT (amount_minor-expense)::text FROM budget WHERE amount_minor>0),
  'categories',coalesce((SELECT json_agg(category_totals ORDER BY spent_minor::numeric DESC,code) FROM category_totals),'[]'),
+ 'annual',(SELECT json_agg(annual ORDER BY month) FROM annual),
  'trend',(SELECT json_agg(trend ORDER BY month) FROM trend),
  'schedule',coalesce((SELECT json_agg(schedule ORDER BY due_date,recorded_at,id) FROM schedule),'[]'),
  'closing_minor',(opening+incoming-outgoing)::text,

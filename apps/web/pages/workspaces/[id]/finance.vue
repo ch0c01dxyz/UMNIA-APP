@@ -18,7 +18,11 @@ const categoryName = (code: string) => categories[code] || 'Belum dikategorikan'
 interface Entry { category: string, due_date: string | null, party: string, kind: Kind, original_at: string | null, original_reason: string | null, id: string, reason: string, amount_minor: string, recorded_at: string, reversed: boolean, reverses_id: string | null }
 interface Party { party: string, debt_minor: string, receivable_minor: string }
 interface Due { id: string, party: string, kind: 'borrow' | 'lend', due_date: string, recorded_at: string, remaining_minor: string, days_left: number }
+interface AnnualMonth {
+  month: string, income_minor: string, expense_minor: string, previous_income_minor: string, previous_expense_minor: string
+}
 interface Report {
+  annual: AnnualMonth[]
   categories: { code: string, spent_minor: string }[]
   budget_revision: number
   budget_minor: string
@@ -188,6 +192,77 @@ const flow = computed(() => {
     ['Kas keluar', r.outgoing_minor], ['Saldo akhir', r.closing_minor]
   ] as const : []
 })
+const year = computed(() => Number(month.value.slice(0, 4)))
+const annual = computed(() => {
+  const rows = result.value?.annual ?? []
+  const sum = (key: keyof AnnualMonth) => rows.reduce((total, row) => total + BigInt(row[key]), 0n)
+  const income = sum('income_minor')
+  const expense = sum('expense_minor')
+  const previous = sum('previous_income_minor')
+  return { income, expense, previous, net: income - expense, difference: income - previous, previousExpense: sum('previous_expense_minor') }
+})
+const salesChange = ref<number | string>(0)
+const costChange = ref<number | string>(0)
+const scenarioBusy = ref(false)
+const explanation = ref('')
+const scenarioError = ref('')
+const scenario = computed(() => {
+  const n = result.value?.annual.length
+  const { income, expense } = annual.value
+  if (!n || income < 0n || expense < 0n || (income === 0n && expense === 0n)) return null
+  if (![salesChange.value, costChange.value].every(x => typeof x === 'number' && Number.isInteger(x) && Math.abs(x) <= 100)) return null
+  const project = (total: bigint, change: number | string) => (total * BigInt(100 + Number(change)) + BigInt(n * 50)) / BigInt(n * 100)
+  const sales = project(income, salesChange.value)
+  const costs = project(expense, costChange.value)
+  return { sales, costs, net: sales - costs }
+})
+let request = 0
+watch([result, month, salesChange, costChange], () => {
+  request++
+  scenarioBusy.value = false
+  explanation.value = scenarioError.value = ''
+}, { flush: 'sync' })
+async function explain() {
+  if (!scenario.value || scenarioBusy.value) return
+  const seq = ++request
+  const path = '/api/workspaces/' + ws + '/ai-chat'
+  scenarioBusy.value = true
+  scenarioError.value = explanation.value = ''
+  try {
+    const { data: scope } = await apiFetch<{configured: boolean, route: string}>(session, path)
+    if (seq !== request) return
+    if (!scope?.configured) {
+      scenarioError.value = 'AI belum aktif. Hasil simulasi tetap dapat digunakan.'
+      return
+    }
+    const { data } = await apiFetch<{answer: string}>(session, path, {
+      method: 'POST', body: {
+        route: scope.route, message: 'Jelaskan simulasi satu bulan berikutnya.',
+        scenario: { through: month.value, income_minor: String(annual.value.income), expense_minor: String(annual.value.expense),
+          income_change: salesChange.value, expense_change: costChange.value }
+      }
+    })
+    if (seq === request) explanation.value = data?.answer || 'AI belum memberikan penjelasan.'
+  } catch (e) {
+    if (seq === request) scenarioError.value = e instanceof ApiError ? e.message : 'Analisis belum dapat dimuat. Coba lagi.'
+  } finally {
+    if (seq === request) scenarioBusy.value = false
+  }
+}
+async function downloadAnnual() {
+  if (!result.value) return
+  const { income, expense, previous, previousExpense, net, difference } = annual.value
+  const rows = result.value.annual.map(m => [m.month, m.income_minor, m.expense_minor,
+    String(BigInt(m.income_minor) - BigInt(m.expense_minor)), m.previous_income_minor, m.previous_expense_minor,
+    String(BigInt(m.income_minor) - BigInt(m.previous_income_minor))])
+  rows.push(['Total hingga ' + month.value, String(income), String(expense), String(net), String(previous), String(previousExpense), String(difference)])
+  try {
+    await exportExcel('Tahunan-' + month.value, ['Bulan WIB', 'Penerimaan (Rp)', 'Pengeluaran (Rp)', 'Hasil bersih (Rp)',
+      'Penerimaan ' + (year.value - 1), 'Pengeluaran ' + (year.value - 1), 'Selisih penerimaan (Rp)'], rows)
+  } catch {
+    error.value = 'Laporan tahunan belum dapat diunduh.'
+  }
+}
 async function download() {
   const r = result.value
   if (!r) return
@@ -217,7 +292,7 @@ onMounted(() => watch([session.token, session.subjectId], () => {
   if (!session.token.value) navigateTo(loginUrl(route.path))
   else if (session.subjectId.value) load()
 }, { immediate: true, flush: 'sync' }))
-onBeforeUnmount(() => { generation++ })
+onBeforeUnmount(() => { generation++; request++ })
 </script>
 
 <template>
@@ -225,7 +300,7 @@ onBeforeUnmount(() => { generation++ })
     <NuxtLink :to="'/workspaces/' + ws + '/modules'">← Fitur Usaha</NuxtLink>
     <header class="flex flex-wrap items-end justify-between gap-3">
       <div><p class="kicker">Keuangan Sederhana</p><h1>Laba rugi &amp; pengeluaran</h1></div>
-      <label>Bulan laporan<input v-model="month" type="month" required :disabled="editingBudget || saving || review || !!target" @change="notice = ''; load()"></label>
+      <label>Bulan laporan<input v-model.lazy="month" type="month" required :disabled="editingBudget || saving || review || !!target" @change="notice = ''; load()"></label>
     </header>
     <p class="muted">Pembayaran sewa yang dikonfirmasi dikurangi pengeluaran tercatat, dalam rupiah. Kembalian, deposit dan tagihan yang belum dibayar tidak dihitung. Koreksi masuk pada bulan pencatatan (WIB).</p>
     <p v-if="loading" role="status">Memuat laporan…</p>
@@ -240,6 +315,50 @@ onBeforeUnmount(() => { generation++ })
       </section>
       <p v-if="status === 'Rugi'" class="note error">Pengeluaran bersih melebihi penerimaan sebesar {{ money(result.net_minor.slice(1)) }}. Periksa pembayaran dan koreksi pada bulan ini.</p>
       <p v-if="result.expense_minor.startsWith('-') || result.income_minor.startsWith('-')" class="note">Nilai bersih negatif bisa terjadi ketika koreksi transaksi lama lebih besar daripada transaksi baru bulan ini.</p>
+      <p v-if="month > currentMonth()" class="muted">Bulan ini belum dimulai. Anda tetap bisa mengatur anggaran. Untuk laporan tahunan dan simulasi, pilih bulan berjalan atau sebelumnya.</p>
+      <details v-else-if="year > 1" class="card yearly">
+        <summary class="cursor-pointer font-semibold">Laporan tahunan dan simulasi · {{ year }}</summary>
+        <p>Januari sampai {{ monthName(month) }} dibandingkan dengan bulan yang sama pada {{ year - 1 }}. Pilih Desember untuk laporan setahun penuh. Bulan berjalan masih dapat berubah.</p>
+        <div class="grid gap-3 lg:grid-cols-3">
+          <div><small>Penerimaan sewa</small><strong>{{ money(String(annual.income)) }}</strong></div>
+          <div><small>Pengeluaran bersih</small><strong>{{ money(String(annual.expense)) }}</strong></div>
+          <div><small>Hasil bersih</small><strong>{{ money(String(annual.net)) }}</strong></div>
+        </div>
+        <p>Penerimaan periode yang sama pada {{ year - 1 }} sebesar {{ money(String(annual.previous)) }}.
+          <b v-if="annual.difference === 0n">Tidak berubah.</b>
+          <b v-else>{{ annual.difference > 0n ? 'Naik' : 'Turun' }} {{ money(String(annual.difference).replace('-', '')) }}.</b>
+        </p>
+        <table aria-label="Perbandingan tahunan">
+          <thead><tr><th>Bulan</th><th>Penerimaan {{ year }}</th><th>Penerimaan {{ year - 1 }}</th><th>Pengeluaran {{ year }}</th><th>Hasil {{ year }}</th></tr></thead>
+          <tbody><tr v-for="m in result.annual" :key="m.month">
+            <td>{{ monthName(m.month) }}</td>
+            <td><span class="md:hidden">Penerimaan </span>{{ money(m.income_minor) }}</td>
+            <td><span class="md:hidden">Tahun lalu </span>{{ money(m.previous_income_minor) }}</td>
+            <td><span class="md:hidden">Pengeluaran </span>{{ money(m.expense_minor) }}</td>
+            <td><span class="md:hidden">Hasil </span>{{ money(String(BigInt(m.income_minor) - BigInt(m.expense_minor))) }}</td>
+          </tr></tbody>
+        </table>
+        <button class="btn btn-secondary" @click="downloadAnnual">Unduh Excel tahunan</button>
+        <h2>Simulasi satu bulan berikutnya</h2>
+        <p>Dasarnya rata-rata {{ result.annual.length }} bulan di atas, termasuk bulan tanpa transaksi. Contoh, isi 10 untuk kenaikan 10% atau -5 untuk penurunan 5%. Simulasi tidak mengubah catatan usaha.</p>
+        <p v-if="annual.income < 0n || annual.expense < 0n || (annual.income === 0n && annual.expense === 0n)" class="muted">Pilih periode dengan transaksi dan total penerimaan serta pengeluaran yang tidak negatif setelah koreksi.</p>
+        <template v-else>
+          <div class="fields">
+            <label>Perubahan penerimaan (%)<input v-model.number="salesChange" type="number" min="-100" max="100" step="1"></label>
+            <label>Perubahan pengeluaran (%)<input v-model.number="costChange" type="number" min="-100" max="100" step="1"></label>
+          </div>
+          <p v-if="!scenario" class="error">Isi kedua persentase dengan angka bulat dari -100 sampai 100.</p>
+          <template v-else>
+            <p aria-live="polite">Perkiraan penerimaan {{ money(String(scenario.sales)) }} dan pengeluaran {{ money(String(scenario.costs)) }}.
+              <b>{{ scenario.net < 0n ? 'Rugi' : scenario.net > 0n ? 'Laba' : 'Impas' }} {{ money(String(scenario.net).replace('-', '')) }}</b>
+            </p>
+            <small>Opsional. Kirim total periode, asumsi dan hasil simulasi ke layanan AI Usaha untuk meminta penjelasan. Angka ini perkiraan.</small>
+            <button class="btn" :disabled="scenarioBusy" @click="explain">{{ scenarioBusy ? 'Menganalisis…' : 'Jelaskan simulasi dengan AI' }}</button>
+            <p v-if="scenarioError" class="error" role="alert">{{ scenarioError }}</p>
+            <p v-if="explanation" class="whitespace-pre-line" role="status">{{ explanation }}</p>
+          </template>
+        </template>
+      </details>
       <section class="card" aria-label="Anggaran bulanan">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2>Anggaran · {{ monthName(month) }}</h2>
@@ -410,6 +529,11 @@ onBeforeUnmount(() => { generation++ })
   .trend { grid-template-columns:5rem minmax(0,1fr) }
   .axis { grid-column:1/-1; grid-row:2 }
 }
+.finance .yearly { display:block }
+.finance .yearly > :not(summary) { margin-top:1rem }
+.yearly strong { display:block; font-variant-numeric:tabular-nums }
+.yearly :is(td,th):not(:first-child) { text-align:right; font-variant-numeric:tabular-nums }
+@media(max-width:760px) { .yearly :is(td,th):not(:first-child) { text-align:left } }
 .balance { border-top:3px solid var(--line) }
 .balance[data-status="Rugi"] { color:var(--danger); border-color:currentColor }
 .balance[data-status="Laba"] { color:var(--ok); border-color:currentColor }

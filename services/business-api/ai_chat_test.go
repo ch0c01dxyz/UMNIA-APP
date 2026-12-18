@@ -93,6 +93,23 @@ func TestWorkspaceChatScope(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	scenario := map[string]any{"through": "2024-02", "income_minor": "100000", "expense_minor": "70000", "income_change": 10, "expense_change": -10}
+	req := map[string]any{"message": "simulation", "scenario": scenario, "history": []string{"Private prior question"}}
+	check("POST", route, env.mgrToken, req, 403)
+	scenario["income_change"] = 101
+	check("POST", route, env.ownerToken, req, 400)
+	scenario["income_change"] = 10
+	scenario["through"] = "9999-12"
+	check("POST", route, env.ownerToken, req, 400)
+	scenario["through"] = "2024-02"
+	check("POST", route, env.ownerToken, req, 200)
+	if json.Unmarshal([]byte(prompts[len(prompts)-1]), &payload) != nil {
+		t.Fatal("invalid scenario")
+	}
+	prompt := payload.Messages[0].Content
+	if len(payload.Messages) != 2 || !strings.Contains(prompt, `"proyeksi_hasil_IDR":"23500"`) || strings.Contains(prompt, "rincian_20_kontrak") || strings.Contains(prompt, "Private") || strings.Contains(prompt, "hasil_bersih_IDR") {
+		t.Fatal("incorrect projection or unrelated context")
+	}
 	health := map[string]string{"message": "Tinjau kesehatan keuangan dan anggaran bulan ini"}
 	check("POST", route, env.mgrToken, health, 200)
 	if strings.Contains(prompts[len(prompts)-1], "biaya_per_kategori_IDR") {

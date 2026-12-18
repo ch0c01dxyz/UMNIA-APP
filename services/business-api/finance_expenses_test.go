@@ -95,6 +95,14 @@ func TestFinanceExpenses(t *testing.T) {
 			t.Fatal(report, err)
 		}
 	})
+	rows := flow["annual"].([]any)
+	if len(rows) != int(time.Now().In(time.FixedZone("WIB", 7*3600)).Month()) {
+		t.Fatal(rows)
+	}
+	row := rows[len(rows)-1].(map[string]any)
+	if row["income_minor"] != "20000" || row["expense_minor"] != "7000" || row["month"] != month {
+		t.Fatal(row)
+	}
 	paymentID := p["id"].(string)
 	if c, p = proposeReversal(t, env.srv, env.wsA, draft, paymentID, env.mgrToken, "cost-correct", map[string]any{"reason": "Wrong payment"}); c != 201 {
 		t.Fatal(c, p)
@@ -108,6 +116,10 @@ func TestFinanceExpenses(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("2025-01", "0", "0", "0")
+	annual := report(env.ownerToken, "2026-12", 200)["annual"].([]any)
+	if len(annual) != 12 || annual[0].(map[string]any)["previous_expense_minor"] != "0" || annual[1].(map[string]any)["previous_expense_minor"] != "7000" {
+		t.Fatal(annual)
+	}
 	if prior := report(env.ownerToken, "2025-03", 200); prior["opening_minor"] != "-7000" || prior["closing_minor"] != "-7000" || prior["outgoing_minor"] != "0" {
 		t.Fatal(prior)
 	}

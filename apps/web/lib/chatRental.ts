@@ -9,8 +9,9 @@ export function paymentAllocation(amount: string, due: string, method: string, e
   if (!/^[1-9]\d*$/.test(amount) || BigInt(amount) > 9223372036854775807n)
     throw new Error('Isi nominal dengan angka rupiah utuh, misalnya 40000.')
   if (!/^\d+$/.test(due) || BigInt(due) <= 0n) throw new Error('Kontrak ini sudah lunas atau tagihannya belum tersedia.')
-  if (!['cash','transfer'].includes(method)) throw new Error('Pilih cara pembayaran.')
+  if (!['cash','transfer','deposit'].includes(method)) throw new Error('Pilih cara pembayaran.')
   if (BigInt(amount) <= BigInt(due)) return { amount_minor: amount }
+  if (method === 'deposit') throw new Error('Jumlah deposit melebihi sisa tagihan.')
   const action = method === 'transfer' ? 'deposit' : excess
   if (action !== 'change' && action !== 'deposit') throw new Error('Pilih tujuan kelebihan pembayaran tunai.')
   return { amount_minor: due, tendered_minor: amount, excess_action: action }
@@ -18,7 +19,7 @@ export function paymentAllocation(amount: string, due: string, method: string, e
 
 export function allocationLabel(p: { amount_minor: string, currency: string, method: string, tendered_minor?: string, excess_action?: string, reference?: string | null }) {
   const received = p.tendered_minor || p.amount_minor
-  let label = (p.method === 'cash' ? 'Tunai' : 'Transfer') + ' ' + formatRateAmount(received,p.currency)
+  let label = (p.method === 'deposit' ? 'Saldo deposit' : p.method === 'cash' ? 'Tunai' : 'Transfer') + ' ' + formatRateAmount(received,p.currency)
   if (p.tendered_minor && p.excess_action) {
     const diff = (BigInt(received) - BigInt(p.amount_minor)).toString()
     label += ' · Untuk tagihan ' + formatRateAmount(p.amount_minor,p.currency) + ' · ' +

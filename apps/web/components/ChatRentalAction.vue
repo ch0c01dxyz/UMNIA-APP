@@ -14,7 +14,7 @@ const paths = {customer:'customers', item:'catalog/items', contract:'rental/cont
 type Pick = keyof typeof paths
 interface Row {id:string, workspace_id:string, display_name?:string, sku?:string, name?:string, status?:string, condition?:string, serial?:string, catalog_item_id?:string, customer_name?:string, catalog_label?:string, starts_at?:string, ends_at?:string}
 interface Payment {id:string, rental_contract_id:string, amount_minor:string, currency:string, method:string, reference:string|null, tendered_minor?:string, excess_action?:string, proposed_at:string}
-interface History {rental_contract_id:string, outstanding_minor:string, currency:string, pending_payment_proposals:Payment[]}
+interface History {customer_deposit_balance_minor?:string, rental_contract_id:string, outstanding_minor:string, currency:string, pending_payment_proposals:Payment[]}
 interface Step {path:string, body:Record<string,unknown>, key:string, resultKey?:string, expected?:Record<string,unknown>}
 const pickNames:Record<Pick,string> = {customer:'Pelanggan',item:'Barang',contract:'Kontrak sewa',asset:'Unit fisik'}
 const rows = reactive<Record<Pick,Row[]>>({customer:[],item:[],contract:[],asset:[]})
@@ -139,6 +139,7 @@ async function prepare() {
     }else if(kind.value==='payment'){
       const h=history.value
       if(!h)throw new Error('Pilih kontrak dengan tagihan yang sudah tersedia.')
+      if (form.method === 'deposit' && (h.currency !== 'IDR' || !/^\d+$/.test(form.amount) || BigInt(form.amount) > BigInt(h.customer_deposit_balance_minor ?? '0'))) throw new Error('Periksa nominal dan saldo deposit pelanggan.')
       const allocation=paymentAllocation(form.amount,h.outstanding_minor,form.method,form.excess)
       const reference=form.reference.trim()||null
       if(reference && [...reference].length>128)throw new Error('Referensi maksimal 128 karakter.')
@@ -210,8 +211,9 @@ async function save(){
           <label v-if="kind==='return'" class="field">Kondisi unit<select v-model="form.condition" required><option value="">Pilih kondisi</option><option value="returned">Utuh</option><option value="damaged">Rusak</option><option value="lost">Hilang</option></select></label>
           <template v-if="kind==='payment'">
             <p v-if="history">Sisa tagihan <strong>{{ formatRateAmount(history.outstanding_minor,history.currency) }}</strong></p>
-            <label class="field">Jumlah diterima {{ history?.currency || '' }}<input v-model="form.amount" inputmode="numeric" required></label>
-            <label class="field">Cara pembayaran<select v-model="form.method" required><option value="">Pilih cara pembayaran</option><option value="cash">Tunai</option><option value="transfer">Transfer</option></select></label>
+            <label class="field">{{ form.method === 'deposit' ? 'Jumlah deposit yang dipakai' : 'Jumlah diterima' }} {{ history?.currency || '' }}<input v-model="form.amount" inputmode="numeric" required></label>
+            <label class="field">Cara pembayaran<select v-model="form.method" required><option value="">Pilih cara pembayaran</option><option value="cash">Tunai</option><option value="transfer">Transfer</option><option v-if="history?.currency === 'IDR'" value="deposit">Saldo deposit</option></select></label>
+            <p v-if="form.method === 'deposit'">Saldo tersedia {{ formatRateAmount(history?.customer_deposit_balance_minor ?? '0', 'IDR') }}. Saldo dipotong setelah persetujuan Pemilik.</p>
             <label v-if="extra && form.method==='cash'" class="field">Kelebihan tunai<select v-model="form.excess" required><option value="">Pilih tujuan</option><option value="change">Kembalian</option><option value="deposit">Deposit pelanggan</option></select></label>
             <p v-if="extra && form.method==='transfer'">Kelebihan transfer masuk ke deposit pelanggan.</p>
             <label class="field">Referensi (opsional)<input v-model="form.reference"></label>

@@ -199,7 +199,7 @@ function isValidFactRow(row: unknown, ws: string, draftId: string): row is FactR
 
 function validAllocation(p: PaymentProposalRow | PaymentRow): boolean {
   if (p.tendered_minor === undefined && p.excess_action === undefined) return true
-  return isPositiveMoney(p.tendered_minor) && BigInt(p.tendered_minor) > BigInt(p.amount_minor) &&
+  return p.method !== 'deposit' && isPositiveMoney(p.tendered_minor) && BigInt(p.tendered_minor) > BigInt(p.amount_minor) &&
     (p.excess_action === 'deposit' || (p.method === 'cash' && p.excess_action === 'change'))
 }
 
@@ -213,6 +213,7 @@ function allocationText(a: Allocation, applied: string, currency: string): strin
 function reversalImpact(pay: PaymentRow): string {
   const restored = formatRateAmount(pay.amount_minor, pay.currency)
   let impact = `Setelah disetujui, sisa tagihan bertambah ${restored}.`
+  if (pay.method === 'deposit') impact += ` Saldo deposit pelanggan bertambah kembali sebesar ${restored}.`
   if (pay.excess_action === 'deposit' && pay.tendered_minor) {
     const deposit = (BigInt(pay.tendered_minor) - BigInt(pay.amount_minor)).toString()
     impact += ` Saldo deposit pelanggan berkurang ${formatRateAmount(deposit, pay.currency)}.`
@@ -228,7 +229,7 @@ function isValidPaymentProposalRow(row: unknown, draftId: string): row is Paymen
   if (typeof p.rental_agreed_price_id !== 'string' || !UUID_RE.test(p.rental_agreed_price_id)) return false
   if (!isPositiveMoney(p.amount_minor) || !validAllocation(p)) return false
   if (typeof p.currency !== 'string' || !CURRENCY_RE.test(p.currency)) return false
-  if (p.method !== 'cash' && p.method !== 'transfer') return false
+  if (p.method !== 'cash' && p.method !== 'transfer' && !(p.method === 'deposit' && p.currency === 'IDR')) return false
   if (!isValidReference(p.reference)) return false
   if (typeof p.proposed_by !== 'string' || !UUID_RE.test(p.proposed_by)) return false
   if (typeof p.proposed_at !== 'string' || parseServerInstant(p.proposed_at) === null) return false
@@ -254,7 +255,7 @@ function isValidPaymentRow(row: unknown, draftId: string): row is PaymentRow {
   if (typeof p.proposal_id !== 'string' || !UUID_RE.test(p.proposal_id)) return false
   if (!isPositiveMoney(p.amount_minor) || !validAllocation(p)) return false
   if (typeof p.currency !== 'string' || !CURRENCY_RE.test(p.currency)) return false
-  if (p.method !== 'cash' && p.method !== 'transfer') return false
+  if (p.method !== 'cash' && p.method !== 'transfer' && !(p.method === 'deposit' && p.currency === 'IDR')) return false
   if (!isValidReference(p.reference)) return false
   if (!hasValidApproval(p)) return false
   if (typeof p.client_request_id !== 'string' || !KEY_RE.test(p.client_request_id)) return false
@@ -582,7 +583,7 @@ const enteredExcess = computed(() => {
   const excess = BigInt(amount) - BigInt(history.value.outstanding_minor)
   return excess > 0n ? excess : 0n
 })
-const methodInput = ref<'cash' | 'transfer'>('cash')
+const methodInput = ref<'cash' | 'transfer' | 'deposit'>('cash')
 const referenceInput = ref('')
 const reversalReasonInput = ref('')
 const propFormError = ref<string | null>(null)
@@ -700,7 +701,7 @@ function catalogLabel(catalogItemId: string): string {
 }
 
 function methodLabel(method: string): string {
-  return method === 'transfer' ? 'Transfer' : 'Tunai'
+  return method === 'deposit' ? 'Saldo deposit' : method === 'transfer' ? 'Transfer' : 'Tunai'
 }
 
 let listGen = 0
@@ -1474,7 +1475,7 @@ function proposalNeedsNewSplit(p: PaymentProposalRow): boolean {
 async function prepareReplacement(p: PaymentProposalRow) {
   if (!writeReadsReady.value || propAttempt.value || !proposalNeedsNewSplit(p) || history.value?.outstanding_minor === '0') return
   amountInput.value = p.tendered_minor ?? p.amount_minor
-  methodInput.value = p.method === 'cash' ? 'cash' : 'transfer'
+  methodInput.value = p.method === 'deposit' ? 'deposit' : p.method === 'cash' ? 'cash' : 'transfer'
   cashExcessAction.value = null
   referenceInput.value = p.reference ?? ''
   propFormError.value = null
@@ -1494,6 +1495,12 @@ function openPropConfirmation() {
   if (history.value.outstanding_minor === '0') {
     propFormError.value = 'Tagihan sewa ini sudah lunas.'
     return
+  }
+  if (methodInput.value === 'deposit') {
+    if (enteredExcess.value > 0n || BigInt(amount) > BigInt(history.value.customer_deposit_balance_minor ?? '0')) {
+      propFormError.value = 'Jumlah yang dipakai tidak boleh melebihi saldo deposit atau sisa tagihan.'
+      return
+    }
   }
   const excessAction = methodInput.value === 'transfer' ? 'deposit' : cashExcessAction.value
   if (enteredExcess.value > 0n && !excessAction) {
@@ -2136,7 +2143,7 @@ async function resendRevAppr() {
 
           <div v-if="(historyLinksVerified || historyLoading) && fact" data-payment-stage="proposal">
             <p>
-              <label for="pay-amount">Jumlah diterima</label>
+              <label for="pay-amount">{{ methodInput === 'deposit' ? 'Jumlah deposit yang dipakai' : 'Jumlah diterima' }}</label>
               <input id="pay-amount" v-model="amountInput" inputmode="numeric" :disabled="propBusy || !!propAttempt">
             </p>
             <p>
@@ -2144,9 +2151,11 @@ async function resendRevAppr() {
               <select id="pay-method" v-model="methodInput" :disabled="propBusy || !!propAttempt">
                 <option value="cash">Tunai</option>
                 <option value="transfer">Transfer</option>
+                <option v-if="fact.currency === 'IDR'" value="deposit">Saldo deposit</option>
               </select>
             </p>
-            <template v-if="history && enteredExcess > 0n && history.outstanding_minor !== '0'">
+            <p v-if="methodInput === 'deposit' && history">Saldo tersedia <strong>{{ formatRateAmount(history.customer_deposit_balance_minor ?? '0', 'IDR') }}</strong>. Saldo dipotong setelah Pemilik menyetujui. Sisa tagihan dapat dibayar terpisah.</p>
+            <template v-else-if="history && enteredExcess > 0n && history.outstanding_minor !== '0'">
               <p>Untuk sewa {{ formatRateAmount(history.outstanding_minor, history.currency) }} · Kelebihan {{ formatRateAmount(enteredExcess.toString(), history.currency) }}</p>
               <fieldset v-if="methodInput === 'cash'" :disabled="propBusy || !!propAttempt">
                 <legend>Penanganan kelebihan tunai</legend>

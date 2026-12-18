@@ -48,6 +48,7 @@ const pageOffset = ref(0)
 const canAdjust = ref(false)
 const exporting = ref(false)
 const exportError = ref('')
+const historyCustomer = ref<CustomerRow | null>(null)
 const selected = ref<CustomerRow | null>(null)
 const adjustmentBusy = ref(false)
 const adjustmentNotice = ref('')
@@ -119,6 +120,7 @@ watch([wsId, () => session?.token.value], async () => {
   canManage.value = false
   changeNotice.value = ''
   workspace.value = null
+  historyCustomer.value = null
   selected.value = review.value = null
   canAdjust.value = uncertain.value = adjustmentBusy.value = exporting.value = false
   adjustmentError.value = adjustmentNotice.value = exportError.value = ''
@@ -282,6 +284,7 @@ async function downloadCustomers() {
 
 function openEditor(row: CustomerRow) {
   if (!canAdjust.value || selected.value) return
+  historyCustomer.value = null
   selected.value = row
   direction.value = 'credit'
   amount.value = reason.value = adjustmentError.value = adjustmentNotice.value = ''
@@ -328,6 +331,7 @@ async function saveAdjustment() {
     const row = items.value.find(item => item.id === customer.id)
     if (row) row.deposit_minor = undefined
     adjustmentNotice.value = `Koreksi deposit ${customer.display_name} tersimpan. Saldo setelah koreksi ${formatDeposit(data.balance_minor)}.`
+    historyCustomer.value = null
     selected.value = review.value = null
     uncertain.value = false
     await refreshListAfterSave(pageOffset.value)
@@ -489,6 +493,7 @@ async function resendCreate() {
               <td data-label="Saldo deposit" class="deposit-value">
                 <div class="deposit-cell">
                   <strong>{{ formatDeposit(c.deposit_minor) }}</strong>
+                  <button class="btn btn-secondary" type="button" :aria-label="`Riwayat deposit ${c.display_name}`" :disabled="!!selected || loadingMore" :aria-expanded="historyCustomer === c" @click="historyCustomer = historyCustomer === c ? null : c">{{ historyCustomer === c ? 'Tutup riwayat' : 'Riwayat deposit' }}</button>
                   <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button>
                 </div>
               </td>
@@ -504,6 +509,7 @@ async function resendCreate() {
           </nav>
           <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
           <p v-if="adjustmentNotice" class="alert alert-ok" role="status">{{ adjustmentNotice }}</p>
+          <CustomerDepositHistory v-if="historyCustomer && items.includes(historyCustomer) && !selected" :key="historyCustomer.id" :workspace="wsId" :customer="historyCustomer.id" :name="historyCustomer.display_name" @close="historyCustomer = null" />
           <section v-if="selected" class="card deposit-editor" aria-labelledby="edit-saldo">
             <h3 id="edit-saldo" ref="editorHeading" tabindex="-1">Koreksi saldo · {{ selected.display_name }}</h3>
             <p>Saldo deposit saat ini <strong>{{ formatDeposit(selected.deposit_minor) }}</strong></p>

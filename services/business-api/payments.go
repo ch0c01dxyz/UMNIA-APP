@@ -845,7 +845,7 @@ func draftExists(tx *sql.Tx, wsID, draftID string) (bool, error) {
 	return exists, err
 }
 
-// handleProposePayment mengusulkan pembayaran manual (cash/transfer)
+// handleProposePayment mengusulkan pembayaran manual (cash/transfer/deposit)
 // terhadap fakta harga draft yang sama. Proposal TIDAK memeriksa
 // plafon saat ini dan TIDAK mereservasi saldo; plafon hanya ditegakkan
 // di approval. Replay kunci yang sama + payload ternormalisasi yang
@@ -879,8 +879,12 @@ func (s *server) handleProposePayment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "mata uang tidak valid")
 		return
 	}
-	if body.Method != "cash" && body.Method != "transfer" {
+	if body.Method != "cash" && body.Method != "transfer" && body.Method != "deposit" {
 		writeError(w, http.StatusBadRequest, "metode tidak valid")
+		return
+	}
+	if body.Method == "deposit" && (body.Currency != "IDR" || body.TenderedMinor != nil || body.ExcessAction != nil) {
+		writeError(w, 400, "Gunakan saldo deposit dalam rupiah tanpa kembalian.")
 		return
 	}
 	allocation, ok := parsePaymentAllocation(amount, body.Method, body.TenderedMinor, body.ExcessAction)
@@ -946,6 +950,23 @@ func (s *server) handleProposePayment(w http.ResponseWriter, r *http.Request) {
 	if body.Currency != fact.Currency {
 		writeError(w, http.StatusConflict, "mata uang tidak cocok")
 		return
+	}
+	if body.Method == "deposit" {
+		var sufficient, fits bool
+		if err := tx.QueryRow(`SELECT app.customer_deposit_balance(f.workspace_id,f.customer_id,f.currency)>=$3,
+ b.total_num-b.active_paid_num>=$3 FROM rental_agreed_prices f JOIN (`+rentalTotalsSQL+`) b ON b.id=f.id
+ WHERE f.workspace_id=$1 AND f.rental_contract_id=$2`, wsID, draftID, amount).Scan(&sufficient, &fits); err != nil {
+			writeError(w, 500, "Saldo deposit belum dapat diperiksa.")
+			return
+		}
+		if !sufficient {
+			writeError(w, 409, "Saldo deposit pelanggan tidak cukup.")
+			return
+		}
+		if !fits {
+			writeError(w, 409, "Jumlah deposit melebihi sisa tagihan.")
+			return
+		}
 	}
 	if allocation.Tendered.Valid {
 		_, _, outstanding, overCap, err := readPaymentTotals(tx, wsID, draftID)
@@ -1124,6 +1145,10 @@ func (s *server) handleApprovePayment(w http.ResponseWriter, r *http.Request) {
 		ApprovedBy: subject, ApprovedAt: cutoff,
 	}
 	insertedID, err := insertPayment(tx, row)
+	if insufficientDeposit(err) {
+		writeError(w, 409, "Saldo deposit pelanggan tidak cukup. Muat ulang pembayaran.")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return

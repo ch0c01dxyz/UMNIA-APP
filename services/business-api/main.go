@@ -82,8 +82,8 @@ func checkDatabase(db *sql.DB) string {
 	var count int
 	// Operator-only markers are checked by their grant routines.
 	err := db.QueryRowContext(ctx,
-		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory', '019_billing_periods', '020_current_quote_basis', '021_owner_payment_approval', '022_payment_overpayment', '023_damage_assessments', '024_rental_exchanges', '025_rental_late_charges', '026_customer_deposit_adjustments', '027_master_data_maintenance', '028_price_retirement', '029_workspace_staff', '030_workspace_backup', '031_ai_settings', '032_finance_expenses','033_finance_parties','034_finance_due_dates','035_finance_budgets','036_asset_recoveries','037_rental_settlements')`).Scan(&count)
-	if err != nil || count != 35 {
+		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory', '019_billing_periods', '020_current_quote_basis', '021_owner_payment_approval', '022_payment_overpayment', '023_damage_assessments', '024_rental_exchanges', '025_rental_late_charges', '026_customer_deposit_adjustments', '027_master_data_maintenance', '028_price_retirement', '029_workspace_staff', '030_workspace_backup', '031_ai_settings', '032_finance_expenses','033_finance_parties','034_finance_due_dates','035_finance_budgets','036_asset_recoveries','037_rental_settlements','038_deposit_payments')`).Scan(&count)
+	if err != nil || count != 36 {
 		return "error"
 	}
 	return "ok"
@@ -146,6 +146,7 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{id}/customers/{record}/delete", srv.authMiddleware(srv.changeMasterRecord("customer", "delete")))
 	mux.HandleFunc("POST /workspaces/{id}/customers", srv.authMiddleware(srv.handleCreateCustomer))
 	mux.HandleFunc("POST /workspaces/{id}/customers/{customer}/deposit-adjustments", srv.authMiddleware(srv.handleDepositAdjustment))
+	mux.HandleFunc("GET /workspaces/{id}/customers/{customer}/deposit-history", srv.authMiddleware(srv.handleDepositHistory))
 	mux.HandleFunc("GET /workspaces/{id}/customers", srv.authMiddleware(srv.handleListCustomers))
 	mux.HandleFunc("POST /workspaces/{id}/catalog/items/{record}/edit", srv.authMiddleware(srv.changeMasterRecord("catalog_item", "edit")))
 	mux.HandleFunc("POST /workspaces/{id}/catalog/items/{record}/delete", srv.authMiddleware(srv.changeMasterRecord("catalog_item", "delete")))

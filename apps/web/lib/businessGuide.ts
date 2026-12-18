@@ -174,7 +174,7 @@ export const guides: Guide[] = [
   {
     group: 'Keuangan', title: 'Pembayaran, persetujuan dan deposit', menu: 'Draf sewa → Pembayaran → Ringkasan pembayaran',
     steps: [
-      'Cocokkan pelanggan, tagihan tersisa dan uang diterima. Pilih tunai atau transfer. Untuk tagihan Rp20.000,00 yang dibayar tunai Rp40.000,00, tentukan apakah selisih Rp20.000,00 menjadi kembalian atau deposit. Kelebihan transfer menjadi deposit.',
+      'Cocokkan pelanggan, tagihan tersisa dan uang diterima. Pilih tunai, transfer, atau saldo deposit. Untuk deposit, masukkan sebagian atau seluruh sisa tagihan sesuai saldo pelanggan. Saldo dipotong setelah persetujuan Pemilik dan dikembalikan jika pembayaran dibatalkan. Lihat Pelanggan lalu Riwayat deposit untuk memeriksa mutasi. Untuk tagihan Rp20.000,00 yang dibayar tunai Rp40.000,00, tentukan apakah selisih Rp20.000,00 menjadi kembalian atau deposit. Kelebihan transfer menjadi deposit. Untuk memakai saldo, kirim method deposit dan currency IDR tanpa tendered_minor atau excess_action.',
       'Periksa lalu kirim usulan. Pemilik dapat mengonfirmasi sendiri. Untuk usulan pegawai, Pemilik membuka Pembayaran pada draf yang sama dan menyetujui usulan setelah memeriksa bukti.',
       'Periksa pembayaran tercatat dan sisa tagihan. Lihat saldo deposit di Pelanggan. Jika perlu koreksi, pilih penyesuaian saldo dan isi alasan.'
     ],
@@ -185,6 +185,7 @@ export const guides: Guide[] = [
       ['POST rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals','Pemilik mengirim {} untuk menyetujui.'],
       ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals','Koreksi pencatatan dengan reason. Tidak mengirim dana ke pelanggan.'],
       ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals/{proposal_id}/approvals','Pemilik mengirim {}. Jika respons 409 berisi projected_balance negatif, tampilkan defisit dan minta persetujuan Pemilik. Setelah disetujui, kirim ulang dengan header X-Approved-Balance sesuai nilai tersebut.'],
+      ['GET customers/{customer}/deposit-history?limit=20&offset=0','Baca saldo rupiah dan mutasi terbaru. delta_minor bernilai positif untuk penambahan dan negatif untuk pengurangan. Gunakan has_more untuk halaman berikutnya.'],
       ['POST customers/{customer}/deposit-adjustments','Kirim direction berupa credit atau debit, amount_minor dan reason.'],
       ['GET finance/summary','Baca currencies untuk ringkasan per mata uang.']
     ],

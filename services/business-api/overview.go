@@ -98,7 +98,13 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
  reversals AS (SELECT rp.rental_contract_id,rp.proposed_at,rp.id
  FROM rental_payment_reversal_proposals rp WHERE rp.workspace_id=$1 AND NOT EXISTS
  (SELECT FROM rental_payment_reversals r WHERE r.workspace_id=rp.workspace_id AND r.payment_id=rp.payment_id))
- SELECT json_build_object('count',count(*),'next_id',(SELECT rental_contract_id FROM pending ORDER BY proposed_at,id LIMIT 1),
+ , losses AS (SELECT p.rental_contract_id,p.recorded_at,p.proposal_id
+ FROM rental_loss_proposals p LEFT JOIN rental_loss_decisions d USING(workspace_id,rental_contract_id,proposal_id)
+ LEFT JOIN asset_recoveries a USING(workspace_id,rental_contract_id)
+ WHERE p.workspace_id=$1 AND d.approved IS NULL AND a.rental_contract_id IS NULL)
+ SELECT json_build_object('losses',(SELECT count(*) FROM losses),
+ 'loss_id',(SELECT rental_contract_id FROM losses ORDER BY recorded_at,proposal_id LIMIT 1),
+ 'count',count(*),'next_id',(SELECT rental_contract_id FROM pending ORDER BY proposed_at,id LIMIT 1),
  'reversals',(SELECT count(*) FROM reversals),
  'reversal_id',(SELECT rental_contract_id FROM reversals ORDER BY proposed_at,id LIMIT 1)) FROM pending`, ws).Scan(&pending)
 				if err != nil {

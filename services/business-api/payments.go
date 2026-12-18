@@ -113,13 +113,40 @@ func isCanonicalNonNegativeInt(s string) bool {
 
 // paymentFact adalah fakta harga acuan untuk satu draft.
 type paymentFact struct {
-	LateMinor      string
-	ExchangeOffset int64
-	DamageMinor    int64
-	ID             string
-	TotalMinor     int64
-	Currency       string
+	LateMinor                                string
+	ExchangeOffset                           int64
+	LossMinor, ReductionMinor, CreditedMinor string
+	DamageMinor                              int64
+	ID                                       string
+	TotalMinor                               int64
+	Currency                                 string
 }
+
+const rentalTotalsSQL = `SELECT f.id, f.rental_contract_id, f.total_minor, f.currency,
+                COALESCE(d.amount_minor,0) AS damage, COALESCE(x.offset_minor,0) AS exchange_offset,
+                COALESCE(l.amount_minor,0) AS late, COALESCE(a.loss,0) AS loss,
+                COALESCE(a.reduction,0) AS reduction, COALESCE(a.deposit,0) AS credited,
+				(f.total_minor::numeric + COALESCE(d.amount_minor,0) + COALESCE(l.amount_minor,0) - COALESCE(x.offset_minor,0)
+                 + COALESCE(a.loss,0) - COALESCE(a.reduction,0)) AS total_num,
+				COALESCE(SUM(p.amount_minor) FILTER (WHERE NOT EXISTS (
+					SELECT 1 FROM rental_payment_reversals r
+					WHERE r.workspace_id = p.workspace_id AND r.payment_id = p.id
+				)), 0)::numeric - COALESCE(a.deposit,0) AS active_paid_num,
+				COALESCE(BOOL_OR(p.currency <> f.currency), FALSE) AS bad_payment_currency,
+				EXISTS (SELECT 1 FROM rental_payment_proposals pp
+					WHERE pp.workspace_id = f.workspace_id
+						AND pp.rental_contract_id = f.rental_contract_id
+						AND pp.rental_agreed_price_id = f.id
+						AND pp.currency <> f.currency) AS bad_proposal_currency
+			 FROM rental_agreed_prices f
+			 LEFT JOIN rental_exchange_amounts x ON x.workspace_id=f.workspace_id AND x.replacement_draft=f.rental_contract_id
+             LEFT JOIN rental_late_charges l ON l.workspace_id=f.workspace_id AND l.rental_contract_id=f.rental_contract_id
+             LEFT JOIN rental_damage_assessments d ON d.workspace_id=f.workspace_id AND d.rental_contract_id=f.rental_contract_id
+             LEFT JOIN rental_bill_adjustments a ON a.workspace_id=f.workspace_id AND a.rental_contract_id=f.rental_contract_id
+             LEFT JOIN rental_payments p
+				ON p.workspace_id = f.workspace_id AND p.rental_contract_id = f.rental_contract_id
+			 WHERE f.workspace_id = $1
+			 GROUP BY a.loss,a.reduction,a.deposit,l.amount_minor,x.offset_minor,d.amount_minor,f.id, f.currency, f.total_minor`
 
 // readPaymentTotals membaca fakta + paid/outstanding aktif dalam
 // numeric (SQL), plus flag over-cap. Paid adalah jumlah pembayaran
@@ -147,27 +174,10 @@ func readPaymentTotals(tx *sql.Tx, wsID, draftID string) (paymentFact, string, s
 	var paidText, outstandingText string
 	var overCap bool
 	err := tx.QueryRow(
-		`SELECT f.id::text, f.total_minor, COALESCE(d.amount_minor,0), COALESCE(x.offset_minor,0), COALESCE(l.amount_minor,0)::text, f.currency,
-			COALESCE(SUM(p.amount_minor) FILTER (WHERE NOT EXISTS (
-				SELECT 1 FROM rental_payment_reversals r
-				WHERE r.workspace_id = p.workspace_id AND r.payment_id = p.id
-			)), 0)::text AS paid_text,
-			((f.total_minor::numeric + COALESCE(d.amount_minor,0) + COALESCE(l.amount_minor,0) - COALESCE(x.offset_minor,0)) - COALESCE(SUM(p.amount_minor) FILTER (WHERE NOT EXISTS (
-				SELECT 1 FROM rental_payment_reversals r
-				WHERE r.workspace_id = p.workspace_id AND r.payment_id = p.id
-			)), 0))::text AS outstanding_text,
-			(COALESCE(SUM(p.amount_minor) FILTER (WHERE NOT EXISTS (
-				SELECT 1 FROM rental_payment_reversals r
-				WHERE r.workspace_id = p.workspace_id AND r.payment_id = p.id
-			)), 0) > (f.total_minor::numeric + COALESCE(d.amount_minor,0) + COALESCE(l.amount_minor,0) - COALESCE(x.offset_minor,0))) AS over_cap
-		 FROM rental_agreed_prices f
-		 LEFT JOIN rental_exchange_amounts x ON x.workspace_id=f.workspace_id AND x.replacement_draft=f.rental_contract_id
-             LEFT JOIN rental_late_charges l ON l.workspace_id=f.workspace_id AND l.rental_contract_id=f.rental_contract_id
-             LEFT JOIN rental_damage_assessments d ON d.workspace_id=f.workspace_id AND d.rental_contract_id=f.rental_contract_id
-             LEFT JOIN rental_payments p ON p.workspace_id = f.workspace_id AND p.rental_contract_id = f.rental_contract_id
-		 WHERE f.workspace_id = $1 AND f.rental_contract_id = $2
-		 GROUP BY l.amount_minor,x.offset_minor,d.amount_minor,f.id, f.total_minor, f.currency`,
-		wsID, draftID).Scan(&fact.ID, &fact.TotalMinor, &fact.DamageMinor, &fact.ExchangeOffset, &fact.LateMinor, &fact.Currency, &paidText, &outstandingText, &overCap)
+		`SELECT id,total_minor,damage,exchange_offset,late::text,currency,loss::text,reduction::text,credited::text,
+            active_paid_num::text,(total_num-active_paid_num)::text,active_paid_num>total_num
+         FROM (`+rentalTotalsSQL+`) bills WHERE rental_contract_id=$2`,
+		wsID, draftID).Scan(&fact.ID, &fact.TotalMinor, &fact.DamageMinor, &fact.ExchangeOffset, &fact.LateMinor, &fact.Currency, &fact.LossMinor, &fact.ReductionMinor, &fact.CreditedMinor, &paidText, &outstandingText, &overCap)
 	if err != nil {
 		return paymentFact{}, "", "", false, err
 	}
@@ -191,26 +201,7 @@ func readPaymentTotals(tx *sql.Tx, wsID, draftID string) (paymentFact, string, s
 func readWorkspacePaymentSummary(tx *sql.Tx, wsID string) ([]financeSummaryCurrencyDTO, error) {
 	moneyRows, err := tx.Query(
 		`WITH per_draft AS (
-			SELECT f.currency,
-				(f.total_minor::numeric + COALESCE(d.amount_minor,0) + COALESCE(l.amount_minor,0) - COALESCE(x.offset_minor,0)) AS total_num,
-				COALESCE(SUM(p.amount_minor) FILTER (WHERE NOT EXISTS (
-					SELECT 1 FROM rental_payment_reversals r
-					WHERE r.workspace_id = p.workspace_id AND r.payment_id = p.id
-				)), 0)::numeric AS active_paid_num,
-				COALESCE(BOOL_OR(p.currency <> f.currency), FALSE) AS bad_payment_currency,
-				EXISTS (SELECT 1 FROM rental_payment_proposals pp
-					WHERE pp.workspace_id = f.workspace_id
-						AND pp.rental_contract_id = f.rental_contract_id
-						AND pp.rental_agreed_price_id = f.id
-						AND pp.currency <> f.currency) AS bad_proposal_currency
-			 FROM rental_agreed_prices f
-			 LEFT JOIN rental_exchange_amounts x ON x.workspace_id=f.workspace_id AND x.replacement_draft=f.rental_contract_id
-             LEFT JOIN rental_late_charges l ON l.workspace_id=f.workspace_id AND l.rental_contract_id=f.rental_contract_id
-             LEFT JOIN rental_damage_assessments d ON d.workspace_id=f.workspace_id AND d.rental_contract_id=f.rental_contract_id
-             LEFT JOIN rental_payments p
-				ON p.workspace_id = f.workspace_id AND p.rental_contract_id = f.rental_contract_id
-			 WHERE f.workspace_id = $1
-			 GROUP BY l.amount_minor,x.offset_minor,d.amount_minor,f.id, f.currency, f.total_minor
+			`+rentalTotalsSQL+`
 		)
 		SELECT currency,
 			SUM(total_num)::text AS total_text,
@@ -618,6 +609,9 @@ func reversalToDTO(p reversalRow) reversalDTO {
 
 type paymentsHistoryDTO struct {
 	LateMinor                   string                `json:"late_minor,omitempty"`
+	LossMinor                   string                `json:"loss_minor"`
+	ReductionMinor              string                `json:"reduction_minor"`
+	CreditedMinor               string                `json:"credited_minor"`
 	DamageMinor                 string                `json:"damage_minor,omitempty"`
 	ExchangeOffset              string                `json:"exchange_offset_minor,omitempty"`
 	CustomerDepositBalanceMinor string                `json:"customer_deposit_balance_minor"`
@@ -1395,6 +1389,17 @@ func (s *server) handleApproveReversal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "transaksi gagal")
 		return
 	}
+	var wouldOverdraw bool
+	if err := tx.QueryRow(`SELECT p.amount_minor>b.active_paid_num FROM (`+rentalTotalsSQL+`) b
+        JOIN rental_payments p ON p.workspace_id=$1 AND p.rental_contract_id=b.rental_contract_id
+        WHERE p.id=$2`, wsID, paymentID).Scan(&wouldOverdraw); err != nil {
+		writeError(w, 500, "transaksi gagal")
+		return
+	}
+	if wouldOverdraw {
+		writeError(w, 409, "Pembayaran ini sudah dialihkan sebagian ke deposit. Pembatalan akan membuat pembayaran sewa negatif.")
+		return
+	}
 	row := reversalRow{
 		ID: id, WorkspaceID: wsID, RentalContractID: draftID, PaymentID: paymentID,
 		ReversalProposalID: proposalID, ClientRequestID: key, Reason: proposal.Reason,
@@ -1656,7 +1661,7 @@ func (s *server) handleGetPayments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, paymentsHistoryDTO{
-		CustomerDepositBalanceMinor: depositBalance, LateMinor: fact.LateMinor, DamageMinor: strconv.FormatInt(fact.DamageMinor, 10), ExchangeOffset: strconv.FormatInt(fact.ExchangeOffset, 10),
+		CustomerDepositBalanceMinor: depositBalance, LateMinor: fact.LateMinor, LossMinor: fact.LossMinor, ReductionMinor: fact.ReductionMinor, CreditedMinor: fact.CreditedMinor, DamageMinor: strconv.FormatInt(fact.DamageMinor, 10), ExchangeOffset: strconv.FormatInt(fact.ExchangeOffset, 10),
 		RentalContractID: draftID, RentalAgreedPriceID: fact.ID, Currency: fact.Currency,
 		TotalMinor: strconv.FormatInt(fact.TotalMinor, 10), PaidMinor: paidText, OutstandingMinor: outstandingText,
 		Payments: payments, Reversals: reversals,

@@ -88,8 +88,10 @@ const ALLOWLIST: Route[] = [
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'custody'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'component-returns'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'damage-assessment'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'loss-assessment'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'component-returns'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'damage-assessment'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'loss-assessment'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'exchange'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'exchange'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'holds'], query: true },
@@ -269,7 +271,7 @@ export default defineEventHandler(async (event) => {
   const plan = event.node.req.headers['x-restore-plan']
   if (matched === BACKUP_RESTORE && typeof plan === 'string') headers['X-Restore-Plan'] = plan
   const approved = event.node.req.headers['x-approved-balance']
-  if (segments.includes('reversal-proposals') && segments.at(-1) === 'approvals' && typeof approved === 'string' && /^-[1-9][0-9]*$/.test(approved))
+  if (((segments.includes('reversal-proposals') && segments.at(-1) === 'approvals') || segments.at(-1) === 'recoveries' || segments.at(-1) === 'exchange') && typeof approved === 'string' && /^-[1-9][0-9]*$/.test(approved))
     headers['X-Approved-Balance'] = approved
   const idem = event.node.req.headers['idempotency-key']
   if (!isPaymentSummary && typeof idem === 'string' && idem !== '') headers['Idempotency-Key'] = idem

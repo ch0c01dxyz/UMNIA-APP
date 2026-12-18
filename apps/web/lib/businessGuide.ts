@@ -126,7 +126,7 @@ export const guides: Guide[] = [
       'Saat pelanggan mengambil barang, periksa kelengkapan bersama lalu catat penyerahan unit yang sudah dipesan.',
       'Saat kembali, pilih Utuh, Rusak atau Hilang. Untuk set, tandai bagian yang benar-benar diterima dan cara pengembaliannya. Periksa sisa kelengkapan sebelum menyelesaikan.'
     ],
-    check: 'Untuk tukar barang, siapkan draf pengganti dengan harga disepakati dan unit dipesan. Periksa selisih dan tujuan kredit deposit sebelum mengonfirmasi pertukaran.',
+    check: 'Untuk tukar barang, siapkan draf pengganti dengan harga disepakati dan unit dipesan. Jika lebih murah, selisih mengurangi sisa tagihan terlebih dahulu. Hanya sisanya yang masuk deposit.',
     endpoints: [
       ['GET rental/holds','Periksa pemesanan dan ID unit.'],['POST rental/contracts/{draft_id}/holds','Kirim asset_id untuk memesan unit.'],
       ['GET rental/contracts/{draft_id}/custody','Baca status serah terima.'],['POST rental/contracts/{draft_id}/handover','Kirim asset_id dan hold_id.'],
@@ -149,6 +149,8 @@ export const guides: Guide[] = [
     endpoints: [
       ['GET rental/late-fee-settings','Periksa revision dan kebijakan aktif.'],
       ['POST rental/late-fee-settings','Kirim expected_revision, method, rate_value, set_rule, rounding_enabled dan courier_date_basis.'],
+      ['GET rental/contracts/{draft_id}/loss-assessment','Lihat status usulan biaya kehilangan.'],
+      ['POST rental/contracts/{draft_id}/loss-assessment','Petugas mengirim amount_minor dan reason. Pemilik mengirim proposal_id dan approved untuk menyetujui atau menolak. Saat unit ditemukan dan diperiksa, biaya dibatalkan dan kelebihan masuk deposit.'],
       ['GET rental/contracts/{draft_id}/damage-assessment','Lihat penilaian kerusakan.'],
       ['POST rental/contracts/{draft_id}/damage-assessment','Kirim amount_minor sebagai bilangan bulat dan reason.']
     ],

@@ -6,6 +6,9 @@ test('exchange price difference is charged or credited to deposit', () => {
   assert.equal(calculateTrial('exchange', sampleInputs).credit, 5000)
   assert.equal(calculateTrial('exchange', { ...sampleInputs, replacement: '25000' }).charge, 5000)
   assert.equal(calculateTrial('exchange', { ...sampleInputs, replacement: '20000' }).credit, 0)
+  const partial = calculateTrial('exchange', { ...sampleInputs, original: '150000', replacement: '100000', paid: '120000' })
+  assert.equal(partial.reduction, 30000)
+  assert.equal(partial.credit, 20000)
   for (const original of ['-1', '10,50', '', '99999999999']) {
     assert.equal(calculateTrial('exchange', { ...sampleInputs, original }), null)
   }

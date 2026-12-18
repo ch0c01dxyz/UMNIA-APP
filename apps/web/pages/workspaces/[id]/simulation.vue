@@ -24,12 +24,12 @@ const result = ref<ReturnType<typeof calculateTrial>>(null)
 const runAt = ref('')
 const problem = ref('')
 const fieldLabels: Record<keyof TrialInputs, string> = {
-  original: 'Harga sewa barang awal (Rp)', replacement: 'Harga sewa barang pengganti (Rp)',
+  paid: 'Sudah dibayar untuk sewa awal (Rp)', original: 'Harga sewa barang awal (Rp)', replacement: 'Harga sewa barang pengganti (Rp)',
   items: 'Jumlah barang', lateDays: 'Hari terlambat per barang',
   dailyFee: 'Denda per barang per hari (Rp)', damage: 'Total kerusakan menurut petugas (Rp)'
 }
 const fields = computed<(keyof TrialInputs)[]>(() => scenario.value === 'exchange'
-  ? ['original', 'replacement'] : ['items', 'lateDays', 'dailyFee', 'damage'])
+  ? ['original', 'paid', 'replacement'] : ['items', 'lateDays', 'dailyFee', 'damage'])
 
 const activeModules = ref<SimulationModule[]>([])
 const group = ref<SimulationModule | 'core'>('rental.basic')
@@ -459,10 +459,11 @@ const money = (value: number | bigint) => formatRateAmount(String(value), 'IDR')
             </template>
             <dt>Tambahan tagihan</dt><dd>{{ money(result.charge) }}</dd>
             <template v-if="scenario === 'exchange'">
+              <dt>Pengurangan sisa tagihan</dt><dd>{{ money(result.reduction ?? 0) }}</dd>
               <dt>Tambahan deposit pelanggan</dt><dd>{{ money(result.credit) }}</dd>
             </template>
           </dl>
-          <p>{{ scenario === 'exchange' ? 'Harga pengganti yang lebih murah menambah deposit pelanggan. Jika lebih mahal, selisihnya menjadi tambahan tagihan.' : 'Jumlah barang × hari terlambat × denda harian, ditambah total kerusakan yang dinilai petugas.' }}</p>
+          <p>{{ scenario === 'exchange' ? 'Jika lebih murah, selisih mengurangi sisa tagihan dahulu. Sisanya masuk deposit. Jika lebih mahal, selisihnya menjadi tambahan tagihan.' : 'Jumlah barang × hari terlambat × denda harian, ditambah total kerusakan yang dinilai petugas.' }}</p>
           <p class="details">Contoh {{ scenario === 'exchange' ? 'tukar barang' : 'pengembalian' }} · rental-simulation-v1 · {{ runAt }}<br>Perhitungan hanya memakai angka di halaman ini, sebelum pajak atau diskon.</p>
         </template>
       </section>

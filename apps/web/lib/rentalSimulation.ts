@@ -1,6 +1,7 @@
 export type RentalScenario = 'exchange' | 'return'
 
 export interface TrialInputs {
+  paid: string
   original: string
   replacement: string
   items: string
@@ -10,7 +11,7 @@ export interface TrialInputs {
 }
 
 export const sampleInputs: TrialInputs = {
-  original: '20.000', replacement: '15.000',
+  paid: '20.000', original: '20.000', replacement: '15.000',
   items: '2', lateDays: '1', dailyFee: '10.000', damage: '0'
 }
 
@@ -25,8 +26,10 @@ export function calculateTrial(scenario: RentalScenario, inputs: TrialInputs) {
     const original = readMoney(inputs.original)
     const replacement = readMoney(inputs.replacement)
     if (original === null || replacement === null) return null
+    const paid = readMoney(inputs.paid)
+    if (paid === null || paid > original) return null
     const difference = replacement - original
-    return { charge: Math.max(0, difference), credit: Math.max(0, -difference), late: 0, damage: 0 }
+    return { charge: Math.max(0, difference), reduction: Math.min(original - paid, Math.max(0, -difference)), credit: Math.max(0, paid - replacement), late: 0, damage: 0 }
   }
   const dailyFee = readMoney(inputs.dailyFee)
   const damage = readMoney(inputs.damage)

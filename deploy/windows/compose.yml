@@ -205,6 +205,7 @@ services:
       - /migrations/034_finance_due_dates.sql
       - /migrations/035_finance_budgets.sql
       - /migrations/036_asset_recoveries.sql
+      - /migrations/037_rental_settlements.sql
     depends_on:
       postgres-business:
         condition: service_healthy

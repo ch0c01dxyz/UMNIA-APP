@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { apiFetch } from '~/lib/api'
+import { apiFetch, ApiError } from '~/lib/api'
 import { formatRateAmount } from '~/lib/billingPeriod'
 
 const props = defineProps<{ workspace: string, draft: string }>()
 const session = useNuxtApp().$session
-type Option = { replacement_draft: string, replacement_hold: string, serial: string, item_name: string, old_price: string, new_price: string, currency: string }
+type Option = { deposit_minor: string, replacement_draft: string, replacement_hold: string, serial: string, item_name: string, old_price: string, new_price: string, currency: string }
 const options = ref<Option[]>([])
 const loaded = ref(false)
 const selected = ref('')
 const busy = ref(false)
+const deficit = ref('')
+const approveDeficit = ref(false)
+watch(selected, () => { deficit.value = ''; approveDeficit.value = false })
 const error = ref('')
 const saved = ref('')
 const current = computed(() => options.value.find(o => o.replacement_hold === selected.value))
@@ -31,9 +34,14 @@ async function confirm() {
   busy.value = true
   error.value = ''
   try {
-    await apiFetch(session, path, { method: 'POST', body: { replacement_draft: pick.replacement_draft, replacement_hold: pick.replacement_hold } })
+    await apiFetch(session, path, { method: 'POST', approvedBalance: approveDeficit.value ? deficit.value : undefined, body: { replacement_draft: pick.replacement_draft, replacement_hold: pick.replacement_hold, deposit_minor: pick.deposit_minor } })
     saved.value = pick.replacement_draft
-  } catch { error.value = 'Penukaran belum terkonfirmasi. Periksa kembali status unit sebelum mencoba lagi.' }
+  } catch (err) {
+    approveDeficit.value = false
+    deficit.value = err instanceof ApiError ? err.projectedBalance ?? '' : ''
+    if (deficit.value) { error.value = ''; busy.value = false; return }
+    error.value = 'Penukaran belum terkonfirmasi. Periksa kembali status unit sebelum mencoba lagi.'
+  }
   finally { busy.value = false }
 }
 </script>
@@ -55,10 +63,14 @@ async function confirm() {
       <template v-if="current">
         <p>Harga lama {{ formatRateAmount(current.old_price,current.currency) }}. Harga pengganti {{ formatRateAmount(current.new_price,current.currency) }}.</p>
         <p v-if="difference > 0n">Tambahan tagihan {{ formatRateAmount(difference.toString(),current.currency) }}.</p>
-        <p v-else-if="difference < 0n">Tambahan deposit pelanggan {{ formatRateAmount((-difference).toString(),current.currency) }}.</p>
+        <template v-else-if="difference < 0n">
+          <p>Pengurangan sisa tagihan {{ formatRateAmount((-difference - BigInt(current.deposit_minor)).toString(), current.currency) }}.</p>
+          <p>Tambahan deposit pelanggan {{ formatRateAmount(current.deposit_minor, current.currency) }}.</p>
+        </template>
         <p v-else>Harga sama. Tagihan dan deposit tetap.</p>
         <p>Pastikan seluruh barang lama sudah kembali utuh dan pelanggan menerima unit pengganti.</p>
-        <button type="button" class="btn" :disabled="busy" @click="confirm">Konfirmasi penukaran</button>
+        <label v-if="deficit"><input v-model="approveDeficit" type="checkbox" :disabled="busy"> Saya menyetujui defisit kas sebesar Rp{{ BigInt(deficit.slice(1)).toLocaleString('id-ID') }},00 setelah pengalihan pembayaran ke deposit.</label>
+        <button type="button" class="btn" :disabled="(!!deficit && !approveDeficit) || busy" @click="confirm">Konfirmasi penukaran</button>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
     </template>

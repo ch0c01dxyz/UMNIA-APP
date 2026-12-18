@@ -10,9 +10,9 @@ GitHub is the normal delivery path for authorized implementation and maintenance
 
 Merge, deployment, force-push and history rewriting require explicit authorization. Do not disable checks, rewrite history or discard someone else's work to simplify delivery. Independent review remains required for security-critical changes.
 
-## Branch base during the transition
+## Branch base
 
-At the 2026-11-19 checkpoint, `main` remains the initial blueprint (`a107924`), while `f1-03-identity` contains the accepted implementation (`be34a24`). Base implementation work on the verified integration head and target comparisons or PRs to that branch until an authorized integration changes this arrangement. Do not accidentally include all implementation history in a cleanup PR to `main`.
+Use the latest verified `origin/main` as the base and target PRs to `main`. The former integration branch `f1-03-identity` has been retired. Use the [verified checkpoint](current-status.md) for evidence and fetch the current remote head before branching.
 
 ## Keep the repository navigable
 

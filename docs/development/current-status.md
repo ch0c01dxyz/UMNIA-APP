@@ -1,11 +1,11 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-17. Published history through PR #97. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-18. Published history through PR #105. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
-- Accepted baseline `cdfc6779551bcfdd99fbf427095c372be078bf4e`.
+- Accepted baseline `8f2feb3d1d5b653ea7a000ced29fcdc9ce554da9`.
 - PRs #81–87 added the local Admin console, session and recovery controls, managed AI settings and backup history.
 - PRs #88–90 connected business account and module controls, VIP levels, pricing, discounts, vouchers and manual payments. Payment methods have a separate menu.
 - PRs #91–92 added usage analytics, per-business AI settings, daily Jakarta summaries and subscription receipts.
@@ -15,7 +15,27 @@ Snapshot: 2026-12-17. Published history through PR #97. It does not certify prod
 - Encrypted online business backup, local Admin retention, and the verified recovery workflow are present.
 - PR #78 delivered Tailwind v4, orange light/dark themes, responsive business navigation, Usaha terminology, and the redesigned local Admin panel. Its final commit passed Business API, Smoke, Web, and both owner-flow Playwright jobs before merge. PR #79 refreshed this checkpoint on the current main tree.
 
+## Finance and business dashboard
+
+| PR | Change | Main commit | CI |
+| --- | --- | --- | --- |
+| [#98](https://github.com/ch0c01dxyz/UMNIA-APP/pull/98) | Admin reporting and reconciliation guide | [`14c1c7a`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/14c1c7ae2267f3d8d7f7b0358ba31759cfe6b11c) | [Passed](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/49974103031) |
+| [#99](https://github.com/ch0c01dxyz/UMNIA-APP/pull/99) | Regression coverage for rental overpayments, deposits, change and reversals | [`916d912`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/916d912b3453ac8751248d153f9d8406a6075fb8) | [Passed](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/49981530601) |
+| [#100](https://github.com/ch0c01dxyz/UMNIA-APP/pull/100) | Monthly rental results, expenses, deficit confirmation and corrections (032) | [`b18b4a6`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/b18b4a6c039a2b9d47151d2b9f5bf237b797fdbc) | [Passed](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50010754850) |
+| [#101](https://github.com/ch0c01dxyz/UMNIA-APP/pull/101) | Cash flow, balances by counterparty and Excel reports (033) | [`944fa0c`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/944fa0c5de8f539b08594e862e6c778da36e439b) | [Passed](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50043605900) |
+| [#102](https://github.com/ch0c01dxyz/UMNIA-APP/pull/102) | Loan due dates, Jakarta reminders and six-month cash trends (034) | [`8cb37f4`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/8cb37f479ef091a2ecccc842204241ad36230eed) | [Passed](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50116222700) |
+| [#103](https://github.com/ch0c01dxyz/UMNIA-APP/pull/103) | Expense categories, monthly budgets and AI-assisted reviews (035) | [`2399058`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/23990585911b72d5ef58fb93eda69f1700263af9) | [Passed](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50149440143) |
+| [#104](https://github.com/ch0c01dxyz/UMNIA-APP/pull/104) | Annual comparisons and simulations based on monthly averages | [`001a616`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/001a6166afa613fd6383e8930116d19751e90194) | [Passed](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50214871482) |
+| [#105](https://github.com/ch0c01dxyz/UMNIA-APP/pull/105) | Business health indicators and actionable module notifications | [`8f2feb3`](https://github.com/ch0c01dxyz/UMNIA-APP/commit/8f2feb3d1d5b653ea7a000ced29fcdc9ce554da9) | [Passed](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50234906450) |
+
+Business API migrations 032 through 035 are in [migrations](../../services/business-api/migrations/). PRs #104 and #105 added no migration.
+
+On **Beranda usaha**, **Kesehatan usaha** shows rentals out on hire and tracked stock for active, entitled modules. Only the owner sees the finance figures. Payment and reversal approvals require both Rental and Finance. **Pusat notifikasi** counts groups of alerts. Opening the page or selecting **Perbarui ringkasan** refreshes the data. No external notifications are sent.
+
 ## Verification evidence
+
+- The PR #105 main run passed 286 Playwright tests. Focused Compose checks passed 36 tests. Isolated browser QA verified a cash deficit of IDR 25,000 and a budget overrun of IDR 5,000 on a budget of IDR 20,000. Revoking Finance access removed the figures after refresh. Dashboard layouts were checked at 360, 768 and 1366 pixels.
+- Local pilot checks covered API readiness, rejection of unauthenticated overview requests and the updated API guide. The authenticated dashboard exercise used isolated QA data.
 
 - The PR #97 merge commit passed [CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/49921810254) and [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/49921810014) on main.
 - Isolated checkout QA on 17 December 2026 used 15 orders and database-side approval decisions. Fourteen approvals yielded IDR 287,000. One rejected order contributed nothing. With historical fixtures, receipts and daily totals agreed across all four periods. This exercise used no external payment provider or pilot receipts.
@@ -28,14 +48,17 @@ Snapshot: 2026-12-17. Published history through PR #97. It does not certify prod
 - Admin API Go tests passed in the Go 1.26 container.
 - Hosted PR #78 checks passed on the exact merge source.
 
-## Current task state
+## Subscription and AI status
 
 - PR #93 added owner checkout and manual payment review. Regular pricing is the default. VIP pricing needs explicit selection. Empty voucher input applies no discount.
 - PR #94 added browser-only bank and QRIS training to local Admin. Training does not contact payment providers or post payments.
 - PR #95 added monthly AI metering. AI settings show the current Jakarta month's requests and provider-reported tokens per business, service and model. Missing token reports are shown as incomplete. These figures are informational. No new charges or quota enforcement.
 - PR #96 added AI model rankings and daily request counts to Admin Analytics. PR #97 added paid module rankings, active owners and upcoming subscription expiries. See the [report guide](local-admin-console.md#business-reports).
 - Install the matching management SQL and broker for checkout. Approval grants subscription access. First activation still checks module dependencies and conflicts. Automatic provider settlement remains pending.
-- The next implementation should be selected from the remaining F2 contract and review documents after checking actual `origin/main` history. Historical transition packets under `.local/archive` are evidence and context, not pending work when their commits are already ancestors of `main`.
+
+## Remaining work
+
+- Compare F2 proposals with current code before assigning work. The [payment summary](../../apps/web/pages/workspaces/%5Bid%5D/payment-summary.vue) and [module activation page](../../apps/web/pages/workspaces/%5Bid%5D/modules.vue) already exist. Historical transition packets under `.local/archive` are evidence and context, not pending work when their commits are already ancestors of `main`.
 - Keep technical API route names such as `/workspaces` stable. User-facing labels use `Usaha`.
 
 ## Verification limits

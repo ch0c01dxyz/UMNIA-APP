@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type exchangeOption struct {
+	Deposit  string `json:"deposit_minor"`
 	Draft    string `json:"replacement_draft"`
 	Hold     string `json:"replacement_hold"`
 	Name     string `json:"item_name"`
@@ -20,7 +22,7 @@ type exchangeOption struct {
 
 func (s *server) handleRentalExchange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	tx, ws, draft, _ := s.componentTx(w, r, "draft_id")
+	tx, ws, draft, actor := s.componentTx(w, r, "draft_id")
 	if tx == nil {
 		return
 	}
@@ -47,12 +49,30 @@ func (s *server) handleRentalExchange(w http.ResponseWriter, r *http.Request) {
 			fail()
 			return
 		}
+		if len(options) > 0 {
+			parts, e := rentalBills(tx, ws, draft, true)
+			if e != nil {
+				fail()
+				return
+			}
+			for i, opt := range options {
+				old, _ := strconv.ParseInt(opt.OldPrice, 10, 64)
+				price, _ := strconv.ParseInt(opt.NewPrice, 10, 64)
+				deposit, e := allocateReduction(parts, max(old-price, 0))
+				if e != nil {
+					fail()
+					return
+				}
+				options[i].Deposit = strconv.FormatInt(deposit, 10)
+			}
+		}
 		writeJSON(w, 200, options)
 		return
 	}
 	var body struct {
-		Draft string `json:"replacement_draft"`
-		Hold  string `json:"replacement_hold"`
+		Deposit *string `json:"deposit_minor"`
+		Draft   string  `json:"replacement_draft"`
+		Hold    string  `json:"replacement_hold"`
 	}
 	if decodeStrictJSON(w, r, &body) != nil || !isValidUUID(body.Draft) || !isValidUUID(body.Hold) || body.Draft == draft {
 		writeError(w, 400, "pilihan pengganti tidak valid")
@@ -80,6 +100,19 @@ func (s *server) handleRentalExchange(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &pg) && (pg.Code == "P0001" || pg.Code == "23505") {
 			writeError(w, 409, "unit pengganti sudah tidak tersedia")
 			return
+		}
+	}
+	if err == nil && current == "" {
+		var amount int64
+		err = tx.QueryRow(`SELECT deposit_minor FROM rental_exchange_amounts WHERE workspace_id=$1 AND replacement_draft=$2`, ws, body.Draft).Scan(&amount)
+		if err == nil && amount > 0 {
+			if recordReduction(tx, ws, draft, actor, "exchange", amount, body.Deposit) != nil {
+				writeError(w, 409, "Periksa kembali tagihan dan deposit sebelum menukar unit.")
+				return
+			}
+			if !confirmCredit(w, r, tx, ws, draft, "exchange", actor) {
+				return
+			}
 		}
 	}
 	if err != nil || tx.Commit() != nil {

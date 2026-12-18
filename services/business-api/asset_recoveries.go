@@ -71,6 +71,26 @@ func (s *server) handleAssetRecovery(w http.ResponseWriter, r *http.Request) {
 		stale()
 		return
 	}
+	if condition == "lost" {
+		loss, e := readLoss(tx, ws, input.Draft)
+		if e != nil && e != sql.ErrNoRows {
+			fail()
+			return
+		}
+		if loss.Status == "approved" {
+			if !loss.Decide {
+				writeError(w, 409, "Aktifkan Keuangan agar biaya kehilangan dapat dibatalkan.")
+				return
+			}
+			if recordReduction(tx, ws, input.Draft, actor, "found", loss.Amount, nil) != nil {
+				fail()
+				return
+			}
+			if !confirmCredit(w, r, tx, ws, input.Draft, "found", actor) {
+				return
+			}
+		}
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO asset_recoveries(workspace_id,asset_id,rental_contract_id,previous_condition,note,recorded_by)
  VALUES($1,$2,$3,$4,$5,$6)`, ws, asset, input.Draft, condition, input.Note, actor)
 	if err != nil {

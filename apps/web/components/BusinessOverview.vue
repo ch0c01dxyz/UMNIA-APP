@@ -4,7 +4,7 @@ import { apiFetch } from '~/lib/api'
 interface Overview {
   reported_at: string
   finance?: { income: string, expense: string, net: string, cash: string, available: string | null, overdue: number, upcoming: number }
-  pending?: { reversals: number, reversal_id: string | null, count: number, next_id: string | null }
+  pending?: { losses: number, loss_id: string | null, reversals: number, reversal_id: string | null, count: number, next_id: string | null }
   rental?: { out: number, late: number, today: number, next_id: string | null }
   stock?: { tracked: number, empty: number }
 }
@@ -30,6 +30,7 @@ const alerts = computed(() => {
   if (finance?.cash.startsWith('-')) add('Defisit kas ' + money(finance.cash.slice(1)), 'finance', 'Tinjau arus kas', true)
   if (finance?.available?.startsWith('-')) add('Pengeluaran melebihi anggaran ' + money(finance.available.slice(1)), 'finance', 'Tinjau anggaran', true)
   if (rental?.today) add(rental.today + ' sewa perlu kembali hari ini', rental.late ? 'rentals' : 'rental-custody/' + rental.next_id, rental.late ? 'Buka daftar sewa' : 'Periksa serah terima')
+  if (pending?.losses) add(pending.losses + ' usulan biaya kehilangan menunggu persetujuan', 'rental-custody/' + pending.loss_id, 'Periksa biaya kehilangan')
   if (pending?.count) add(pending.count + ' pembayaran menunggu persetujuan', 'rental-payments/' + pending.next_id, 'Periksa pembayaran terlama')
   if (pending?.reversals) add(pending.reversals + ' usulan pembatalan pembayaran menunggu persetujuan', 'rental-payments/' + pending.reversal_id, 'Periksa usulan terlama')
   if (stock?.empty) add(stock.empty + ' jenis barang kehabisan stok', 'inventory', 'Periksa persediaan')

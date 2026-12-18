@@ -65,7 +65,10 @@
       "rental_component_receipt_items",
       "rental_damage_assessments",
       "rental_exchanges",
-      "asset_recoveries"
+      "asset_recoveries",
+      "rental_loss_proposals",
+      "rental_loss_decisions",
+      "rental_bill_credits"
     ]
   }
 }

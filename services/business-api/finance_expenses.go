@@ -260,6 +260,8 @@ const cashBalances = `WITH active_entries AS (
 ), balances AS (
  SELECT coalesce((SELECT sum(p.amount_minor) FROM rental_payments p WHERE p.workspace_id=$1 AND p.currency='IDR'
  AND NOT EXISTS(SELECT FROM rental_payment_reversals r WHERE r.workspace_id=p.workspace_id AND r.payment_id=p.id)),0)
+ - coalesce((SELECT sum(c.deposit_minor) FROM rental_bill_credits c JOIN rental_agreed_prices f USING(workspace_id,rental_contract_id)
+ WHERE c.workspace_id=$1 AND f.currency='IDR'),0)
  + coalesce(sum(CASE WHEN kind IN ('expense','repay','lend') THEN -amount_minor ELSE amount_minor END),0) cash,
  coalesce(sum(CASE kind WHEN 'borrow' THEN amount_minor WHEN 'repay' THEN -amount_minor ELSE 0 END),0) debt,
  coalesce(sum(CASE kind WHEN 'lend' THEN amount_minor WHEN 'collect' THEN -amount_minor ELSE 0 END),0) receivable
@@ -275,6 +277,9 @@ const financeReportSQL = cashBalances + `, bounds AS (
  UNION ALL
  SELECT r.approved_at,-p.amount_minor FROM rental_payment_reversals r JOIN rental_payments p ON p.workspace_id=r.workspace_id AND p.id=r.payment_id,bounds
  WHERE r.workspace_id=$1 AND p.currency='IDR' AND r.approved_at<hi
+ UNION ALL
+ SELECT c.recorded_at,-c.deposit_minor FROM rental_bill_credits c JOIN rental_agreed_prices f USING(workspace_id,rental_contract_id),bounds
+ WHERE c.workspace_id=$1 AND f.currency='IDR' AND c.recorded_at<hi AND c.deposit_minor>0
  ), costs AS (
  SELECT e.id,coalesce(original.category,e.category) category,e.due_date,e.party,e.kind,e.reason,e.recorded_at,e.reverses_id,original.recorded_at AS original_at,original.reason AS original_reason,coalesce(e.amount_minor,-original.amount_minor) AS amount
  FROM finance_expenses e LEFT JOIN finance_expenses original ON original.workspace_id=e.workspace_id AND original.id=e.reverses_id,bounds

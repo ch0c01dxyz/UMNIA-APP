@@ -33,6 +33,7 @@ const ALLOWLIST: Route[] = [
   PAYMENT_SUMMARY_ROUTE,
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'overview'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'subscriptions'], query: 'page', noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'quote'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'checkout'], noStore: true },

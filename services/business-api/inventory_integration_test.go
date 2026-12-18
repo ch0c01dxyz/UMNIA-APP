@@ -136,6 +136,9 @@ func TestInventoryBasicLedger(t *testing.T) {
 	receipt["quantity"] = "11"
 	post(env.mgrToken, receiptKey, receipt, 409)
 	stock(item, "10")
+	if summary := overview(t, env, env.ownerToken)["stock"].(map[string]any); summary["tracked"] != float64(1) || summary["empty"] != float64(0) {
+		t.Fatal(summary)
+	}
 	deniedPost(env.ownerID, "issue", 11, nil, nil, "U15CF")
 	deniedPost(env.mgrID, "reversal", nil, first["id"], "DIRECT", "U15AC")
 

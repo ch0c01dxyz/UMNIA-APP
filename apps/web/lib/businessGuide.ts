@@ -24,6 +24,7 @@ export const guides: Guide[] = [
       ['POST /auth/login', 'Kirim email dan password. Simpan token hanya selama sesi.'],
       ['GET /workspaces', 'Daftar Usaha yang dapat diakses akun aktif.'],
       ['POST /workspaces', 'Kirim name untuk membuat Usaha.'],
+      ['GET overview', 'Di Beranda usaha, pilih Perbarui ringkasan. Data mengikuti hak akses dan fitur aktif. rental menghitung sewa yang sudah diserahkan dan belum kembali. stock menghitung jenis barang aktif yang dilacak. finance dan pending khusus Pemilik. Pusat notifikasi menampilkan kondisi saat laporan dimuat. Buka pemberitahuan untuk meninjau atau menyelesaikan tugas, lalu perbarui ringkasan.'],
       ['GET /workspaces/{id}', 'Lihat nama, ID dan Pemilik Usaha.']
     ],
     sample: ['POST /auth/login', '{"email":"demo@example.invalid","password":"<kata sandi akun uji>"}','{"subject_id":"<UUID>","token":"<rahasia sesi>"}']

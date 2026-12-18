@@ -29,6 +29,7 @@ const availableCards = computed(() => activationModules.flatMap(id => {
 }))
 const otherModules = computed(() => catalog.value.filter(item => !activationModules.some(id => id === item.id)))
 const stockVisible = useState<boolean>('stock-navigation', () => false)
+const readingModules = computed(() => activationModules.some(id => cards[id].loading))
 const confirming = ref<ActivationModule | null>(null)
 const activating = ref<ActivationModule | null>(null)
 let generation = 0
@@ -208,6 +209,7 @@ async function activate(id: ActivationModule) {
         <p><button type="button" class="btn btn-secondary" @click="load">Coba lagi</button></p>
       </div>
       <template v-else>
+        <BusinessOverview v-if="workspace && !readingModules" :workspace="wsId" />
         <div class="dashboard-grid">
           <section class="trial shadow-lg" aria-labelledby="trial-heading">
             <h2 id="trial-heading">Ruang percobaan</h2>

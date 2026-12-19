@@ -184,6 +184,7 @@ export const guides: Guide[] = [
     ],
     check: 'Gunakan Ringkasan pembayaran untuk melihat total per mata uang. Usulan menunggu persetujuan belum berarti pembayaran tercatat.',
     endpoints: [
+      ['GET rental/contracts/{draft_id}/documents','Pemilik atau petugas yang dapat mengelola data membuka Pembayaran → Lihat invoice dan kuitansi. Persewaan dan Keuangan harus aktif. Pilih invoice setelah barang diserahkan atau kuitansi untuk pembayaran yang disetujui. Pilih Cetak atau simpan PDF lalu tujuan printer atau Simpan sebagai PDF. Matikan header dan footer browser agar alamat halaman tidak ikut tercetak.'],
       ['GET rental/contracts/{draft_id}/payments','Baca riwayat, usulan dan sisa tagihan.'],
       ['POST rental/contracts/{draft_id}/payment-proposals','Kirim amount_minor, currency, method dan reference. Cantumkan tendered_minor serta excess_action berupa change atau deposit untuk kelebihan bayar.'],
       ['POST rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals','Pemilik mengirim {} untuk menyetujui.'],

@@ -95,3 +95,122 @@ func TestCustomerDepositAdjustments(t *testing.T) {
 		t.Fatal(audits, err)
 	}
 }
+
+func TestCustomerDepositPayment(t *testing.T) {
+	env := setupPayments(t)
+	ws := env.wsA
+	draft, _, _ := seedPaymentChainOn(t, env, ws, env.ownerToken, "DEP", "dep", "20000", 24)
+	_, fact := getAgreedPrice(t, env.srv, ws, draft, env.ownerToken)
+	customer := fact["customer_id"].(string)
+	cleanLateFeeFixture(t, env, ws, "customer_deposit_adjustments")
+	path := "/workspaces/" + ws + "/customers/" + customer + "/deposit-"
+	history := func(balance string, offset, kind string, more bool) {
+		t.Helper()
+		c, v := doJSON(t, env.srv, "GET", path+"history?limit=1&offset="+offset, env.mgrToken, nil)
+		if c != 200 || v["balance_minor"] != balance || v["has_more"] != more || v["items"].([]any)[0].(map[string]any)["kind"] != kind {
+			t.Fatal(c, v)
+		}
+	}
+	if c, _ := doJSON(t, env.srv, "GET", path+"history", env.otherToken, nil); c != 403 {
+		t.Fatal(c)
+	}
+	key, _ := uuidNew()
+	if c, v := doDraftReq(t, env.srv, "POST", path+"adjustments", env.ownerToken, []string{key}, map[string]string{"direction": "credit", "amount_minor": "15000", "reason": "Initial"}); c != 201 {
+		t.Fatal(c, v)
+	}
+	propose := func(key, amount string, want int) string {
+		t.Helper()
+		c, p := proposePayment(t, env.srv, ws, draft, env.mgrToken, key, map[string]string{"amount_minor": amount, "currency": "IDR", "method": "deposit"})
+		if c != want {
+			t.Fatal(c, p)
+		}
+		id, _ := p["id"].(string)
+		return id
+	}
+	propose("large", "15001", 409)
+	if c, _ := proposePayment(t, env.srv, ws, draft, env.mgrToken, "extra", map[string]string{"amount_minor": "100", "tendered_minor": "200", "currency": "IDR", "method": "deposit", "excess_action": "deposit"}); c != 400 {
+		t.Fatal(c)
+	}
+	a := propose("first", "10000", 201)
+	b := propose("second", "10000", 201)
+	history("15000", "0", "adjustment", false)
+	if c, _ := approvePayment(t, env.srv, ws, draft, a, env.mgrToken, "mgr"); c != 403 {
+		t.Fatal(c)
+	}
+	c, p := approvePayment(t, env.srv, ws, draft, a, env.ownerToken, "pay")
+	if c != 201 {
+		t.Fatal(c, p)
+	}
+	if c, v := approvePayment(t, env.srv, ws, draft, a, env.ownerToken, "pay"); c != 200 {
+		t.Fatal(c, v)
+	}
+	if c, v := approvePayment(t, env.srv, ws, draft, b, env.ownerToken, "pay2"); c != 409 {
+		t.Fatal(c, v)
+	}
+	history("5000", "0", "payment", true)
+	history("5000", "1", "adjustment", false)
+	if c, v := getPayments(t, env.srv, ws, draft, env.ownerToken); c != 200 || v["outstanding_minor"] != "10000" || v["customer_deposit_balance_minor"] != "5000" {
+		t.Fatal(c, v)
+	}
+	pid := p["id"].(string)
+	c, r := proposeReversal(t, env.srv, ws, draft, pid, env.mgrToken, "reverse", map[string]string{"reason": "Correction"})
+	if c != 201 {
+		t.Fatal(c, r)
+	}
+	if c, v := approveReversal(t, env.srv, ws, draft, pid, r["id"].(string), env.ownerToken, "undo"); c != 201 {
+		t.Fatal(c, v)
+	}
+	history("15000", "0", "payment_reversed", true)
+}
+
+func TestCustomerDepositAcrossRentals(t *testing.T) {
+	env := setupPayments(t)
+	ws, owner := env.wsA, env.ownerToken
+	first, _, _ := seedPaymentChainOn(t, env, ws, owner, "MULTI", "multi", "20000", 24)
+	_, f := getAgreedPrice(t, env.srv, ws, first, owner)
+	c, d := createDraft(t, env.srv, ws, owner, "second-draft", draftBody(f["customer_id"].(string), f["catalog_item_id"].(string), f["starts_at"].(string), f["ends_at"].(string)))
+	if c != 201 {
+		t.Fatal(c, d)
+	}
+	next := d["id"].(string)
+	if c, v := acceptPrice(t, env.srv, ws, next, owner, "second-price", acceptBody(f["price_version_id"].(string), "20000")); c != 201 {
+		t.Fatal(c, v)
+	}
+	pay := func(draft, key, method string) string {
+		t.Helper()
+		body := map[string]string{"method": method, "amount_minor": "20000", "currency": "IDR"}
+		if method == "transfer" {
+			body["tendered_minor"] = "40000"
+		}
+		c, p := proposePayment(t, env.srv, ws, draft, owner, key, body)
+		if c != 201 {
+			t.Fatal(c, p)
+		}
+		c, v := approvePayment(t, env.srv, ws, draft, p["id"].(string), owner, "approve-"+key)
+		if c != 201 {
+			t.Fatal(c, v)
+		}
+		return v["id"].(string)
+	}
+	reverse := func(draft, pid, key string, want int) {
+		t.Helper()
+		c, p := proposeReversal(t, env.srv, ws, draft, pid, owner, key, map[string]string{"reason": "Correction"})
+		if c != 201 && c != 200 {
+			t.Fatal(c, p)
+		}
+		if c, v := approveReversal(t, env.srv, ws, draft, pid, p["id"].(string), owner, "approve-"+key); c != want {
+			t.Fatal(c, v)
+		}
+	}
+	original := pay(first, "original", "transfer")
+	redemption := pay(next, "redemption", "deposit")
+	if m := overview(t, env, owner)["finance"].(map[string]any); m["income"] != "40000" || m["cash"] != "40000" {
+		t.Fatal(m)
+	}
+	reverse(first, original, "cancel-source", 409)
+	reverse(next, redemption, "cancel-spend", 201)
+	reverse(first, original, "cancel-source", 201)
+	if c, v := getPayments(t, env.srv, ws, next, owner); c != 200 || v["customer_deposit_balance_minor"] != "0" || v["outstanding_minor"] != "20000" {
+		t.Fatal(c, v)
+	}
+}

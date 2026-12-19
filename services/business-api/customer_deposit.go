@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -86,4 +87,54 @@ func (s *server) handleDepositAdjustment(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, status, map[string]string{"id": id, "customer_id": customer, "balance_minor": balance})
+}
+
+// Same read permissions as rental payment history, including after deactivation.
+func (s *server) handleDepositHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	subject, ok := s.authedSubject(w, r)
+	if !ok || !s.requireDB(w) {
+		return
+	}
+	ws, customer := r.PathValue("id"), r.PathValue("customer")
+	limit, offset, ok := parsePagination(r)
+	if !ok || !isValidUUID(ws) || !isValidUUID(customer) {
+		writeError(w, 400, "Pelanggan atau halaman tidak valid.")
+		return
+	}
+	fail := func() { writeError(w, 500, "Riwayat deposit belum dapat dimuat.") }
+	tx, err := beginTenantSnapshot(r.Context(), s.db, subject, ws)
+	if err != nil {
+		fail()
+		return
+	}
+	defer tx.Rollback()
+	allowed, err := s.hasPermission(tx, ws, subject, "view_workspace")
+	if err != nil {
+		fail()
+		return
+	}
+	if !allowed {
+		writeError(w, 403, "Anda tidak memiliki akses ke usaha ini.")
+		return
+	}
+	var result json.RawMessage
+	err = tx.QueryRowContext(r.Context(), `WITH movements AS (
+ SELECT kind,at_time,delta_minor::text AS delta_minor,rental_contract_id,reason,
+ row_number() OVER (ORDER BY at_time DESC,kind,event_id,rental_contract_id) AS position
+ FROM customer_deposit_movements WHERE workspace_id=$1 AND customer_id=$2 AND currency='IDR'
+ ORDER BY position LIMIT $3+1 OFFSET $4)
+ SELECT json_build_object('balance_minor',app.customer_deposit_balance(workspace_id,id,'IDR')::text,
+ 'items',(SELECT coalesce(json_agg(m ORDER BY position),'[]') FROM movements m WHERE position-$4::bigint<=$3),
+ 'has_more',(SELECT count(*)>$3 FROM movements))
+ FROM parties WHERE workspace_id=$1 AND id=$2`, ws, customer, limit, offset).Scan(&result)
+	if err == sql.ErrNoRows {
+		writeError(w, 404, "Pelanggan tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		fail()
+		return
+	}
+	writeJSON(w, 200, result)
 }

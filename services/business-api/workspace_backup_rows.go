@@ -400,16 +400,16 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			return a.name == "rental_bill_credits" || a.name == "finance_expenses" || a.name == "rental_payments" || a.name == "rental_payment_reversals"
 		})
 		var invalid bool
-		if err := tx.QueryRowContext(ctx, cashBalances+" SELECT EXISTS(SELECT FROM parties WHERE debt<0 OR receivable<0) OR ($2 AND cash<0) FROM balances", ws, newActivity).Scan(&invalid); err != nil {
+		if err := tx.QueryRowContext(ctx, cashBalances+" SELECT EXISTS(SELECT FROM parties WHERE debt<0 OR receivable<0) OR ($2 AND cash<0) OR EXISTS(SELECT FROM customer_deposit_movements WHERE workspace_id=$1 GROUP BY customer_id,currency HAVING sum(delta_minor)<0) FROM balances", ws, newActivity).Scan(&invalid); err != nil {
 			return report, err
 		}
 		if invalid {
 			for i := range planned {
 				p := &planned[i]
 				name := tables[p.table]
-				if p.status == "missing" && (name == "rental_bill_credits" || name == "finance_expenses" || name == "rental_payments" || name == "rental_payment_reversals") {
+				if p.status == "missing" && (name == "customer_deposit_adjustments" || name == "rental_bill_credits" || name == "finance_expenses" || name == "rental_payments" || name == "rental_payment_reversals") {
 					p.status = "conflict"
-					p.reason = "Gabungan transaksi membuat saldo kas, utang atau piutang negatif"
+					p.reason = "Gabungan transaksi membuat saldo kas, deposit, utang atau piutang negatif"
 				}
 			}
 		}

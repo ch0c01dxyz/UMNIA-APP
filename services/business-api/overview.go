@@ -92,9 +92,7 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			result["finance"] = money
 			if active["rental.basic"] {
 				var pending json.RawMessage
-				err = tx.QueryRowContext(ctx, `WITH pending AS (SELECT pp.rental_contract_id,pp.proposed_at,pp.id
- FROM rental_payment_proposals pp WHERE pp.workspace_id=$1 AND NOT EXISTS
- (SELECT FROM rental_payments p WHERE p.workspace_id=pp.workspace_id AND p.proposal_id=pp.id)),
+				err = tx.QueryRowContext(ctx, rentalReceivablesSQL+`,
  reversals AS (SELECT rp.rental_contract_id,rp.proposed_at,rp.id
  FROM rental_payment_reversal_proposals rp WHERE rp.workspace_id=$1 AND NOT EXISTS
  (SELECT FROM rental_payment_reversals r WHERE r.workspace_id=rp.workspace_id AND r.payment_id=rp.payment_id))
@@ -102,7 +100,10 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
  FROM rental_loss_proposals p LEFT JOIN rental_loss_decisions d USING(workspace_id,rental_contract_id,proposal_id)
  LEFT JOIN asset_recoveries a USING(workspace_id,rental_contract_id)
  WHERE p.workspace_id=$1 AND d.approved IS NULL AND a.rental_contract_id IS NULL)
- SELECT json_build_object('losses',(SELECT count(*) FROM losses),
+ SELECT json_build_object('rent_due',(SELECT count(*) FROM bills WHERE matured AND NOT pending),
+ 'rent_soon',(SELECT count(*) FROM bills WHERE NOT matured AND days_past>=-7 AND NOT pending),
+ 'rent_id',(SELECT rental_contract_id FROM bills WHERE NOT pending AND days_past>=-7 ORDER BY ends_at,rental_contract_id LIMIT 1),
+ 'losses',(SELECT count(*) FROM losses),
  'loss_id',(SELECT rental_contract_id FROM losses ORDER BY recorded_at,proposal_id LIMIT 1),
  'count',count(*),'next_id',(SELECT rental_contract_id FROM pending ORDER BY proposed_at,id LIMIT 1),
  'reversals',(SELECT count(*) FROM reversals),

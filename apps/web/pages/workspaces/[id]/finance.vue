@@ -400,6 +400,7 @@ onBeforeUnmount(() => { generation++; request++ })
         <button type="button" class="btn btn-secondary" @click="download">Unduh ringkasan Excel</button>
       </div>
       <p class="muted">Saldo awal ditambah kas masuk, lalu dikurangi kas keluar. Termasuk modal, pinjaman dan koreksi.</p>
+      <RentalReceivables v-if="result.incidents" :workspace="ws" :money="money" :date="date" />
       <FinanceDeposits v-if="month <= currentMonth()" :key="month" :workspace="ws" :month="month" :period="monthName(month)" :money="money" />
       <section v-if="result.incidents" class="card incidents" aria-labelledby="incident-heading">
         <h2 id="incident-heading">Kerusakan dan kehilangan</h2>

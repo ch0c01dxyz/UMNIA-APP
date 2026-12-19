@@ -210,6 +210,9 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	if i := slices.Index(tables, "rental_document_profiles"); i >= 0 && (len(archived) <= i || archived[i].Name != "rental_document_profiles") {
 		tables = slices.Delete(slices.Clone(tables), i, i+1)
 	}
+	if i := slices.Index(tables, "rental_collections"); i >= 0 && (len(archived) <= i || archived[i].Name != "rental_collections") {
+		tables = slices.Delete(slices.Clone(tables), i, i+1)
+	}
 	if len(archived) < len(tables) && tables[len(tables)-1] == "finance_budgets" {
 		tables = tables[:len(tables)-1]
 	}
@@ -298,7 +301,7 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			}
 			planned = append(planned, p)
 		}
-		if name != "parties" && name != "catalog_items" {
+		if name != "parties" && name != "catalog_items" && name != "rental_collections" {
 			for _, r := range current {
 				additions = append(additions, extra{name, r})
 			}
@@ -314,7 +317,9 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	for i := range planned {
 		p := &planned[i]
 		name := tables[p.table]
-		if p.status == "missing" && name != "parties" && name != "catalog_items" {
+		// Contact notes cannot change custody or balances. A restored lower revision
+		// stays historical. Same-revision conflicts were checked above.
+		if p.status == "missing" && name != "parties" && name != "catalog_items" && name != "rental_collections" {
 			for _, id := range refs.identifiers(name, p.row) {
 				if touched[id] {
 					p.status = "conflict"

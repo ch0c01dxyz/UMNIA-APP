@@ -69,7 +69,8 @@
       "rental_loss_proposals",
       "rental_loss_decisions",
       "rental_bill_credits",
-      "rental_document_profiles"
+      "rental_document_profiles",
+      "rental_collections"
     ]
   }
 }

@@ -2047,6 +2047,7 @@ async function resendRevAppr() {
         </section>
 
         <NuxtLink v-if="isOwner && writeReadsReady && fact" :to="`/workspaces/${wsId}/document-profile`">Atur profil dokumen sewa</NuxtLink>
+        <RentalCollections v-if="writeReadsReady && fact?.currency === 'IDR'" :key="['collections', wsId, draftId, subjectId].join(':')" :workspace="wsId" :draft="draftId" />
         <RentalDocuments v-if="writeReadsReady && fact" :key="[wsId, draftId, subjectId].join(':')" :workspace="wsId" :draft="draftId" :period="billingPeriods[fact.billing_period ?? 'day'].label" />
         <section ref="paymentsSection" class="card" aria-labelledby="payments-heading" @focusin="rememberStageFocus">
           <h2 id="payments-heading" ref="paymentsHeading" tabindex="-1">Pembayaran</h2>

@@ -33,21 +33,29 @@ const rentalReceivablesSQL = `WITH totals AS (` + rentalTotalsSQL + `),
  JOIN rental_custody c ON c.workspace_id=f.workspace_id AND c.rental_agreed_price_id=f.id
  WHERE f.workspace_id=$1 AND f.currency='IDR' AND b.total_num>b.active_paid_num)`
 
-const receivablesReportSQL = rentalReceivablesSQL + `, detail AS (
- SELECT b.rental_contract_id,p.display_name,i.name AS item,b.handed_out_at,b.ends_at,b.age_days,b.days_past,b.matured,b.pending,
+const receivablesReportSQL = rentalReceivablesSQL + `, scheduled AS (
+ SELECT b.*,latest.follow_up,latest.promised_on,
+ CASE WHEN NOT b.pending AND least(latest.follow_up,latest.promised_on)<=(now() AT TIME ZONE 'Asia/Jakarta')::date
+ THEN least(latest.follow_up,latest.promised_on) END AS action_date
+ FROM bills b
+ LEFT JOIN LATERAL (SELECT follow_up,promised_on FROM rental_collections
+ WHERE workspace_id=$1 AND rental_contract_id=b.rental_contract_id ORDER BY revision DESC LIMIT 1) latest ON true
+), detail AS (
+ SELECT b.rental_contract_id,p.display_name,i.name AS item,b.handed_out_at,b.ends_at,b.age_days,b.days_past,b.matured,b.pending,b.follow_up,b.promised_on,b.action_date,
  b.total_num::text AS total_minor,b.active_paid_num::text AS paid_minor,b.due::text AS outstanding_minor
- FROM (SELECT * FROM bills ORDER BY ends_at,rental_contract_id LIMIT $2 OFFSET $3) b
+ FROM (SELECT * FROM scheduled ORDER BY action_date,ends_at,rental_contract_id LIMIT $2 OFFSET $3) b
  JOIN parties p ON p.workspace_id=$1 AND p.id=b.customer_id
  JOIN catalog_items i ON i.workspace_id=$1 AND i.id=b.catalog_item_id
 )
- SELECT json_build_object('reported_at',now(),'count',count(*),
+ SELECT json_build_object('reported_at',now(),'today',(now() AT TIME ZONE 'Asia/Jakarta')::date,'count',count(*),
  'outstanding_minor',coalesce(sum(due),0)::text,
  'matured_minor',coalesce(sum(due) FILTER(WHERE matured),0)::text,
  'matured_count',count(*) FILTER(WHERE matured),
  'upcoming_count',count(*) FILTER(WHERE NOT matured AND days_past>=-7),
+ 'action_count',count(action_date),
  'partial_count',count(*) FILTER(WHERE active_paid_num>0),
- 'rows',coalesce((SELECT json_agg(detail ORDER BY ends_at,rental_contract_id) FROM detail),'[]')),
- count(*) FROM bills`
+ 'rows',coalesce((SELECT json_agg(detail ORDER BY action_date,ends_at,rental_contract_id) FROM detail),'[]')),
+ count(*) FROM scheduled`
 
 func (s *server) handleRentalReceivables(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")

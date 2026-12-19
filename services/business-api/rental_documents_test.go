@@ -35,7 +35,19 @@ func TestRentalDocuments(t *testing.T) {
 		t.Fatal(c, p)
 	}
 	id := p["id"].(string)
-	receipt := get(env.mgrToken, 200)["receipts"].([]any)[0].(map[string]any)
+	cleanLateFeeFixture(t, env, ws, "rental_document_profiles")
+	profilePath := "/workspaces/" + ws + "/rental/document-profile"
+	_, profile := doJSON(t, env.srv, "GET", profilePath, owner, nil)
+	profile["note"] = "Dokumen QA"
+	profile["bank"], profile["account"], profile["holder"] = "Bank QA", "001234", "QA"
+	if status, v := doJSON(t, env.srv, "POST", profilePath, owner, profile); status != 200 {
+		t.Fatal(status, v)
+	}
+	docs := get(env.mgrToken, 200)
+	if d := docs["profile"].(map[string]any); d["account"] != nil || d["note"] != "Dokumen QA" || d["revision"] != nil || d["workspace_id"] != nil {
+		t.Fatal(d)
+	}
+	receipt := docs["receipts"].([]any)[0].(map[string]any)
 	if receipt["number"] != "KWT-"+strings.ToUpper(strings.ReplaceAll(id, "-", "")) || receipt["tendered_minor"] != "175000" || receipt["excess_action"] != "deposit" {
 		t.Fatal(receipt)
 	}
@@ -44,7 +56,7 @@ func TestRentalDocuments(t *testing.T) {
 		t.Fatal(c, v)
 	}
 	doc := get(owner, 200)
-	if doc["invoice"] == nil || doc["outstanding_minor"] != "0" || doc["paid_minor"] != "150000" || doc["serial"] == nil {
+	if doc["profile"].(map[string]any)["bank"] != nil || doc["invoice"] == nil || doc["outstanding_minor"] != "0" || doc["paid_minor"] != "150000" || doc["serial"] == nil {
 		t.Fatal(doc)
 	}
 	c, p = proposeReversal(t, env.srv, ws, r.draftID, id, owner, "reverse", map[string]string{"reason": "Correction"})
@@ -54,7 +66,7 @@ func TestRentalDocuments(t *testing.T) {
 	if c, v := approveReversal(t, env.srv, ws, r.draftID, id, p["id"].(string), owner, "undo"); c != 201 {
 		t.Fatal(c, v)
 	}
-	if v := get(owner, 200); v["invoice"] != doc["invoice"] || v["outstanding_minor"] != "150000" || len(v["receipts"].([]any)) != 0 {
+	if v := get(owner, 200); v["profile"].(map[string]any)["account"] != "001234" || v["invoice"] != doc["invoice"] || v["outstanding_minor"] != "150000" || len(v["receipts"].([]any)) != 0 {
 		t.Fatal(v)
 	}
 	revokeEntitlement(t, env.boot, ws, "rental.basic")

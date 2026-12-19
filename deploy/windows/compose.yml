@@ -207,6 +207,7 @@ services:
       - /migrations/036_asset_recoveries.sql
       - /migrations/037_rental_settlements.sql
       - /migrations/038_deposit_payments.sql
+      - /migrations/039_rental_document_profiles.sql
     depends_on:
       postgres-business:
         condition: service_healthy

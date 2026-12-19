@@ -68,7 +68,8 @@
       "asset_recoveries",
       "rental_loss_proposals",
       "rental_loss_decisions",
-      "rental_bill_credits"
+      "rental_bill_credits",
+      "rental_document_profiles"
     ]
   }
 }

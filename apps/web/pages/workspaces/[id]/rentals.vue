@@ -991,6 +991,7 @@ function exportCells(row: DraftRow): string[] {
       <template v-else-if="workspace">
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         <p><NuxtLink v-if="workspace.owner_subject_id === session?.subjectId.value" :to="`/workspaces/${wsId}/rental-settings`">Pengaturan denda</NuxtLink></p>
+        <p><NuxtLink v-if="workspace.owner_subject_id === session?.subjectId.value" :to="`/workspaces/${wsId}/document-profile`">Profil dokumen sewa</NuxtLink></p>
         <p class="small">
           Draf ini tidak mereservasi barang, tidak menjamin ketersediaan, tidak memilih unit fisik, dan tidak mengunci harga.
         </p>

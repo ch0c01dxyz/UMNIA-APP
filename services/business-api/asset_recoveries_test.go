@@ -120,10 +120,10 @@ func TestAssetRecovery(t *testing.T) {
 		// Pre-036 signed rental backups ended at exchanges.
 		var old archiveEnvelope
 		var tables []archiveTable
-		if json.Unmarshal(snap, &old) != nil || json.Unmarshal(old.Snapshot, &tables) != nil || tables[len(tables)-4].Name != "asset_recoveries" {
+		if json.Unmarshal(snap, &old) != nil || json.Unmarshal(old.Snapshot, &tables) != nil || tables[len(tables)-5].Name != "asset_recoveries" {
 			t.Fatal("archive")
 		}
-		old.Snapshot, _ = json.Marshal(tables[:len(tables)-4])
+		old.Snapshot, _ = json.Marshal(tables[:len(tables)-5])
 		old.Signature = archiveSignature(make([]byte, 32), old)
 		legacy, _ := json.Marshal(old)
 		call(ws, "rental.basic", "preview", env.ownerToken, "", legacy, 200)

@@ -2,11 +2,14 @@
 import { apiFetch, ApiError } from '~/lib/api'
 import { formatRateAmount } from '~/lib/billingPeriod'
 
+import type { DocumentProfile } from '~/lib/documentProfile'
+
 type Receipt = {
   number: string, approved_at: string, amount_minor: string, method: 'cash' | 'transfer' | 'deposit',
   tendered_minor: string, excess_action: 'deposit' | 'change' | null
 }
 type Documents = {
+  profile: Partial<DocumentProfile> | null,
   business: string, customer: string, item: string, sku: string, serial: string | null,
   starts_at: string, ends_at: string, handed_out_at: string | null, invoice: string | null,
   units: number, rate_minor: string, currency: string, rental_minor: string, late_minor: string,
@@ -17,6 +20,7 @@ const props = defineProps<{ workspace: string, draft: string, period: string }>(
 const path = `/api/workspaces/${props.workspace}/rental/contracts/${props.draft}/documents`
 const session = useNuxtApp().$session
 const report = ref<Documents>()
+const profile = computed(() => report.value?.profile)
 const number = ref('')
 const busy = ref(false)
 const printing = ref(false)
@@ -55,6 +59,7 @@ async function load(print = false) {
     }
     printing.value = true
     await nextTick()
+    await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.printing-rental img'), img => img.decode()))
     if (active) window.print()
   } catch (e) {
     report.value = undefined
@@ -88,9 +93,12 @@ async function load(print = false) {
         <Teleport to="body" :disabled="!printing">
           <article class="rental-paper" :class="{ 'printing-rental': printing }">
             <header>
+              <img v-if="profile?.logo" :src="'data:image/png;base64,' + profile.logo" alt="Logo Usaha">
               <div><small>UMNIA · PERSEWAAN</small><h3>{{ report.business }}</h3></div>
               <strong>{{ receipt ? 'Kuitansi pembayaran' : 'Invoice sewa' }}</strong>
             </header>
+            <p v-if="profile?.address" class="multiline">{{ profile.address }}</p>
+            <p v-if="profile?.whatsapp">WhatsApp {{ profile.whatsapp }}</p>
             <p class="identifier">{{ number }}</p>
             <dl>
               <div><dt>Pelanggan</dt><dd>{{ report.customer }}</dd></div>
@@ -120,6 +128,12 @@ async function load(print = false) {
               </dl>
             </template>
             <p v-if="receipt && report.invoice" class="identifier">Invoice terkait · {{ report.invoice }}</p>
+            <p v-if="!receipt && profile?.bank && report.outstanding_minor !== '0'">Transfer ke {{ profile.bank }} · {{ profile.account }} atas nama {{ profile.holder }}</p>
+            <p v-if="profile?.note" class="multiline">{{ profile.note }}</p>
+            <div v-if="profile?.signer" class="signature">
+              <img v-if="profile.signature" :src="'data:image/png;base64,' + profile.signature" alt="Tanda tangan">
+              <strong>{{ profile.signer }}</strong>
+            </div>
           </article>
         </Teleport>
         <p class="muted">Untuk mengunduh PDF, pilih “Simpan sebagai PDF” di jendela cetak. Nonaktifkan header dan footer browser agar alamat halaman tidak ikut tercetak.</p>
@@ -143,6 +157,10 @@ async function load(print = false) {
 .rental-paper dl div { display:flex; gap:.5rem 1rem; flex-wrap:wrap; justify-content:space-between; margin:.45rem 0; break-inside:avoid }
 .rental-paper dd { margin:0; font-weight:600 }
 .rental-paper .total { font-size:1.1rem; font-weight:700; padding-top:.6rem; border-top:1px solid var(--line) }
+.rental-paper img { display:block; max-width:min(100%, 9rem); max-height:4rem; object-fit:contain }
+.multiline { white-space:pre-line; margin-top:.75rem }
+.signature { margin-top:1rem; break-inside:avoid; text-align:right }
+.signature img { margin-left:auto }
 @media print {
   :global(body:has(.documents .rental-paper):not(:has(> .printing-rental)) > *) { display:none !important }
   :global(body:has(.documents .rental-paper):not(:has(> .printing-rental))::before) {

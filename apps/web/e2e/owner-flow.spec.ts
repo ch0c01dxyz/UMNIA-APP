@@ -8015,6 +8015,17 @@ test('pengingat invoice memeriksa ulang pembayaran sebelum menyalin', async ({ p
   await expect(preview).toHaveValue(/Sisa pembayaran Rp 180\.000,00/)
   await docs.getByLabel('Pilih dokumen').selectOption({ index: 1 })
   await expect(copy).toHaveCount(0)
+  await gotoAuthed(page, `/workspaces/${ws}/customers`, email)
+  await page.locator('a[href*="/customer-profile/"]').first().click()
+  const overview = page.getByRole('region', { name: 'Ringkasan pelanggan' })
+  await expect(overview.getByText('Rp 180.000,00', { exact: true })).toBeVisible()
+  const sections = page.getByRole('navigation', { name: 'Bagian profil pelanggan' })
+  await sections.getByText('Pembayaran').click()
+  await expect(page.getByRole('table').getByText('Rp 120.000,00')).toBeVisible()
+  await sections.getByText('Penagihan').click()
+  await expect(page.getByRole('table').getByText('Catatan internal QA')).toBeVisible()
+  await sections.getByText('Deposit').click()
+  await expect(page.getByText('Belum ada perubahan saldo deposit.')).toBeVisible()
 })
 
 test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ page, context }) => {

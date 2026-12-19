@@ -3,7 +3,7 @@ import { depositKinds as kinds } from '~/lib/depositKinds'
 import { apiFetch } from '~/lib/api'
 import { formatRateAmount } from '~/lib/billingPeriod'
 
-const props = defineProps<{ workspace: string, customer: string, name: string }>()
+const props = defineProps<{ workspace: string, customer: string, name: string, embedded?: boolean, allowPaymentLinks?: boolean }>()
 defineEmits<{ close: [] }>()
 const session = useNuxtApp().$session
 type Movement = { position: number, kind: keyof typeof kinds, at_time: string, delta_minor: string, rental_contract_id: string | null, reason: string | null }
@@ -27,8 +27,8 @@ async function load(start: number) {
   finally { busy.value = false }
 }
 onMounted(() => {
-  heading.value?.focus()
-  heading.value?.scrollIntoView({ block: 'center' })
+  if (!props.embedded) heading.value?.focus()
+  if (!props.embedded) heading.value?.scrollIntoView({ block: 'center' })
   load(0)
 })
 </script>
@@ -37,7 +37,7 @@ onMounted(() => {
   <section class="card" aria-labelledby="deposit-heading" :aria-busy="busy">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 id="deposit-heading" ref="heading" tabindex="-1" class="break-words">Riwayat deposit · {{ name }}</h3>
-      <button class="btn btn-secondary" type="button" @click="$emit('close')">Tutup riwayat</button>
+      <button v-if="!embedded" class="btn btn-secondary" type="button" @click="$emit('close')">Tutup riwayat</button>
     </div>
     <p v-if="error" role="alert">Riwayat gagal dimuat. Coba muat ulang.</p>
     <p v-if="busy" role="status">Memuat riwayat deposit…</p>
@@ -47,8 +47,8 @@ onMounted(() => {
         <tr v-for="row in report.items" :key="row.position">
           <td data-label="Waktu (WIB)">{{ date.format(new Date(row.at_time)) }}</td>
           <td data-label="Keterangan">
-            <NuxtLink v-if="row.rental_contract_id" :to="`/workspaces/${workspace}/rental-payments/${row.rental_contract_id}`">{{ kinds[row.kind] }}</NuxtLink>
-            <span v-else>{{ kinds[row.kind] }} · {{ row.reason }}</span>
+            <NuxtLink v-if="row.rental_contract_id && (!embedded || allowPaymentLinks)" :to="`/workspaces/${workspace}/rental-payments/${row.rental_contract_id}`">{{ kinds[row.kind] }}</NuxtLink>
+            <span v-else>{{ kinds[row.kind] }}{{ row.reason ? " · " + row.reason : "" }}</span>
           </td>
           <td data-label="Perubahan saldo" class="tabular-nums">{{ row.delta_minor.startsWith('-') ? '−' : '+' }}{{ formatRateAmount(row.delta_minor.replace(/^-/, ''), 'IDR') }}</td>
         </tr>

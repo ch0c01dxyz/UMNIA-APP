@@ -489,7 +489,7 @@ async function resendCreate() {
               <button type="button" class="btn btn-secondary" :disabled="exporting || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
             </template>
             <tr v-for="c in items" :key="c.id">
-              <td data-label="Nama pelanggan" class="record-name">{{ c.display_name }}</td>
+              <td data-label="Nama pelanggan" class="record-name"><NuxtLink :to="`/workspaces/${wsId}/customer-profile/${c.id}`">{{ c.display_name }}</NuxtLink></td>
               <td data-label="Saldo deposit" class="deposit-value">
                 <div class="deposit-cell">
                   <strong>{{ formatDeposit(c.deposit_minor) }}</strong>

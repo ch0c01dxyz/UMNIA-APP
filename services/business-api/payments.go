@@ -122,7 +122,7 @@ type paymentFact struct {
 	Currency                                 string
 }
 
-const rentalTotalsSQL = `SELECT f.id, f.rental_contract_id, f.total_minor, f.currency,
+const rentalTotalsBase = `SELECT f.id, f.rental_contract_id, f.total_minor, f.currency,
                 COALESCE(d.amount_minor,0) AS damage, COALESCE(x.offset_minor,0) AS exchange_offset,
                 COALESCE(l.amount_minor,0) AS late, COALESCE(a.loss,0) AS loss,
                 COALESCE(a.reduction,0) AS reduction, COALESCE(a.deposit,0) AS credited,
@@ -145,8 +145,10 @@ const rentalTotalsSQL = `SELECT f.id, f.rental_contract_id, f.total_minor, f.cur
              LEFT JOIN rental_bill_adjustments a ON a.workspace_id=f.workspace_id AND a.rental_contract_id=f.rental_contract_id
              LEFT JOIN rental_payments p
 				ON p.workspace_id = f.workspace_id AND p.rental_contract_id = f.rental_contract_id
-			 WHERE f.workspace_id = $1
-			 GROUP BY a.loss,a.reduction,a.deposit,l.amount_minor,x.offset_minor,d.amount_minor,f.id, f.currency, f.total_minor`
+			 WHERE f.workspace_id = $1`
+
+const rentalTotalsGroup = ` GROUP BY a.loss,a.reduction,a.deposit,l.amount_minor,x.offset_minor,d.amount_minor,f.id, f.currency, f.total_minor`
+const rentalTotalsSQL = rentalTotalsBase + rentalTotalsGroup
 
 // readPaymentTotals membaca fakta + paid/outstanding aktif dalam
 // numeric (SQL), plus flag over-cap. Paid adalah jumlah pembayaran

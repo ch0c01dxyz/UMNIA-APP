@@ -27,7 +27,11 @@ const maxMasterDataBodyBytes = 16 << 10
 // Parser auth yang sudah ada (decodeJSON) tidak diubah; pembatasan ini
 // hanya untuk endpoint master data.
 func decodeStrictJSON(w http.ResponseWriter, r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMasterDataBodyBytes))
+	return decodeBoundedJSON(w, r, v, maxMasterDataBodyBytes)
+}
+
+func decodeBoundedJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return err

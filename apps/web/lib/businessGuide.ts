@@ -184,6 +184,7 @@ export const guides: Guide[] = [
     ],
     check: 'Gunakan Ringkasan pembayaran untuk melihat total per mata uang. Usulan menunggu persetujuan belum berarti pembayaran tercatat.',
     endpoints: [
+      ['GET / POST rental/document-profile','Pemilik membuka Persewaan → Profil dokumen sewa. Isi kontak, logo, rekening, catatan atau tanda tangan lalu simpan. Semua opsional. Kirim seluruh isian beserta revision dari GET. Gunakan teks kosong untuk menghapus isian dan PNG dalam Base64 tanpa awalan untuk gambar (maksimal 512 × 512 piksel dan 128 KB per gambar). Jika mendapat 409, muat ulang dan periksa perubahan. Cetak ulang memakai profil terbaru.'],
       ['GET rental/contracts/{draft_id}/documents','Pemilik atau petugas yang dapat mengelola data membuka Pembayaran → Lihat invoice dan kuitansi. Persewaan dan Keuangan harus aktif. Pilih invoice setelah barang diserahkan atau kuitansi untuk pembayaran yang disetujui. Pilih Cetak atau simpan PDF lalu tujuan printer atau Simpan sebagai PDF. Matikan header dan footer browser agar alamat halaman tidak ikut tercetak.'],
       ['GET rental/contracts/{draft_id}/payments','Baca riwayat, usulan dan sisa tagihan.'],
       ['POST rental/contracts/{draft_id}/payment-proposals','Kirim amount_minor, currency, method dan reference. Cantumkan tendered_minor serta excess_action berupa change atau deposit untuk kelebihan bayar.'],

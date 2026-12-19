@@ -207,6 +207,9 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	if i := slices.Index(tables, "rental_loss_proposals"); i >= 0 && (len(archived) <= i || archived[i].Name != "rental_loss_proposals") {
 		tables = slices.Delete(slices.Clone(tables), i, i+3)
 	}
+	if i := slices.Index(tables, "rental_document_profiles"); i >= 0 && (len(archived) <= i || archived[i].Name != "rental_document_profiles") {
+		tables = slices.Delete(slices.Clone(tables), i, i+1)
+	}
 	if len(archived) < len(tables) && tables[len(tables)-1] == "finance_budgets" {
 		tables = tables[:len(tables)-1]
 	}

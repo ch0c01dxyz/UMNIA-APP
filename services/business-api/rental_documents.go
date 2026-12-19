@@ -36,6 +36,9 @@ func (s *server) handleRentalDocuments(w http.ResponseWriter, r *http.Request) {
 	var report json.RawMessage
 	err := tx.QueryRowContext(ctx, `WITH bill AS (`+rentalTotalsSQL+`)
  SELECT json_build_object(
+ 'profile',(to_jsonb(profile)-'workspace_id'-'revision') -
+   CASE WHEN c.handed_out_at IS NOT NULL AND b.total_num>b.active_paid_num
+   THEN ARRAY[]::text[] ELSE ARRAY['bank','account','holder'] END,
  'business',w.name,'customer',p.display_name,'item',i.name,'sku',i.sku,
  'starts_at',f.starts_at,'ends_at',f.ends_at,'currency',f.currency,'units',f.units,'rate_minor',f.amount_minor::text,
  'invoice',CASE WHEN c.handed_out_at IS NOT NULL THEN 'INV-'||upper(replace(f.id::text,'-','')) END,
@@ -53,6 +56,7 @@ func (s *server) handleRentalDocuments(w http.ResponseWriter, r *http.Request) {
  (SELECT FROM rental_payment_reversals r WHERE r.workspace_id=pay.workspace_id AND r.payment_id=pay.id)),'[]'))
  FROM bill b JOIN rental_agreed_prices f ON f.id=b.id
  JOIN workspaces w ON w.id=f.workspace_id
+ LEFT JOIN rental_document_profiles profile ON profile.workspace_id=f.workspace_id
  JOIN parties p ON p.workspace_id=f.workspace_id AND p.id=f.customer_id
  JOIN catalog_items i ON i.workspace_id=f.workspace_id AND i.id=f.catalog_item_id
  LEFT JOIN rental_custody c ON c.workspace_id=f.workspace_id AND c.rental_agreed_price_id=f.id

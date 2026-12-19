@@ -18,6 +18,7 @@ const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid',
 const AI_CHAT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true }
 const AI_EXAMPLES: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'simulation-examples'], noStore: true }
 const BACKUP_EXPORT: Route = { method: 'POST', segments: ['workspaces','uuid','backup','module','export'], noStore: true }
+const SAVE_PROFILE: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'document-profile'], noStore: true }
 const BACKUP_PREVIEW: Route = { method: 'POST', segments: ['workspaces','uuid','backup','module','preview'], noStore: true }
 const BACKUP_RESTORE: Route = { method: 'POST', segments: ['workspaces','uuid','backup','module','restore'], noStore: true }
 const ALLOWLIST: Route[] = [
@@ -81,6 +82,8 @@ const ALLOWLIST: Route[] = [
   { method: 'GET', segments: ['workspaces', 'uuid', 'catalog', 'items', 'uuid', 'prices'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'catalog', 'items', 'uuid', 'prices'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'late-fee-settings'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'document-profile'], noStore: true },
+  SAVE_PROFILE,
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'late-fee-settings'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts'] },
@@ -252,7 +255,7 @@ export default defineEventHandler(async (event) => {
   let body: Buffer | undefined
   if (method === 'POST' || method === 'PUT') {
     const backupUpload = matched === BACKUP_PREVIEW || matched === BACKUP_RESTORE
-    const read = await readBodyBounded(event.node.req, backupUpload ? MAX_BACKUP_BYTES : MAX_BODY)
+    const read = await readBodyBounded(event.node.req, backupUpload ? MAX_BACKUP_BYTES : matched === SAVE_PROFILE ? 384 * 1024 : MAX_BODY)
     if (read.tooLarge) {
       setResponseHeader(event, 'Connection', 'close')
       if (backupUpload) return fail(event, 413, 'Ukuran cadangan maksimal 8 MiB.')

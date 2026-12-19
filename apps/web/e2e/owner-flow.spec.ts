@@ -7964,6 +7964,48 @@ test('Inventory Basic pilot records, retries, and reverses whole stock', async (
   }
 })
 
+test('pengingat invoice memeriksa ulang pembayaran sebelum menyalin', async ({ page, context }) => {
+  const { ws, email, token, asset, draft } = await seedCustodyReady(page, 'reminder')
+  grantFinance(ws)
+  const activation = await page.request.post(`/api/workspaces/${ws}/modules/finance.basic/activate`, {
+    headers: { Authorization: `Bearer ${token}` }, data: { version: '0.1.0' }
+  })
+  expect(activation.status()).toBe(200)
+  const hold = await createHold(page, ws, draft.id, email, randomUUID(), asset.id)
+  expect(hold.status).toBe(201)
+  const hand = await handoverCustody(page, ws, draft.id, email, randomUUID(), asset.id, hold.body.id)
+  expect(hand.status).toBe(201)
+  await gotoAuthed(page, `/workspaces/${ws}/rental-payments/${draft.id}`, email)
+  const docs = page.getByRole('region', { name: 'Dokumen sewa' })
+  await docs.getByText('Lihat invoice dan kuitansi').click()
+  await docs.getByText('Pengingat pembayaran', { exact: true }).click()
+  const preview = docs.getByLabel('Pratinjau pesan')
+  await expect(preview).toHaveValue(/Sisa pembayaran Rp 300\.000,00\nJatuh tempo .* WIB/)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const copy = docs.getByRole('button', { name: 'Salin pengingat' })
+  await copy.click()
+  await expect(docs.getByText(/Pesan disalin/)).toBeVisible()
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied.replace(/\r\n/g, '\n')).toEqual(await preview.inputValue())
+
+  const pending = await proposePayment(page, ws, draft.id, email, randomUUID(), {
+    amount_minor: '120000', currency: 'IDR', method: 'transfer'
+  })
+  expect(pending.status).toBe(201)
+  await page.evaluate(() => navigator.clipboard.writeText('QA'))
+  await copy.click()
+  await expect(docs.getByText(/Pesan tidak disalin/)).toBeVisible()
+  await expect(copy).toHaveCount(0)
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('QA')
+  const paid = await approvePayment(page, ws, draft.id, pending.body.id, email, randomUUID())
+  expect(paid.status).toBe(201)
+  await docs.getByText('Muat ulang dokumen').click()
+  await docs.getByText('Pengingat pembayaran', { exact: true }).click()
+  await expect(preview).toHaveValue(/Sisa pembayaran Rp 180\.000,00/)
+  await docs.getByLabel('Pilih dokumen').selectOption({ index: 1 })
+  await expect(copy).toHaveCount(0)
+})
+
 test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ page, context }) => {
   const { ws, email, token, asset, draft } = await seedCustodyReady(page, 'components')
   const headers = { Authorization: `Bearer ${token}` }

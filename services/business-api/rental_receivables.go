@@ -7,6 +7,14 @@ import (
 	"strings"
 )
 
+// Use the same actionable proposals for invoices, the dashboard and collections.
+// pp is the proposal, b the totals and f the agreed rental price.
+const pendingPaymentCondition = `pp.currency=b.currency
+ AND pp.amount_minor<=b.total_num-b.active_paid_num
+ AND (pp.tendered_minor IS NULL OR pp.amount_minor=b.total_num-b.active_paid_num)
+ AND (pp.method<>'deposit' OR pp.amount_minor<=app.customer_deposit_balance(f.workspace_id,f.customer_id,f.currency))
+ AND NOT EXISTS (SELECT FROM rental_payments p WHERE p.workspace_id=pp.workspace_id AND p.proposal_id=pp.id)`
+
 // Only handed-over rentals are collectible. Physical return does not settle a bill.
 // The agreed instant determines lateness, WIB calendar dates determine age.
 const rentalReceivablesSQL = `WITH totals AS (` + rentalTotalsSQL + `),
@@ -14,11 +22,7 @@ const rentalReceivablesSQL = `WITH totals AS (` + rentalTotalsSQL + `),
  SELECT pp.rental_contract_id,pp.proposed_at,pp.id
  FROM rental_payment_proposals pp JOIN totals b ON b.id=pp.rental_agreed_price_id
  JOIN rental_agreed_prices f ON f.id=b.id AND f.workspace_id=pp.workspace_id
- WHERE pp.workspace_id=$1 AND pp.currency=b.currency
- AND pp.amount_minor<=b.total_num-b.active_paid_num
- AND (pp.tendered_minor IS NULL OR pp.amount_minor=b.total_num-b.active_paid_num)
- AND (pp.method<>'deposit' OR pp.amount_minor<=app.customer_deposit_balance(f.workspace_id,f.customer_id,f.currency))
- AND NOT EXISTS (SELECT FROM rental_payments p WHERE p.workspace_id=pp.workspace_id AND p.proposal_id=pp.id)
+ WHERE pp.workspace_id=$1 AND ` + pendingPaymentCondition + `
  ), bills AS (SELECT f.rental_contract_id,f.customer_id,f.catalog_item_id,
  c.handed_out_at,f.ends_at,b.total_num,b.active_paid_num,b.total_num-b.active_paid_num AS due,
  f.ends_at<=now() AS matured,

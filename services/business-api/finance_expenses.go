@@ -224,14 +224,22 @@ func (s *server) handleExpense(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]string{"id": id})
 }
 
-// Apply corrections in their posting month. Earlier reports keep their original amounts.
-func (s *server) handleFinanceResults(w http.ResponseWriter, r *http.Request) {
+func financePeriod(w http.ResponseWriter, r *http.Request) (string, int, bool) {
 	q := r.URL.Query()
 	month := q.Get("month")
 	page, err := strconv.Atoi(q.Get("page"))
 	_, dateErr := time.Parse("2006-01", month)
 	if err != nil || dateErr != nil || month[:4] == "0000" || page < 1 || page > 1000000 || r.URL.RawQuery != "month="+month+"&page="+strconv.Itoa(page) {
 		writeError(w, 400, "Pilih bulan dan halaman yang valid.")
+		return "", 0, false
+	}
+	return month, page, true
+}
+
+// Apply corrections in their posting month. Earlier reports keep their original amounts.
+func (s *server) handleFinanceResults(w http.ResponseWriter, r *http.Request) {
+	month, page, ok := financePeriod(w, r)
+	if !ok {
 		return
 	}
 	tx, ws, _ := s.expenseTx(w, r)

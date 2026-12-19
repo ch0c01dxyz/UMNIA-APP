@@ -194,6 +194,7 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals", srv.authMiddleware(srv.handleProposeReversal))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals/{proposal_id}/approvals", srv.authMiddleware(srv.handleApproveReversal))
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/payments", srv.authMiddleware(srv.handleGetPayments))
+	mux.HandleFunc("GET /workspaces/{id}/rental/contracts/{draft_id}/documents", srv.authMiddleware(srv.handleRentalDocuments))
 	mux.HandleFunc("GET /workspaces/{id}/simulation-snapshot/{module}", srv.authMiddleware(srv.handleSimulationSnapshot))
 	mux.HandleFunc("POST /workspaces/{id}/finance/budgets", srv.authMiddleware(srv.handleFinanceBudget))
 	mux.HandleFunc("POST /workspaces/{id}/finance/expenses", srv.authMiddleware(srv.handleExpense))

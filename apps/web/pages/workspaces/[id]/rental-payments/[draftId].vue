@@ -1982,9 +1982,8 @@ async function resendRevAppr() {
           <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rentals`">Kembali ke Draf sewa</NuxtLink>
         </p>
         <p class="small">
-          Pembayaran di sini hanya mencatat pembayaran yang disetujui untuk draf ini. Ini bukan pengembalian uang,
-          bukan pendapatan, bukan invoice, dan tidak mengubah status draf. Pembalikan membatalkan catatan
-          pembayaran (bukan pengembalian uang).
+          Invoice tersedia setelah serah terima barang. Setiap pembayaran yang disetujui memiliki kuitansi.
+          Pembatalan mengoreksi catatan pembayaran tanpa mengembalikan uang tunai.
         </p>
 
         <section class="card" aria-labelledby="draft-heading">
@@ -2047,6 +2046,7 @@ async function resendRevAppr() {
           </div>
         </section>
 
+        <RentalDocuments v-if="writeReadsReady && fact" :key="[wsId, draftId, subjectId].join(':')" :workspace="wsId" :draft="draftId" :period="billingPeriods[fact.billing_period ?? 'day'].label" />
         <section ref="paymentsSection" class="card" aria-labelledby="payments-heading" @focusin="rememberStageFocus">
           <h2 id="payments-heading" ref="paymentsHeading" tabindex="-1">Pembayaran</h2>
           <div role="status" aria-atomic="true">

@@ -106,6 +106,7 @@ const ALLOWLIST: Route[] = [
   // Pembayaran (F2-UI-07): baca riwayat + 4 tulis (usulan/setujui
   // pembayaran, usulan/setujui pembalikan catatan); tanpa query.
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'payments'] },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'documents'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'payment-proposals'] },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'payment-proposals', 'uuid', 'approvals'] },
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'contracts', 'uuid', 'payments', 'uuid', 'reversal-proposals'] },

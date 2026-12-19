@@ -82,12 +82,12 @@ async function upload(event: Event, key: keyof typeof images) {
 </script>
 
 <template>
-  <section class="profile grid gap-5">
+  <main id="konten" class="page profile grid gap-5">
     <NuxtLink :to="root + '/rentals'">← Kembali ke Persewaan</NuxtLink>
     <h1>Profil dokumen sewa</h1>
     <p>Nama Usaha mengikuti data utama. Semua isian di sini opsional. Invoice dan kuitansi yang dicetak ulang memakai profil terbaru.</p>
     <form v-if="profile" @submit.prevent="request(true)" @input="saved = false">
-      <fieldset class="grid gap-5 lg:grid-cols-2" :disabled="busy">
+      <fieldset class="grid gap-5" :disabled="busy">
         <section class="card grid content-start gap-4">
           <h2>Kontak Usaha</h2>
           <label class="field">Alamat<textarea v-model="profile.address" rows="3" maxlength="300" /></label>
@@ -116,12 +116,16 @@ async function upload(event: Event, key: keyof typeof images) {
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="busy || saved" role="status">{{ busy ? 'Memproses profil…' : 'Profil dokumen tersimpan.' }}</p>
-  </section>
+  </main>
 </template>
 
 <style scoped>
 .profile { width:min(100%, 66rem); margin-inline:auto }
 .profile :is(fieldset,section,div,label,input,textarea) { min-width:0; max-width:100% }
-.profile :is(input,textarea) { width:100% }
+.profile fieldset { grid-template-columns: minmax(0, 1fr) }
+@media (min-width: 64rem) { .profile fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+.profile .field { margin:0; font-weight:600 }
+.profile :is(input,textarea) { width:100%; margin-top:.35rem; font-weight:400 }
+.profile input::file-selector-button { padding:.65rem; border:1px solid var(--line); background:var(--wash); color:var(--link); border-radius:.55rem; cursor:pointer }
 .profile img { max-width:min(100%, 10rem); max-height:5rem; background:white; border-radius:.5rem }
 </style>

@@ -198,6 +198,8 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{id}/finance/budgets", srv.authMiddleware(srv.handleFinanceBudget))
 	mux.HandleFunc("POST /workspaces/{id}/finance/expenses", srv.authMiddleware(srv.handleExpense))
 	mux.HandleFunc("GET /workspaces/{id}/finance/results", srv.authMiddleware(srv.handleFinanceResults))
+	mux.HandleFunc("GET /workspaces/{id}/finance/deposits", srv.authMiddleware(srv.handleFinanceDeposits))
+	mux.HandleFunc("GET /workspaces/{id}/finance/deposits/export", srv.authMiddleware(srv.handleFinanceDeposits))
 	mux.HandleFunc("GET /workspaces/{id}/finance/summary", srv.authMiddleware(srv.handleGetFinanceSummary))
 	mux.HandleFunc("POST /workspaces/{id}/invites", srv.authMiddleware(srv.handleCreateInvite))
 	mux.HandleFunc("POST /invites/accept", srv.authMiddleware(srv.handleAcceptInvite))

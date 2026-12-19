@@ -310,7 +310,7 @@ onBeforeUnmount(() => { generation++; request++ })
       <div><p class="kicker">Keuangan Sederhana</p><h1>Laba rugi &amp; pengeluaran</h1></div>
       <label>Bulan laporan<input v-model.lazy="month" type="month" required :disabled="editingBudget || saving || review || !!target" @change="notice = ''; load()"></label>
     </header>
-    <p class="muted">Pembayaran sewa yang dikonfirmasi dikurangi pengeluaran tercatat, dalam rupiah. Kembalian, deposit dan tagihan yang belum dibayar tidak dihitung. Koreksi masuk pada bulan pencatatan (WIB).</p>
+    <p class="muted">Pembayaran sewa yang dikonfirmasi dikurangi pengeluaran tercatat, dalam rupiah. Kembalian, saldo deposit yang belum dipakai, dan tagihan yang belum dibayar tidak dihitung. Koreksi masuk pada bulan pencatatan (WIB).</p>
     <p v-if="loading" role="status">Memuat laporan…</p>
     <p v-if="notice" class="ok" role="status">{{ notice }}</p>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
@@ -400,6 +400,7 @@ onBeforeUnmount(() => { generation++; request++ })
         <button type="button" class="btn btn-secondary" @click="download">Unduh ringkasan Excel</button>
       </div>
       <p class="muted">Saldo awal ditambah kas masuk, lalu dikurangi kas keluar. Termasuk modal, pinjaman dan koreksi.</p>
+      <FinanceDeposits v-if="month <= currentMonth()" :key="month" :workspace="ws" :month="month" :period="monthName(month)" :money="money" />
       <section v-if="result.incidents" class="card incidents" aria-labelledby="incident-heading">
         <h2 id="incident-heading">Kerusakan dan kehilangan</h2>
         <p v-if="!result.incidents.damaged && !result.incidents.lost && result.incidents.damage_billed_minor === '0'">Tidak ada barang rusak, barang hilang, atau denda kerusakan yang dicatat bulan ini.</p>

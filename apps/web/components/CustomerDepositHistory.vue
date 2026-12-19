@@ -1,15 +1,11 @@
 <script setup lang="ts">
+import { depositKinds as kinds } from '~/lib/depositKinds'
 import { apiFetch } from '~/lib/api'
 import { formatRateAmount } from '~/lib/billingPeriod'
 
 const props = defineProps<{ workspace: string, customer: string, name: string }>()
 defineEmits<{ close: [] }>()
 const session = useNuxtApp().$session
-const kinds = {
-  payment: 'Pembayaran sewa', payment_reversed: 'Pembayaran sewa dibatalkan',
-  excess: 'Kelebihan pembayaran', excess_reversed: 'Kelebihan pembayaran dibatalkan',
-  exchange: 'Tukar barang', found: 'Barang ditemukan', adjustment: 'Koreksi saldo'
-}
 type Movement = { position: number, kind: keyof typeof kinds, at_time: string, delta_minor: string, rental_contract_id: string | null, reason: string | null }
 type Report = { balance_minor: string, items: Movement[], has_more: boolean }
 const heading = ref<HTMLElement>()
@@ -47,7 +43,7 @@ onMounted(() => {
     <p v-if="busy" role="status">Memuat riwayat deposit…</p>
     <template v-else-if="report && !error">
       <p>Saldo saat ini <strong>{{ formatRateAmount(report.balance_minor, 'IDR') }}</strong></p>
-      <WorkspaceDataTable v-if="report.items.length" directory caption="Mutasi deposit terbaru" :headers="['Waktu (WIB)', 'Keterangan', 'Perubahan saldo']">
+      <WorkspaceDataTable v-if="report.items.length" directory caption="Mutasi deposit terbaru dari semua bulan" :headers="['Waktu (WIB)', 'Keterangan', 'Perubahan saldo']">
         <tr v-for="row in report.items" :key="row.position">
           <td data-label="Waktu (WIB)">{{ date.format(new Date(row.at_time)) }}</td>
           <td data-label="Keterangan">

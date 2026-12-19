@@ -33,6 +33,16 @@ func TestRentalReceivables(t *testing.T) {
 	if c, v := handover(t, env.srv, ws, r.draftID, owner, "out", handoverBody(r.assetID, r.holdID)); c != 201 {
 		t.Fatal(c, v)
 	}
+	checkInvoice := func(pending bool, balance string) {
+		t.Helper()
+		for _, token := range []string{owner, env.mgrToken} {
+			c, v := doJSON(t, env.srv, "GET", "/workspaces/"+ws+"/rental/contracts/"+r.draftID+"/documents", token, nil)
+			if c != 200 || v["payment_pending"] != pending || v["outstanding_minor"] != balance || v["invoice"] == nil {
+				t.Fatal(c, v)
+			}
+		}
+	}
+	checkInvoice(false, "150000")
 	if v := report(); v["outstanding_minor"] != "150000" || v["upcoming_count"] != float64(1) {
 		t.Fatal(v)
 	}
@@ -46,6 +56,7 @@ func TestRentalReceivables(t *testing.T) {
 	if v := report(); v["outstanding_minor"] != "150000" || v["rows"].([]any)[0].(map[string]any)["pending"] != true {
 		t.Fatal(v)
 	}
+	checkInvoice(true, "150000")
 	if v := overview(t, env, owner)["pending"].(map[string]any); v["rent_id"] != nil {
 		t.Fatal(v)
 	}
@@ -58,6 +69,7 @@ func TestRentalReceivables(t *testing.T) {
 	if v := report(); v["matured_minor"] != "0" || v["outstanding_minor"] != "30000" || v["partial_count"] != float64(1) {
 		t.Fatal(v)
 	}
+	checkInvoice(false, "30000") // The previous full-price proposal is now too large.
 	waitUntil(t, env.boot, r.ends)
 	v := read(owner, "/export?page=1", 200)
 	if v["rows"].([]any)[0].(map[string]any)["pending"] != false || v["matured_minor"] != "30000" || v["rows"].([]any)[0].(map[string]any)["paid_minor"] != "120000" {
@@ -70,9 +82,11 @@ func TestRentalReceivables(t *testing.T) {
 	if c != 201 {
 		t.Fatal(c, p)
 	}
+	checkInvoice(true, "30000")
 	if c, v := approvePayment(t, env.srv, ws, r.draftID, p["id"].(string), owner, "balance-ok"); c != 201 {
 		t.Fatal(c, v)
 	}
+	checkInvoice(false, "0")
 	if v := report(); v["count"] != float64(0) || v["outstanding_minor"] != "0" {
 		t.Fatal(v)
 	}

@@ -46,6 +46,9 @@ func (s *server) handleRentalDocuments(w http.ResponseWriter, r *http.Request) {
  'rental_minor',b.total_minor::text,'damage_minor',b.damage::text,'late_minor',b.late::text,'loss_minor',b.loss::text,
  'exchange_minor',b.exchange_offset::text,'reduction_minor',b.reduction::text,'credited_minor',b.credited::text,
  'total_minor',b.total_num::text,'paid_minor',b.active_paid_num::text,'outstanding_minor',(b.total_num-b.active_paid_num)::text,
+ 'payment_pending',EXISTS(SELECT FROM rental_payment_proposals pp
+ WHERE pp.workspace_id=f.workspace_id AND pp.rental_agreed_price_id=f.id
+ AND pp.rental_contract_id=f.rental_contract_id AND `+pendingPaymentCondition+`),
  'receipts',coalesce((SELECT json_agg(json_build_object(
  'number','KWT-'||upper(replace(pay.id::text,'-','')),'approved_at',pay.approved_at,
  'method',pay.method,'amount_minor',pay.amount_minor::text,

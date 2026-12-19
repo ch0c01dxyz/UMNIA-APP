@@ -9,7 +9,7 @@ type Receipt = {
   tendered_minor: string, excess_action: 'deposit' | 'change' | null
 }
 type Documents = {
-  profile: Partial<DocumentProfile> | null,
+  profile: Partial<DocumentProfile> | null, payment_pending: boolean,
   business: string, customer: string, item: string, sku: string, serial: string | null,
   starts_at: string, ends_at: string, handed_out_at: string | null, invoice: string | null,
   units: number, rate_minor: string, currency: string, rental_minor: string, late_minor: string,
@@ -29,6 +29,27 @@ const receipt = computed(() => report.value?.receipts.find(p => p.number === num
 const methods = { cash: 'Tunai', transfer: 'Transfer', deposit: 'Saldo deposit' }
 const date = (v: string) => new Date(v).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' }) + ' WIB'
 const money = (v: string) => formatRateAmount(v, report.value!.currency)
+const withBank = ref(false)
+const copyStatus = ref('')
+const preview = ref<HTMLTextAreaElement>()
+const reminder = computed(() => {
+  const d = report.value
+  if (!d?.invoice || number.value !== d.invoice || d.payment_pending !== false || BigInt(d.outstanding_minor) <= 0n) return ''
+  const bank = d.profile
+  const line = (s: string) => s.replace(/[\s\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim()
+  return [
+    `Halo ${line(d.customer)}, kami dari ${line(d.business)} mengingatkan pembayaran sewa ${line(d.item)}.`,
+    `Invoice ${d.invoice}`,
+    `Total tagihan ${money(d.total_minor)}`,
+    `Sudah dibayar ${money(d.paid_minor)}`,
+    `Sisa pembayaran ${money(d.outstanding_minor)}`,
+    `Jatuh tempo ${date(d.ends_at)}`,
+    ...(withBank.value && bank?.bank && bank.account && bank.holder
+      ? [`Transfer ke ${line(bank.bank)} ${bank.account} atas nama ${line(bank.holder)}.`] : []),
+    'Jika sudah membayar, mohon abaikan pesan ini. Terima kasih.'
+  ].join('\n')
+})
+watch(number, () => { withBank.value = false; copyStatus.value = '' })
 const adjustments = computed(() => {
   const d = report.value
   if (!d) return []
@@ -41,10 +62,11 @@ const adjustments = computed(() => {
 let active = true
 onBeforeUnmount(() => { active = false })
 
-async function load(print = false) {
+async function load(action: 'view' | 'print' | 'copy' = 'view') {
   if (busy.value) return
   busy.value = true
   error.value = ''
+  copyStatus.value = ''
   try {
     const { data } = await apiFetch<Documents>(session, path)
     if (!active) return
@@ -52,9 +74,24 @@ async function load(print = false) {
     report.value = data
     if (!number.value || (number.value !== data.invoice && !receipt.value))
       number.value = data.invoice ?? data.receipts[0]?.number ?? ''
-    if (!print) return
+    if (changed) withBank.value = false
+    if (action === 'view') return
     if (changed || !number.value) {
-      error.value = 'Data berubah. Periksa kembali dokumen sebelum mencetak.'
+      error.value = action === 'copy'
+        ? 'Data berubah. Pesan tidak disalin. Periksa kembali tagihan dan rekening.'
+        : 'Data berubah. Periksa kembali dokumen sebelum mencetak.'
+      return
+    }
+    if (action === 'copy') {
+      if (!reminder.value) return
+      try {
+        await navigator.clipboard.writeText(reminder.value)
+        copyStatus.value = 'Pesan disalin. Periksa penerima sebelum menempelkan pesan di WhatsApp.'
+      } catch {
+        preview.value?.focus()
+        preview.value?.select()
+        copyStatus.value = 'Penyalinan otomatis gagal. Salin teks yang dipilih secara manual.'
+      }
       return
     }
     printing.value = true
@@ -136,9 +173,25 @@ async function load(print = false) {
             </div>
           </article>
         </Teleport>
+        <p v-if="!receipt && report.outstanding_minor !== '0' && report.payment_pending" role="status">
+          Ada pembayaran yang menunggu persetujuan Pemilik. Periksa usulan sebelum mengingatkan pelanggan.
+        </p>
+        <details v-if="reminder" class="reminder">
+          <summary>Pengingat pembayaran</summary>
+          <p>Periksa sisa tagihan, lalu salin pesan untuk pelanggan. UMNIA tidak mengirim pesan otomatis.</p>
+          <label v-if="profile?.bank" class="flex items-center gap-2">
+            <input v-model="withBank" type="checkbox" :disabled="busy" @change="copyStatus = ''">
+            Sertakan rekening pembayaran
+          </label>
+          <label class="field">Pratinjau pesan
+            <textarea ref="preview" readonly :rows="withBank ? 10 : 9" :value="reminder" />
+          </label>
+          <button class="btn" type="button" :disabled="busy" @click="load('copy')">Salin pengingat</button>
+          <p role="status">{{ copyStatus }}</p>
+        </details>
         <p class="muted">Untuk mengunduh PDF, pilih “Simpan sebagai PDF” di jendela cetak. Nonaktifkan header dan footer browser agar alamat halaman tidak ikut tercetak.</p>
         <div class="flex flex-wrap gap-2">
-          <button class="btn" :disabled="busy" @click="load(true)">Cetak atau simpan PDF</button>
+          <button class="btn" :disabled="busy" @click="load('print')">Cetak atau simpan PDF</button>
           <button class="btn btn-secondary" :disabled="busy" @click="report = undefined; number = ''">Tutup pratinjau</button>
         </div>
       </template>
@@ -148,6 +201,12 @@ async function load(print = false) {
 
 <style scoped>
 .documents { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem }
+.reminder { padding:.75rem 1rem; border:1px solid var(--line); border-radius:.9rem; background:var(--wash) }
+.reminder summary { padding:.7rem 0; cursor:pointer; font-weight:700; color:var(--link) }
+.reminder label { display:flex; margin:.75rem 0; min-height:44px }
+.reminder label.field { flex-direction:column; gap:.4rem }
+.reminder textarea { overflow-wrap:anywhere; field-sizing:content; min-height:14rem; max-height:28rem }
+.reminder p:not(:empty) { margin:.5rem 0 }
 .rental-paper { padding:clamp(1rem,3vw,2rem); border:1px solid var(--line); border-top:4px solid #ea580c; border-radius:1rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .rental-paper header { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.75rem; align-items:center }
 .rental-paper header strong { font-size:1.25rem }

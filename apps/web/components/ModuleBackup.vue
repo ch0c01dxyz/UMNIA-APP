@@ -131,7 +131,7 @@ async function run(action: 'list' | 'export' | 'preview' | 'restore', localLabel
       link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       notice.value = localLabel
-        ? 'Titik Aman dibuat pada ' + formatRateTime(timestamp) + '. Pastikan berkas sudah tersimpan sebelum melakukan koreksi.'
+        ? 'Titik Aman dibuat pada ' + formatRateTime(timestamp, 'minute') + '. Pastikan berkas sudah tersimpan sebelum melakukan koreksi.'
         : 'Berkas cadangan siap diunduh.'
       return
     }
@@ -201,15 +201,15 @@ function toggle(event: Event) {
       <button class="btn btn-secondary" type="button" :disabled="!file" @click="run('preview')">Periksa isi cadangan</button>
       <section v-if="report" :aria-labelledby="id+'-preview'">
         <h3 :id="id+'-preview'">Hasil pemeriksaan</h3>
-        <p><strong>{{ entity?.label }}</strong> · Dibuat pada {{ formatRateTime(createdAt) }}</p>
+        <p><strong>{{ entity?.label }}</strong> · Dibuat pada {{ formatRateTime(createdAt, 'minute') }}</p>
         <p>{{ report.missing }} catatan belum ada, {{ report.unchanged }} sudah sama, dan {{ report.conflicts }} berbeda. Transaksi yang dibuat setelah pencadangan tetap tersimpan.</p>
-        <WorkspaceDataTable v-if="report.details.length" caption="Perbandingan dengan data saat ini" :headers="['Jenis data','Belum ada','Sudah sama','Berbeda']">
-          <tr v-for="d in report.details" :key="d.table"><td>{{ tableLabels[d.table] ?? d.table }}</td><td>{{ d.missing }}</td><td>{{ d.unchanged }}</td><td>{{ d.conflicts }}</td></tr>
+        <WorkspaceDataTable directory v-if="report.details.length" caption="Perbandingan dengan data saat ini" :headers="['Jenis data','Belum ada','Sudah sama','Berbeda']">
+          <tr v-for="d in report.details" :key="d.table"><td data-label="Jenis data">{{ tableLabels[d.table] ?? d.table }}</td><td data-label="Belum ada">{{ d.missing }}</td><td data-label="Sudah sama">{{ d.unchanged }}</td><td data-label="Berbeda">{{ d.conflicts }}</td></tr>
         </WorkspaceDataTable>
         <details v-if="report.records.length" :open="report.conflicts > 0">
           <summary>Lihat referensi catatan ({{ report.records.length }})</summary>
-          <WorkspaceDataTable caption="Referensi catatan yang diperiksa" :headers="['Jenis data','Referensi','Hasil pemeriksaan']">
-            <tr v-for="r in report.records" :key="r.table + r.key"><td>{{ tableLabels[r.table] ?? r.table }}</td><td class="reference">{{ r.key }}</td><td>{{ statuses[r.status] }}<p v-if="r.reason">{{ r.reason }}</p></td></tr>
+          <WorkspaceDataTable directory caption="Referensi catatan yang diperiksa" :headers="['Jenis data','Referensi','Hasil pemeriksaan']">
+            <tr v-for="r in report.records" :key="r.table + r.key"><td data-label="Jenis data">{{ tableLabels[r.table] ?? r.table }}</td><td data-label="Referensi" class="reference">{{ r.key }}</td><td data-label="Hasil">{{ statuses[r.status] }}<p v-if="r.reason">{{ r.reason }}</p></td></tr>
           </WorkspaceDataTable>
           <small v-if="report.records.length < report.missing + report.unchanged + report.conflicts">Referensi yang ditampilkan terbatas pada {{ report.records.length }} catatan. Jumlah pada ringkasan mencakup seluruh berkas.</small>
         </details>

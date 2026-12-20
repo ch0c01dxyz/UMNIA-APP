@@ -21,7 +21,7 @@ export function parseRateTime(s: string): { micros: bigint, iso: string } | null
 const dateLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' })
 
 // The form, preview, history and spreadsheet all use WIB (UTC+07:00).
-export function formatRateTime(instant: string | null | undefined): string {
+export function formatRateTime(instant: string | null | undefined, precision: 'exact' | 'minute' = 'exact'): string {
   if (!instant) return 'Waktu tidak tersedia'
   const date = new Date(instant)
   if (!Number.isFinite(date.getTime())) return 'Waktu tidak tersedia'
@@ -29,7 +29,7 @@ export function formatRateTime(instant: string | null | undefined): string {
   const time = [date.getUTCHours(), date.getUTCMinutes()].map(value => String(value).padStart(2, '0')).join('.')
   const seconds = date.getUTCSeconds()
   const fraction = instant.match(/:\d{2}\.(\d+)Z$/)?.[1]?.replace(/0+$/, '')
-  const detail = seconds || fraction ? ` (${seconds}${fraction ? ',' + fraction : ''} detik)` : ''
+  const detail = precision === 'exact' && (seconds || fraction) ? ` (${seconds}${fraction ? ',' + fraction : ''} detik)` : ''
   return `${dateLabel.format(date)}, pukul ${time} WIB${detail}`
 }
 

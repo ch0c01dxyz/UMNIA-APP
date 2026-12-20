@@ -12,7 +12,7 @@ To review a checkpoint, select the same business and **Semua data usaha**, choos
 
 ## Operator configuration
 
-Apply business migrations through 042. Use a dedicated PostgreSQL login named `umnia_workspace_archive` created by that migration. Enable LOGIN and assign a unique random SCRAM credential using a trusted local PostgreSQL admin session. Require SCRAM in pg_hba.conf for this login on all allowed connections and restrict access to the business database. Keep its existing limited privileges. The Business API validates the effective database role.
+Apply business migrations through 042. Use a dedicated PostgreSQL login named `umnia_workspace_archive` created by migration 030. Enable LOGIN and assign a unique random SCRAM credential using a trusted local PostgreSQL admin session. Require SCRAM in pg_hba.conf for this login on all allowed connections and restrict access to the business database. Keep its existing limited privileges. The Business API validates the effective database role.
 
 Provide the following secrets to the Business API service through the deployment secret store.
 

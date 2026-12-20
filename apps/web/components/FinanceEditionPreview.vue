@@ -55,6 +55,7 @@ async function load() {
         <div><dt>Utang pinjaman</dt><dd>{{ money(preview.report.debt_minor) }}</dd></div>
         <div><dt>Piutang pinjaman</dt><dd>{{ money(preview.report.loan_receivable_minor) }}</dd></div>
       </dl>
+      <p>Saldo kas mencakup pembayaran sewa bersih dalam rupiah. Contoh jurnal di bawah hanya memetakan transaksi buku kas.</p>
       <p v-if="preview.report.cash_minor.startsWith('-')" class="alert">Kas tercatat negatif. Periksa modal awal, penerimaan, dan pengeluaran sebelum beralih.</p>
       <h3>Contoh pencatatan dari buku kas</h3>
       <p>Debit dan kredit adalah dua sisi transaksi yang sama. Nilainya cukup dihitung satu kali.</p>
@@ -68,7 +69,7 @@ async function load() {
         </tr>
       </WorkspaceDataTable>
       <p v-else>Belum ada transaksi buku kas yang dapat dipetakan.</p>
-      <p>Koreksi yang sudah dikeluarkan dari contoh beserta transaksi asalnya berjumlah {{ preview.report.reversals }}.</p>
+      <p>Contoh jurnal ini mengecualikan {{ preview.report.reversals }} pasang transaksi dan koreksinya.</p>
       <h3>Yang perlu diperiksa</h3>
       <ul>
         <li v-if="preview.report.unassigned">{{ preview.report.unassigned }} catatan pinjaman belum memiliki nama pihak.</li>

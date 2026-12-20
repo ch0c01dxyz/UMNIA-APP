@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+)
 
 func TestFinanceEditionPreview(t *testing.T) {
 	env := setupPayments(t)
@@ -11,6 +15,9 @@ func TestFinanceEditionPreview(t *testing.T) {
 		c, v := doJSON(t, env.srv, "GET", path+"edition-preview", token, nil)
 		if c != want {
 			t.Fatal(c, v)
+		}
+		if data, err := json.Marshal(v); err != nil || bytes.Contains(data, []byte("Confidential")) {
+			t.Fatal("preview must exclude private expense reasons")
 		}
 		return v
 	}
@@ -34,6 +41,9 @@ func TestFinanceEditionPreview(t *testing.T) {
 		c, v := doDraftReq(t, env.srv, "POST", path+"expenses", owner, []string{key}, body)
 		if c != 201 {
 			t.Fatal(c, v)
+		}
+		if data, err := json.Marshal(v); err != nil || bytes.Contains(data, []byte("Confidential")) {
+			t.Fatal("preview must exclude private expense reasons")
 		}
 		return v["id"].(string)
 	}

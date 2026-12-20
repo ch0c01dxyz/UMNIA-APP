@@ -1,6 +1,7 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
+    [switch]$ProbeOnly,
     [Parameter(Mandatory)][string]$StatusDirectory,
     [string]$PolicyFile = (Join-Path $env:LOCALAPPDATA 'UMNIA\PilotManagedAI\umnia-ai-policy.json')
 )
@@ -113,6 +114,7 @@ try {
 } finally { $http.Dispose() }
 
 $health.at = [DateTime]::UtcNow.ToString('o')
+if ($ProbeOnly) { return $health }
 $stage = Join-Path $directory.FullName ([IO.Path]::GetRandomFileName())
 try {
     [IO.File]::WriteAllText($stage, ($health | ConvertTo-Json -Compress))

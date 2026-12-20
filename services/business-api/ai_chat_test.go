@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -44,8 +45,10 @@ func TestWorkspaceChatScope(t *testing.T) {
 	defer func() { sandboxHTTP = previous }()
 	var prompts []string
 	var during func()
+	var endpoint string
 	sandboxHTTP = &http.Client{Transport: sandboxTestTransport(func(r *http.Request) (*http.Response, error) {
 		raw, _ := io.ReadAll(r.Body)
+		endpoint = r.URL.String()
 		prompts = append(prompts, string(raw))
 		if during != nil {
 			during()
@@ -145,12 +148,25 @@ func TestWorkspaceChatScope(t *testing.T) {
 		token   string
 		allowed bool
 	}{{env.ownerToken, true}, {env.mgrToken, false}, {env.cashToken, false}} {
-		check("POST", route, tc.token, due, 200)
+		reply := check("POST", route, tc.token, due, 200)
+		if reply["receivables"] != tc.allowed || tc.allowed && reply["rentals"] != nil {
+			t.Fatal("unexpected report access or rental details")
+		}
 		last := prompts[len(prompts)-1]
 		if strings.Contains(last, "jatuh_tempo_IDR") != tc.allowed || strings.Contains(last, "Pelanggan Rental") || strings.Contains(last, "Private expense memo") {
 			t.Fatal("receivables scope")
 		}
 	}
+	t.Setenv("UMNIA_BYOK_MASTER_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	settings := "/workspaces/" + env.wsA + "/ai-settings"
+	check("PUT", settings, env.ownerToken, map[string]string{"mode": "byok", "provider": "deepseek", "api_key": "sk-test-key-123456789", "model": "deepseek-chat"}, 200)
+	direct := check("GET", route, env.ownerToken, nil, 200)["route"]
+	answer := check("POST", route, env.ownerToken, map[string]any{"message": due["message"], "route": direct}, 200)
+	last := prompts[len(prompts)-1]
+	if endpoint != providerEndpoints["deepseek"] || answer["receivables"] != true || !strings.Contains(last, "jatuh_tempo_IDR") || strings.Contains(last, "Pelanggan Rental") || strings.Contains(last, "Private expense memo") {
+		t.Fatal("direct provider must only see the authorized summary")
+	}
+	check("PUT", settings, env.ownerToken, map[string]string{"mode": "managed"}, 200)
 	during = func() { revokeEntitlement(t, env.boot, env.wsA, "finance.basic") }
 	check("POST", route, env.ownerToken, loss, 403)
 	during = nil

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ApiError, apiFetch, redirectToLogin } from '~/lib/api'
 
+import { archiveTime, checkpointName } from '~/lib/backupCheckpoint'
+import { formatRateTime } from '~/lib/rateTime'
+
 interface Scope { id: string, label: string }
 interface Counts { missing: number, unchanged: number, conflicts: number }
 interface Report extends Counts {
@@ -28,7 +31,7 @@ const scopeHints: Record<string, string> = {
   'inventory.basic': 'Mencakup pergerakan stok serta data pelanggan dan barang yang terkait.',
   'rental.basic': 'Mencakup sewa, unit, tarif, serah terima, serta data pelanggan dan barang.',
   'finance.basic': 'Mencakup pembayaran, pengeluaran, koreksi deposit, serta data sewa, pelanggan, dan barang yang terkait.',
-  'all.data': 'Mencakup data usaha lintas modul dalam satu workspace. Akun masuk, hak akses staf, dan pengaktifan modul dikelola terpisah.'
+  'all.data': 'Mencakup pelanggan, kontak, barang, dan catatan lintas modul untuk usaha ini. Akun masuk, hak akses staf, dan pengaktifan modul dikelola terpisah.'
 }
 const statuses = { missing: 'Belum ada', unchanged: 'Sudah sama', conflict: 'Berbeda' }
 const props = defineProps<{workspace: string}>()
@@ -40,6 +43,9 @@ const file = ref<File | null>(null)
 const input = ref<HTMLInputElement | null>(null)
 const report = ref<Report | null>(null)
 const confirmed = ref(false)
+const label = ref('')
+const createdAt = ref('')
+const checkpoint = computed(() => checkpointName(label.value))
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -50,6 +56,7 @@ const maxBytes = 8 * 1024 * 1024
 
 function clearPreview() {
   report.value = null
+  createdAt.value = ''
   confirmed.value = false
   error.value = notice.value = ''
 }
@@ -69,16 +76,20 @@ function chooseFile(event: Event) {
 watch([() => props.workspace, () => session?.token.value], () => {
   generation++
   scopes.value = []
-  selected.value = ''
+  selected.value = label.value = ''
   busy.value = false
   changeScope()
 }, {flush: 'sync'})
 onBeforeUnmount(() => { generation++ })
 
-async function run(action: 'list' | 'export' | 'preview' | 'restore') {
+async function run(action: 'list' | 'export' | 'preview' | 'restore', localLabel?: string) {
   const token = session?.token.value
   if (!token || busy.value || (action !== 'list' && !entity.value)) return
   if (action === 'restore' && !(report.value?.can_restore && !report.value.conflicts && report.value.missing && confirmed.value)) return
+  if (localLabel !== undefined) {
+    if (action !== 'export' || selected.value !== 'all.data' || !localLabel) return
+    changeScope()
+  }
   const selectedFile = file.value
   if ((action === 'preview' || action === 'restore') && !selectedFile) return
   const gen = ++generation
@@ -108,15 +119,20 @@ async function run(action: 'list' | 'export' | 'preview' | 'restore') {
       const blob = await res.blob()
       if (!current()) return
       if (!blob.size || blob.size > maxBytes) throw new Error()
+      const timestamp = await archiveTime(blob, ws, scope)
+      if (!current()) return
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = 'umnia-' + scope + '-' + ws + '-' + new Date().toISOString().slice(0,10) + '.json'
+      const suffix = localLabel ? '-titik-aman-' + localLabel : ''
+      link.download = 'umnia-' + scope + '-' + ws + '-' + new Date(timestamp).toISOString().replace(/[:.]/g, '-') + suffix + '.json'
       document.body.append(link)
       link.click()
       link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
-      notice.value = 'Berkas cadangan siap diunduh.'
+      notice.value = localLabel
+        ? 'Titik Aman dibuat pada ' + formatRateTime(timestamp, 'minute') + '. Pastikan berkas sudah tersimpan sebelum melakukan koreksi.'
+        : 'Berkas cadangan siap diunduh.'
       return
     }
     const data = await res.json().catch(() => null)
@@ -131,6 +147,9 @@ async function run(action: 'list' | 'export' | 'preview' | 'restore') {
       changeScope()
       notice.value = 'Pemulihan selesai. Buka daftar data pada modul untuk melihat hasilnya.'
     } else {
+      const timestamp = await archiveTime(selectedFile!, ws, scope)
+      if (!current()) return
+      createdAt.value = timestamp
       report.value = data as Report
       if (!res.ok) error.value = 'Isi usaha berubah. Tinjau perbedaan sebelum melanjutkan.'
     }
@@ -165,6 +184,16 @@ function toggle(event: Event) {
         <p v-if="scopeHints[selected]" class="hint">{{ scopeHints[selected] }}</p>
       </div>
       <button class="btn btn-secondary" type="button" @click="run('export')">Unduh cadangan</button>
+      <section v-if="selected === 'all.data'" class="checkpoint" :aria-labelledby="id+'-checkpoint'">
+        <h3 :id="id+'-checkpoint'">Titik Aman sebelum koreksi</h3>
+        <p>Simpan semua data usaha yang bisa dicadangkan sebelum memperbaiki catatan. Saat dipulihkan, hanya data yang hilang yang ditambahkan. Transaksi baru tetap ada dan pembayaran tidak dibatalkan.</p>
+        <div class="field">
+          <label :for="id+'-label'">Nama Titik Aman</label>
+          <input :id="id+'-label'" v-model="label" maxlength="48" autocomplete="off" placeholder="Sebelum koreksi stok" :aria-describedby="id+'-help'">
+          <p :id="id+'-help'" class="hint">Nama hanya dipakai di berkas unduhan. Gunakan huruf atau angka tanpa data pribadi. Isi berkas dapat dibaca, jadi simpan di tempat yang aman.</p>
+        </div>
+        <button class="btn" type="button" :disabled="!checkpoint" @click="run('export', checkpoint)">Unduh Titik Aman</button>
+      </section>
       <h3>Pulihkan dari berkas</h3>
       <div class="field"><label :for="id+'-file'">Berkas cadangan UMNIA (.json)</label><input :id="id+'-file'" ref="input" type="file" accept=".json,application/json" @change="chooseFile">
         <p class="hint">Gunakan berkas dari usaha dan pilihan data yang sama. Pemeriksaan awal hanya membandingkan data.</p>
@@ -172,14 +201,15 @@ function toggle(event: Event) {
       <button class="btn btn-secondary" type="button" :disabled="!file" @click="run('preview')">Periksa isi cadangan</button>
       <section v-if="report" :aria-labelledby="id+'-preview'">
         <h3 :id="id+'-preview'">Hasil pemeriksaan</h3>
+        <p><strong>{{ entity?.label }}</strong> · Dibuat pada {{ formatRateTime(createdAt, 'minute') }}</p>
         <p>{{ report.missing }} catatan belum ada, {{ report.unchanged }} sudah sama, dan {{ report.conflicts }} berbeda. Transaksi yang dibuat setelah pencadangan tetap tersimpan.</p>
-        <WorkspaceDataTable v-if="report.details.length" caption="Perbandingan dengan data saat ini" :headers="['Jenis data','Belum ada','Sudah sama','Berbeda']">
-          <tr v-for="d in report.details" :key="d.table"><td>{{ tableLabels[d.table] ?? d.table }}</td><td>{{ d.missing }}</td><td>{{ d.unchanged }}</td><td>{{ d.conflicts }}</td></tr>
+        <WorkspaceDataTable directory v-if="report.details.length" caption="Perbandingan dengan data saat ini" :headers="['Jenis data','Belum ada','Sudah sama','Berbeda']">
+          <tr v-for="d in report.details" :key="d.table"><td data-label="Jenis data">{{ tableLabels[d.table] ?? d.table }}</td><td data-label="Belum ada">{{ d.missing }}</td><td data-label="Sudah sama">{{ d.unchanged }}</td><td data-label="Berbeda">{{ d.conflicts }}</td></tr>
         </WorkspaceDataTable>
         <details v-if="report.records.length" :open="report.conflicts > 0">
           <summary>Lihat referensi catatan ({{ report.records.length }})</summary>
-          <WorkspaceDataTable caption="Referensi catatan yang diperiksa" :headers="['Jenis data','Referensi','Hasil pemeriksaan']">
-            <tr v-for="r in report.records" :key="r.table + r.key"><td>{{ tableLabels[r.table] ?? r.table }}</td><td class="reference">{{ r.key }}</td><td>{{ statuses[r.status] }}<p v-if="r.reason">{{ r.reason }}</p></td></tr>
+          <WorkspaceDataTable directory caption="Referensi catatan yang diperiksa" :headers="['Jenis data','Referensi','Hasil pemeriksaan']">
+            <tr v-for="r in report.records" :key="r.table + r.key"><td data-label="Jenis data">{{ tableLabels[r.table] ?? r.table }}</td><td data-label="Referensi" class="reference">{{ r.key }}</td><td data-label="Hasil">{{ statuses[r.status] }}<p v-if="r.reason">{{ r.reason }}</p></td></tr>
           </WorkspaceDataTable>
           <small v-if="report.records.length < report.missing + report.unchanged + report.conflicts">Referensi yang ditampilkan terbatas pada {{ report.records.length }} catatan. Jumlah pada ringkasan mencakup seluruh berkas.</small>
         </details>
@@ -198,5 +228,8 @@ function toggle(event: Event) {
 summary { cursor: pointer; font-weight: 650; padding-block: .65rem; }
 fieldset { border: 0; margin: 0; padding: 0 0 1rem; min-width: 0; }
 .confirm { display: flex; align-items: center; gap: .6rem; margin-block: 1rem; }
+.checkpoint { margin-block: 1rem; border-radius: .75rem; padding: 1rem; background: var(--wash); }
+.checkpoint h3 { margin-top: 0; }
+.backup :is(input,select) { min-width: 0; max-width: 100%; }
 .reference { overflow-wrap: anywhere; }
 </style>

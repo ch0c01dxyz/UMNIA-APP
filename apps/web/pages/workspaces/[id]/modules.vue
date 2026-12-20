@@ -288,6 +288,7 @@ async function activate(id: ActivationModule) {
                 </template>
               </section>
             </div>
+            <FinanceEditionPreview v-if="owner && cards['finance.basic'].installation?.status === 'active'" :key="'preview-' + wsId" :workspace="wsId" />
             <ModuleBackup v-if="owner" :key="wsId" :workspace="wsId" />
             <details v-if="otherModules.length" class="other-modules">
               <summary>Fitur lain</summary>

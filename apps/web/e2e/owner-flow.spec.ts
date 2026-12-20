@@ -1709,6 +1709,18 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsAssets}/assets`, ownerEmail)
     await expect(listItems(page)).toHaveCount(1)
     expect((await listAssetRows(page, wsAssets)).length).toBe(1)
+    await page.getByRole('button', { name: 'Cek jadwal SN-001' }).click()
+    await page.getByLabel('Mulai (WIB)', { exact: true }).fill('2099-01-02T01:00')
+    await page.getByLabel('Selesai (WIB)', { exact: true }).fill('2099-01-02T02:00')
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/availability?starts_at=2099-01-01T18:00:00Z&ends_at=2099-01-01T19:00:00Z')),
+      page.getByRole('button', { name: 'Periksa ketersediaan' }).click()
+    ])
+    expect(response.headers()['cache-control']).toContain('no-store')
+    await expect(page.getByText('Unit tersedia saat diperiksa.')).toBeVisible()
+    await page.getByLabel('Selesai (WIB)', { exact: true }).fill('2099-01-02T00:30')
+    await expect(page.getByText('Unit tersedia saat diperiksa.')).toHaveCount(0)
+    await expect(page.getByText('Waktu selesai harus setelah waktu mulai.')).toBeVisible()
   })
 
   test('aset: validasi 400 per-field + rune Unicode', async ({ page }) => {

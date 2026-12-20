@@ -986,6 +986,7 @@ func TestAssetAvailability(t *testing.T) {
 	check(assetA, afterStarts, afterEnds, true)
 	check(assetA, beforeStarts, beforeEnds, true)
 	check(assetB, liveStarts, liveEnds, true)
+	check(assetB, "2020-01-01T01:00:00Z", "2020-01-01T02:00:00Z", false)
 	// Kasir boleh membaca; aset hilang/lintas-tenant → 404 identik.
 	code, _ := getAvailability(t, env.srv, env.wsA, assetA, env.cashToken,
 		availQuery(liveStarts, liveEnds))
@@ -1028,6 +1029,8 @@ func TestAssetAvailability(t *testing.T) {
 	check(assetA, liveStarts, liveEnds, false)
 	expireHoldFixture(t, env.boot, holdID2, "-1 hour")
 	check(assetA, liveStarts, liveEnds, true)
+	archiveItem(t, env.boot, item)
+	check(assetA, liveStarts, liveEnds, false)
 }
 
 // TestHoldCreate: happy path + guard — periode disalin dari draft,

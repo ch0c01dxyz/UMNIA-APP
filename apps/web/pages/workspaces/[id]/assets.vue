@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // Unit fisik workspace (GET/POST /workspaces/{id}/assets + GET katalog).
-// LIST+CREATE saja; tanpa edit/hapus/arsip/cari, tanpa ketersediaan atau
-// kondisi. Server otoritatif: baca butuh view_workspace, simpan butuh
+// Schedule checks are advisory. Server otoritatif: baca butuh view_workspace, simpan butuh
 // manage_business_data; kasir melihat formulir dan menerima 403 saat
 // simpan (bukan disembunyikan). Hanya 201 dengan baris yang valid yang
 // mengonfirmasi simpan; create TIDAK idempotent, jadi tidak ada ulang
@@ -53,6 +52,7 @@ function isValidAssetRow(row: unknown, ws: string, itemId: string, serial: strin
 const route = useRoute()
 const session = useNuxtApp().$session ?? null
 const wsId = computed(() => String(route.params.id ?? ''))
+const schedule = ref<string | null>(null)
 const openRoster = ref<string | null>(null)
 
 const checking = ref(true)
@@ -211,6 +211,7 @@ onMounted(async () => {
 
 watch(wsId, async () => {
   inspection.value = null
+  schedule.value = null
   listGen++
   postGen++
   loadMoreGen++
@@ -639,7 +640,7 @@ function exportCells(row: AssetRow): string[] {
             <h2 id="list-heading">Daftar unit</h2>
             <a class="btn btn-secondary" href="#add-heading">Tambah unit</a>
           </div>
-          <p class="hint">Kondisi baik berarti unit layak pakai. Periksa jadwal sebelum menyewakan. Untuk unit rusak atau hilang, buka Riwayat kondisi.</p>
+          <p class="hint">Kondisi baik berarti unit layak pakai. Pilih Cek jadwal untuk memeriksa waktu sewa. Untuk unit rusak atau hilang, buka Riwayat kondisi.</p>
           <p v-if="reloadError" class="alert" role="alert">
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshAssets(reloadError)">Muat ulang daftar</button>
@@ -654,11 +655,15 @@ function exportCells(row: AssetRow): string[] {
                 <td data-label="Kondisi"><strong :class="{ 'field-error': row.condition === 'lost' || row.condition === 'damaged' }">{{ conditionLabel(row) }}</strong></td>
                 <td data-label="Tindakan">
                   <div class="record-actions">
+                  <button type="button" class="link-button" :aria-label="`Cek jadwal ${row.serial}`" :aria-expanded="schedule === row.id"
+                    @click="schedule = schedule === row.id ? null : row.id">Cek jadwal</button>
                   <button type="button" class="link-button" :aria-label="`Riwayat kondisi ${row.serial}`" :aria-expanded="inspection === row.id"
                     @click="inspection = inspection === row.id ? null : row.id">Riwayat kondisi</button>
                   <button type="button" class="link-button" :aria-label="`Isi set ${row.serial}`" :aria-expanded="openRoster === row.id"
                       @click="openRoster = openRoster === row.id ? null : row.id">Isi set</button>
                   </div>
+              <AssetSchedule v-if="schedule === row.id && session" :key="[wsId, row.id, row.condition, session.subjectId.value].join(':')"
+                :workspace="wsId" :asset="row.id" :serial="row.serial" />
               <AssetComponentEditor v-if="openRoster === row.id" :workspace="wsId.toLowerCase()" :asset="row.id" :serial="row.serial" /></td>
             </tr>
           </WorkspaceDataTable>

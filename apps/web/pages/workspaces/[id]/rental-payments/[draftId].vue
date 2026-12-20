@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatRateTime } from '~/lib/rateTime'
 import { billingPeriods, formatRateAmount, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
 // Pembayaran rental workspace (GET payments / 4 POST untuk satu draf;
 // GET koleksi 50 baris hanya untuk konteks draf, GET label 100 baris
@@ -1991,7 +1992,7 @@ async function resendRevAppr() {
           <div v-if="draftRow || fact">
             <p>
               <strong>{{ customerLabel(contextCustomerId ?? '') }} — {{ catalogLabel(contextItemId ?? '') }}</strong><br>
-              Periode yang dicatat: mulai {{ contextFromIso }}; berakhir {{ contextToIso }} (UTC)<br>
+              Periode yang dicatat: mulai {{ formatRateTime(contextFromIso) }}; berakhir {{ formatRateTime(contextToIso) }}<br>
               Status: Draf
             </p>
           </div>
@@ -2032,7 +2033,7 @@ async function resendRevAppr() {
           <p v-if="factLoading" role="status">Memuat harga yang dicatat…</p>
           <div v-else-if="fact">
             <p>
-              Harga yang dicatat: {{ formatRateAmount(fact.total_minor, fact.currency) }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ formatRateAmount(fact.amount_minor, fact.currency) }}), dicatat {{ fact.accepted_at }} (UTC).
+              Harga yang dicatat: {{ formatRateAmount(fact.total_minor, fact.currency) }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ formatRateAmount(fact.amount_minor, fact.currency) }}), dicatat {{ formatRateTime(fact.accepted_at) }}.
             </p>
             <p class="hint">
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan
@@ -2086,7 +2087,7 @@ async function resendRevAppr() {
               <h3>Usulan pembayaran menunggu persetujuan</h3>
               <ul>
                 <li v-for="p in history.pending_payment_proposals" :key="p.id">
-                  <p>Usulan pembayaran: {{ formatRateAmount(p.amount_minor, p.currency) }} — {{ methodLabel(p.method) }} <span v-if="p.excess_action">· {{ allocationText(p, p.amount_minor, p.currency) }}</span><span v-if="p.reference"> · {{ p.reference }}</span><br>Diusulkan: {{ p.proposed_at }} (UTC)</p>
+                  <p>Usulan pembayaran: {{ formatRateAmount(p.amount_minor, p.currency) }} — {{ methodLabel(p.method) }} <span v-if="p.excess_action">· {{ allocationText(p, p.amount_minor, p.currency) }}</span><span v-if="p.reference"> · {{ p.reference }}</span><br>Diusulkan: {{ formatRateTime(p.proposed_at) }}</p>
                   <template v-if="proposalNeedsNewSplit(p)">
                     <p>Nominal usulan lama berbeda dari sisa tagihan.</p>
                     <button v-if="history.outstanding_minor !== '0'" type="button" class="btn btn-secondary" :disabled="!writeReadsReady || !!propAttempt" @click="prepareReplacement(p)">Atur kelebihan pembayaran</button>
@@ -2103,7 +2104,7 @@ async function resendRevAppr() {
               <h3>Pembayaran yang sudah dicatat</h3>
               <ul>
                 <li v-for="pay in history.payments" :key="pay.id">
-                  <p>{{ formatRateAmount(pay.amount_minor, pay.currency) }} — {{ methodLabel(pay.method) }} <span v-if="pay.excess_action">· {{ allocationText(pay, pay.amount_minor, pay.currency) }}</span><span v-if="pay.reference"> · {{ pay.reference }}</span><br>Disetujui: {{ pay.approved_at }} (UTC)</p>
+                  <p>{{ formatRateAmount(pay.amount_minor, pay.currency) }} — {{ methodLabel(pay.method) }} <span v-if="pay.excess_action">· {{ allocationText(pay, pay.amount_minor, pay.currency) }}</span><span v-if="pay.reference"> · {{ pay.reference }}</span><br>Disetujui: {{ formatRateTime(pay.approved_at) }}</p>
                   <p v-if="pay.reversed"><strong>Dibatalkan</strong></p>
                   <p v-if="!pay.reversed && !revPropAttempt" data-payment-stage="reversal-proposal">
                     <button type="button" class="btn" :disabled="!writeReadsReady || revPropBusy" @click="openRevPropConfirmation(pay)">Usulkan pembalikan</button>
@@ -2116,7 +2117,7 @@ async function resendRevAppr() {
               <h3>Usulan pembalikan menunggu persetujuan</h3>
               <ul>
                 <li v-for="rp in history.pending_reversal_proposals" :key="rp.id">
-                  <p>Usulan pembalikan: {{ rp.reason }}<br>Diusulkan: {{ rp.proposed_at }} (UTC)</p>
+                  <p>Usulan pembalikan: {{ rp.reason }}<br>Diusulkan: {{ formatRateTime(rp.proposed_at) }}</p>
                   <p v-if="!isOwner">Menunggu persetujuan Pemilik.</p>
                   <p v-else-if="isPaymentReversed(rp.payment_id)">Persetujuan tidak lagi tersedia untuk pembayaran ini.</p>
                   <p v-if="isOwner && !revApprAttempt" data-payment-stage="reversal-approval">
@@ -2130,7 +2131,7 @@ async function resendRevAppr() {
               <h3>Pembalikan yang sudah dicatat</h3>
               <ul>
                 <li v-for="rev in history.reversals" :key="rev.id">
-                  <p>Pembatalan catatan: {{ rev.reason }}<br>Disetujui: {{ rev.approved_at }} (UTC)</p>
+                  <p>Pembatalan catatan: {{ rev.reason }}<br>Disetujui: {{ formatRateTime(rev.approved_at) }}</p>
                 </li>
               </ul>
             </div>
@@ -2179,7 +2180,7 @@ async function resendRevAppr() {
               <h3 tabindex="-1">Konfirmasi usulan pembayaran</h3>
               <p>
                 {{ propAttempt.customerLabel }} — {{ propAttempt.itemLabel }}. Periode yang dicatat:
-                mulai {{ propAttempt.fromIso }}; berakhir {{ propAttempt.toIso }} (UTC).
+                mulai {{ formatRateTime(propAttempt.fromIso) }}; berakhir {{ formatRateTime(propAttempt.toIso) }}.
               </p>
               <p>Nominal: {{ formatRateAmount(propAttempt.amount, propAttempt.currency) }} — {{ methodLabel(propAttempt.method) }} <span v-if="propAttempt.excess_action">· {{ allocationText(propAttempt, propAttempt.amount, propAttempt.currency) }}</span><span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span></p>
               <p>
@@ -2206,7 +2207,7 @@ async function resendRevAppr() {
               <p v-if="propAttempt">
                 Permintaan yang belum pasti: {{ propAttempt.customerLabel }} — {{ propAttempt.itemLabel }}.
                 Nominal: {{ formatRateAmount(propAttempt.amount, propAttempt.currency) }} — {{ methodLabel(propAttempt.method) }} <span v-if="propAttempt.excess_action">· {{ allocationText(propAttempt, propAttempt.amount, propAttempt.currency) }}</span><span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span>.
-                Periode yang dicatat: mulai {{ propAttempt.fromIso }}; berakhir {{ propAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(propAttempt.fromIso) }}; berakhir {{ formatRateTime(propAttempt.toIso) }}.
               </p>
               <p v-if="propReplayError" class="field-error">Kirim ulang ditolak: {{ propReplayError }}</p>
               <p v-if="propSettleError" class="field-error">{{ propSettleError }}</p>
@@ -2227,7 +2228,7 @@ async function resendRevAppr() {
               <p v-if="propAttempt">
                 Permintaan yang belum pasti: {{ propAttempt.customerLabel }} — {{ propAttempt.itemLabel }}.
                 Nominal: {{ formatRateAmount(propAttempt.amount, propAttempt.currency) }} — {{ methodLabel(propAttempt.method) }} <span v-if="propAttempt.excess_action">· {{ allocationText(propAttempt, propAttempt.amount, propAttempt.currency) }}</span><span v-if="propAttempt.reference"> · {{ propAttempt.reference }}</span>.
-                Periode yang dicatat: mulai {{ propAttempt.fromIso }}; berakhir {{ propAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(propAttempt.fromIso) }}; berakhir {{ formatRateTime(propAttempt.toIso) }}.
               </p>
               <p>
                 <button type="button" class="btn btn-secondary" :disabled="propBusy" @click="retirePropAttempt">Mulai usulan pembayaran baru</button>
@@ -2240,7 +2241,7 @@ async function resendRevAppr() {
               <h3 tabindex="-1">Konfirmasi persetujuan pembayaran</h3>
               <p>
                 {{ apprAttempt.customerLabel }} — {{ apprAttempt.itemLabel }}. Periode yang dicatat:
-                mulai {{ apprAttempt.fromIso }}; berakhir {{ apprAttempt.toIso }} (UTC).
+                mulai {{ formatRateTime(apprAttempt.fromIso) }}; berakhir {{ formatRateTime(apprAttempt.toIso) }}.
               </p>
               <p>Nominal: {{ formatRateAmount(apprAttempt.amount, apprAttempt.currency) }} — {{ methodLabel(apprAttempt.method) }} <span v-if="apprAttempt.excess_action">· {{ allocationText(apprAttempt, apprAttempt.amount, apprAttempt.currency) }}</span><span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span></p>
               <p>
@@ -2267,7 +2268,7 @@ async function resendRevAppr() {
               <p v-if="apprAttempt">
                 Permintaan yang belum pasti: {{ apprAttempt.customerLabel }} — {{ apprAttempt.itemLabel }}.
                 Nominal: {{ formatRateAmount(apprAttempt.amount, apprAttempt.currency) }} — {{ methodLabel(apprAttempt.method) }} <span v-if="apprAttempt.excess_action">· {{ allocationText(apprAttempt, apprAttempt.amount, apprAttempt.currency) }}</span><span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span>.
-                Periode yang dicatat: mulai {{ apprAttempt.fromIso }}; berakhir {{ apprAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(apprAttempt.fromIso) }}; berakhir {{ formatRateTime(apprAttempt.toIso) }}.
               </p>
               <p v-if="apprReplayError" class="field-error">Kirim ulang ditolak: {{ apprReplayError }}</p>
               <p v-if="apprSettleError" class="field-error">{{ apprSettleError }}</p>
@@ -2288,7 +2289,7 @@ async function resendRevAppr() {
               <p v-if="apprAttempt">
                 Permintaan yang belum pasti: {{ apprAttempt.customerLabel }} — {{ apprAttempt.itemLabel }}.
                 Nominal: {{ formatRateAmount(apprAttempt.amount, apprAttempt.currency) }} — {{ methodLabel(apprAttempt.method) }} <span v-if="apprAttempt.excess_action">· {{ allocationText(apprAttempt, apprAttempt.amount, apprAttempt.currency) }}</span><span v-if="apprAttempt.reference"> · {{ apprAttempt.reference }}</span>.
-                Periode yang dicatat: mulai {{ apprAttempt.fromIso }}; berakhir {{ apprAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(apprAttempt.fromIso) }}; berakhir {{ formatRateTime(apprAttempt.toIso) }}.
               </p>
               <p>
                 <button type="button" class="btn btn-secondary" :disabled="apprBusy" @click="retireApprAttempt">Mulai persetujuan pembayaran baru</button>
@@ -2301,7 +2302,7 @@ async function resendRevAppr() {
               <h3 tabindex="-1">Konfirmasi usulan pembalikan</h3>
               <p>
                 {{ revPropAttempt.customerLabel }} — {{ revPropAttempt.itemLabel }}. Periode yang dicatat:
-                mulai {{ revPropAttempt.fromIso }}; berakhir {{ revPropAttempt.toIso }} (UTC).
+                mulai {{ formatRateTime(revPropAttempt.fromIso) }}; berakhir {{ formatRateTime(revPropAttempt.toIso) }}.
               </p>
               <p>{{ revPropAttempt.impact }}</p>
               <p>
@@ -2334,7 +2335,7 @@ async function resendRevAppr() {
                 Permintaan yang belum pasti: {{ revPropAttempt.customerLabel }} — {{ revPropAttempt.itemLabel }}.
                 Pembayaran: {{ formatRateAmount(revPropAttempt.paymentAmount, revPropAttempt.currency) }}.
                 Alasan: {{ revPropAttempt.reason }}.
-                Periode yang dicatat: mulai {{ revPropAttempt.fromIso }}; berakhir {{ revPropAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(revPropAttempt.fromIso) }}; berakhir {{ formatRateTime(revPropAttempt.toIso) }}.
               </p>
               <p v-if="revPropReplayError" class="field-error">Kirim ulang ditolak: {{ revPropReplayError }}</p>
               <p v-if="revPropSettleError" class="field-error">{{ revPropSettleError }}</p>
@@ -2356,7 +2357,7 @@ async function resendRevAppr() {
                 Permintaan yang belum pasti: {{ revPropAttempt.customerLabel }} — {{ revPropAttempt.itemLabel }}.
                 Pembayaran: {{ formatRateAmount(revPropAttempt.paymentAmount, revPropAttempt.currency) }}.
                 Alasan: {{ revPropAttempt.reason }}.
-                Periode yang dicatat: mulai {{ revPropAttempt.fromIso }}; berakhir {{ revPropAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(revPropAttempt.fromIso) }}; berakhir {{ formatRateTime(revPropAttempt.toIso) }}.
               </p>
               <p>
                 <button type="button" class="btn btn-secondary" :disabled="revPropBusy" @click="retireRevPropAttempt">Mulai usulan pembalikan baru</button>
@@ -2369,7 +2370,7 @@ async function resendRevAppr() {
               <h3 tabindex="-1">Konfirmasi persetujuan pembalikan</h3>
               <p>
                 {{ revApprAttempt.customerLabel }} — {{ revApprAttempt.itemLabel }}. Periode yang dicatat:
-                mulai {{ revApprAttempt.fromIso }}; berakhir {{ revApprAttempt.toIso }} (UTC).
+                mulai {{ formatRateTime(revApprAttempt.fromIso) }}; berakhir {{ formatRateTime(revApprAttempt.toIso) }}.
               </p>
               <p>Alasan pembalikan: {{ revApprAttempt.reason }}</p>
               <p>{{ revApprAttempt.impact }}</p>
@@ -2398,7 +2399,7 @@ async function resendRevAppr() {
               <p v-if="revApprAttempt">
                 Permintaan yang belum pasti: {{ revApprAttempt.customerLabel }} — {{ revApprAttempt.itemLabel }}.
                 Alasan pembalikan: {{ revApprAttempt.reason }}.
-                Periode yang dicatat: mulai {{ revApprAttempt.fromIso }}; berakhir {{ revApprAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(revApprAttempt.fromIso) }}; berakhir {{ formatRateTime(revApprAttempt.toIso) }}.
               </p>
               <p v-if="revApprReplayError" class="field-error">Kirim ulang ditolak: {{ revApprReplayError }}</p>
               <p v-if="revApprSettleError" class="field-error">{{ revApprSettleError }}</p>
@@ -2419,7 +2420,7 @@ async function resendRevAppr() {
               <p v-if="revApprAttempt">
                 Permintaan yang belum pasti: {{ revApprAttempt.customerLabel }} — {{ revApprAttempt.itemLabel }}.
                 Alasan pembalikan: {{ revApprAttempt.reason }}.
-                Periode yang dicatat: mulai {{ revApprAttempt.fromIso }}; berakhir {{ revApprAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(revApprAttempt.fromIso) }}; berakhir {{ formatRateTime(revApprAttempt.toIso) }}.
               </p>
               <p>
                 <button type="button" class="btn btn-secondary" :disabled="revApprBusy" @click="retireRevApprAttempt">Mulai persetujuan pembalikan baru</button>

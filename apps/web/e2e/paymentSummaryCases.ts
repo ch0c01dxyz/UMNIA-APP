@@ -293,8 +293,8 @@ async function controlledInteraction(h: PaymentSummaryHelpers, page: Page): Prom
   const reads = observeReads(page)
   await reader.open(ws)
   await captureState(page, 'large-currencies-360.png', () => expectRows(page, ...GOLDEN))
-  await expect(page.getByRole('main')).toContainText(/11[:.]17/)
-  await checkContrast(page.getByText('Waktu pembacaan (UTC)').first())
+  await expect(page.getByRole('main')).toContainText(/18[:.]17/)
+  await checkContrast(page.getByText('Waktu pembacaan (WIB)').first())
   await reads.check(ws)
   const held = await holdReads(page, ws, ws, ws)
   try {

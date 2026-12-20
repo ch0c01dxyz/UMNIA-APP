@@ -195,9 +195,9 @@ async function load() {
   }
 }
 
-async function readCustomers(offset: number, limit: number, criteria = applied.value) {
-  const query = 'limit=' + limit + (offset ? '&offset=' + offset : '')
-  const res = await apiFetch<CustomerList>(session, `/api/workspaces/${wsId.value}/customers/search?${query}`, {
+async function readCustomers(offset: number, limit: number | 'export', criteria = applied.value) {
+  const query = limit === 'export' ? '/export?offset=' + offset : '?limit=' + limit + (offset ? '&offset=' + offset : '')
+  const res = await apiFetch<CustomerList>(session, `/api/workspaces/${wsId.value}/customers/search${query}`, {
     method: 'POST', body: criteria
   })
   if (!Array.isArray(res.data?.items) || res.data.items.some(row => row.workspace_id !== wsId.value)) throw new Error('Invalid customer list')
@@ -213,6 +213,15 @@ function showPage(list: CustomerList, offset: number) {
   canViewBills.value = list.can_view_bills === true
   historyCustomer.value = null
   canAdjust.value = list.can_adjust_deposit === true
+}
+
+const importKey = ref(0)
+async function imported(count: number) {
+  importKey.value++
+  clearSearch()
+  saved.value = null
+  changeNotice.value = count + ' pelanggan berhasil diimpor.'
+  await refreshListAfterSave()
 }
 
 async function changed(notice: string) {
@@ -286,11 +295,11 @@ async function downloadCustomers() {
   try {
     const rows: string[][] = []
     const seen = new Set<string>()
-    const batch = 100
+    const batch = 5000
     const criteria = applied.value
     const includeBills = canViewBills.value
     for (let offset = 0; ; offset += batch) {
-      const list = await readCustomers(offset, batch, criteria)
+      const list = await readCustomers(offset, 'export', criteria)
       if (includeBills && !list.can_view_bills) throw new Error()
       if (stalePost(gen) || session.token.value !== token) return
       for (const customer of list.items) {
@@ -504,6 +513,7 @@ async function resendCreate() {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <CustomerImport v-if="canManage" :key="importKey" :workspace="wsId" @saved="imported" />
         <section class="card" aria-labelledby="list-heading">
           <div class="directory-heading">
             <h2 id="list-heading">Daftar pelanggan</h2>

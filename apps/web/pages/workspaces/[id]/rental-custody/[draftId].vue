@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatRateTime } from '~/lib/rateTime'
 import { billingPeriods, formatRateAmount, isBillingPeriod, type BillingPeriod } from '~/lib/billingPeriod'
 // Serah terima unit workspace (GET custody / GET holds / POST holds /
 // POST handover / POST return untuk satu draft; GET koleksi 50 baris
@@ -1971,7 +1972,7 @@ async function resendRet() {
           <div v-if="draftRow || fact">
             <p>
               <strong>{{ customerLabel(contextCustomerId ?? '') }} — {{ catalogLabel(contextItemId ?? '') }}</strong><br>
-              Periode yang dicatat: mulai {{ contextFromIso }}; berakhir {{ contextToIso }} (UTC)<br>
+              Periode yang dicatat: mulai {{ formatRateTime(contextFromIso) }}; berakhir {{ formatRateTime(contextToIso) }}<br>
               Status: Draf
             </p>
           </div>
@@ -2012,7 +2013,7 @@ async function resendRet() {
           <p v-if="factLoading" role="status">Memuat harga yang dicatat…</p>
           <div v-else-if="fact">
             <p>
-              Harga yang dicatat: {{ formatRateAmount(fact.total_minor, fact.currency) }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ formatRateAmount(fact.amount_minor, fact.currency) }}), dicatat {{ fact.accepted_at }} (UTC).
+              Harga yang dicatat: {{ formatRateAmount(fact.total_minor, fact.currency) }} ({{ fact.units }} × {{ billingPeriods[fact.billing_period ?? 'day'].label }} @ {{ formatRateAmount(fact.amount_minor, fact.currency) }}), dicatat {{ formatRateTime(fact.accepted_at) }}.
             </p>
             <p class="hint">
               Fakta ini hanya mencatat harga yang dilihat untuk draf ini. Ini bukan persetujuan pelanggan, bukan
@@ -2036,25 +2037,25 @@ async function resendRet() {
             <p v-if="custody.status === 'out'">
               <strong>Unit sedang dipinjam</strong><br>
               Unit: {{ custodyAssetLabel }}<br>
-              Diserahkan: {{ custody.handed_out_at }} (UTC)
+              Diserahkan: {{ formatRateTime(custody.handed_out_at) }}
             </p>
             <p v-else-if="custody.status === 'returned'">
               <strong>Sudah dikembalikan</strong><br>
               Unit: {{ custodyAssetLabel }}<br>
-              Diserahkan: {{ custody.handed_out_at }} (UTC)<br>
-              Dikembalikan: {{ custody.returned_at }} (UTC)
+              Diserahkan: {{ formatRateTime(custody.handed_out_at) }}<br>
+              Dikembalikan: {{ formatRateTime(custody.returned_at) }}
             </p>
             <p v-else-if="custody.status === 'damaged'">
               <strong>Dikembalikan rusak</strong><br>
               Unit: {{ custodyAssetLabel }}<br>
-              Diserahkan: {{ custody.handed_out_at }} (UTC)<br>
-              Dikembalikan: {{ custody.returned_at }} (UTC)
+              Diserahkan: {{ formatRateTime(custody.handed_out_at) }}<br>
+              Dikembalikan: {{ formatRateTime(custody.returned_at) }}
             </p>
             <p v-else-if="custody.status === 'lost'">
               <strong>Dinyatakan hilang</strong><br>
               Unit: {{ custodyAssetLabel }}<br>
-              Diserahkan: {{ custody.handed_out_at }} (UTC)<br>
-              Dinyatakan hilang: {{ custody.resolved_at }} (UTC)
+              Diserahkan: {{ formatRateTime(custody.handed_out_at) }}<br>
+              Dinyatakan hilang: {{ formatRateTime(custody.resolved_at) }}
             </p>
             <p class="hint">
               Catatan ini hanya mencatat serah terima unit untuk draf ini. Ini bukan persetujuan pelanggan, bukan
@@ -2109,7 +2110,7 @@ async function resendRet() {
               <h3 ref="formAlert" tabindex="-1">Konfirmasi pembuatan hold</h3>
               <p>
                 {{ holdAttempt.customerLabel }} — {{ holdAttempt.itemLabel }}. Periode yang dicatat:
-                mulai {{ holdAttempt.fromIso }}; berakhir {{ holdAttempt.toIso }} (UTC).
+                mulai {{ formatRateTime(holdAttempt.fromIso) }}; berakhir {{ formatRateTime(holdAttempt.toIso) }}.
               </p>
               <p>Unit: {{ holdAttempt.assetLabel }}</p>
               <p>
@@ -2134,7 +2135,7 @@ async function resendRet() {
               </p>
               <p v-if="holdAttempt">
                 Permintaan yang belum pasti: {{ holdAttempt.customerLabel }} — {{ holdAttempt.itemLabel }}. Unit:
-                {{ holdAttempt.assetLabel }}. Periode yang dicatat: mulai {{ holdAttempt.fromIso }}; berakhir {{ holdAttempt.toIso }} (UTC).
+                {{ holdAttempt.assetLabel }}. Periode yang dicatat: mulai {{ formatRateTime(holdAttempt.fromIso) }}; berakhir {{ formatRateTime(holdAttempt.toIso) }}.
               </p>
               <p v-if="holdReplayError" class="field-error">Kirim ulang ditolak: {{ holdReplayError }}</p>
               <p v-if="holdSettleError" class="field-error">{{ holdSettleError }}</p>
@@ -2154,7 +2155,7 @@ async function resendRet() {
               </p>
               <p v-if="holdAttempt">
                 Permintaan yang belum pasti: {{ holdAttempt.customerLabel }} — {{ holdAttempt.itemLabel }}. Unit:
-                {{ holdAttempt.assetLabel }}. Periode yang dicatat: mulai {{ holdAttempt.fromIso }}; berakhir {{ holdAttempt.toIso }} (UTC).
+                {{ holdAttempt.assetLabel }}. Periode yang dicatat: mulai {{ formatRateTime(holdAttempt.fromIso) }}; berakhir {{ formatRateTime(holdAttempt.toIso) }}.
               </p>
               <p>
                 <button type="button" class="btn btn-secondary" :disabled="holdBusy" @click="retireHoldAttempt">Mulai hold baru</button>
@@ -2170,7 +2171,7 @@ async function resendRet() {
               <h3 ref="formAlert" tabindex="-1">Konfirmasi serah terima</h3>
               <p>
                 {{ handAttempt.customerLabel }} — {{ handAttempt.itemLabel }}. Periode yang dicatat:
-                mulai {{ handAttempt.fromIso }}; berakhir {{ handAttempt.toIso }} (UTC).
+                mulai {{ formatRateTime(handAttempt.fromIso) }}; berakhir {{ formatRateTime(handAttempt.toIso) }}.
               </p>
               <p>Unit: {{ handAttempt.assetLabel }}</p>
               <p>
@@ -2195,7 +2196,7 @@ async function resendRet() {
               </p>
               <p v-if="handAttempt">
                 Permintaan yang belum pasti: {{ handAttempt.customerLabel }} — {{ handAttempt.itemLabel }}. Unit:
-                {{ handAttempt.assetLabel }}. Periode yang dicatat: mulai {{ handAttempt.fromIso }}; berakhir {{ handAttempt.toIso }} (UTC).
+                {{ handAttempt.assetLabel }}. Periode yang dicatat: mulai {{ formatRateTime(handAttempt.fromIso) }}; berakhir {{ formatRateTime(handAttempt.toIso) }}.
               </p>
               <p v-if="handReplayError" class="field-error">Kirim ulang ditolak: {{ handReplayError }}</p>
               <p v-if="handSettleError" class="field-error">{{ handSettleError }}</p>
@@ -2215,7 +2216,7 @@ async function resendRet() {
               </p>
               <p v-if="handAttempt">
                 Permintaan yang belum pasti: {{ handAttempt.customerLabel }} — {{ handAttempt.itemLabel }}. Unit:
-                {{ handAttempt.assetLabel }}. Periode yang dicatat: mulai {{ handAttempt.fromIso }}; berakhir {{ handAttempt.toIso }} (UTC).
+                {{ handAttempt.assetLabel }}. Periode yang dicatat: mulai {{ formatRateTime(handAttempt.fromIso) }}; berakhir {{ formatRateTime(handAttempt.toIso) }}.
               </p>
               <p>
                 <button type="button" class="btn btn-secondary" :disabled="handBusy" @click="retireHandAttempt">Mulai serah terima baru</button>
@@ -2249,7 +2250,7 @@ async function resendRet() {
               <h3 ref="formAlert" tabindex="-1">Konfirmasi pengembalian</h3>
               <p>
                 {{ retAttempt.customerLabel }} — {{ retAttempt.itemLabel }}. Periode yang dicatat:
-                mulai {{ retAttempt.fromIso }}; berakhir {{ retAttempt.toIso }} (UTC).
+                mulai {{ formatRateTime(retAttempt.fromIso) }}; berakhir {{ formatRateTime(retAttempt.toIso) }}.
               </p>
               <p>Unit: {{ retAttempt.assetLabel }}</p>
               <p>Hasil: {{ retAttempt.outcome === 'returned' ? 'Utuh' : retAttempt.outcome === 'damaged' ? 'Rusak' : 'Hilang' }}</p>
@@ -2276,7 +2277,7 @@ async function resendRet() {
               <p v-if="retAttempt">
                 Permintaan yang belum pasti: {{ retAttempt.customerLabel }} — {{ retAttempt.itemLabel }}. Unit:
                 {{ retAttempt.assetLabel }}. Hasil: {{ retAttempt.outcome === 'returned' ? 'Utuh' : retAttempt.outcome === 'damaged' ? 'Rusak' : 'Hilang' }}.
-                Periode yang dicatat: mulai {{ retAttempt.fromIso }}; berakhir {{ retAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(retAttempt.fromIso) }}; berakhir {{ formatRateTime(retAttempt.toIso) }}.
               </p>
               <p v-if="retReplayError" class="field-error">Kirim ulang ditolak: {{ retReplayError }}</p>
               <p v-if="retSettleError" class="field-error">{{ retSettleError }}</p>
@@ -2297,7 +2298,7 @@ async function resendRet() {
               <p v-if="retAttempt">
                 Permintaan yang belum pasti: {{ retAttempt.customerLabel }} — {{ retAttempt.itemLabel }}. Unit:
                 {{ retAttempt.assetLabel }}. Hasil: {{ retAttempt.outcome === 'returned' ? 'Utuh' : retAttempt.outcome === 'damaged' ? 'Rusak' : 'Hilang' }}.
-                Periode yang dicatat: mulai {{ retAttempt.fromIso }}; berakhir {{ retAttempt.toIso }} (UTC).
+                Periode yang dicatat: mulai {{ formatRateTime(retAttempt.fromIso) }}; berakhir {{ formatRateTime(retAttempt.toIso) }}.
               </p>
               <p>
                 <button type="button" class="btn btn-secondary" :disabled="retBusy" @click="retireRetAttempt">Mulai pengembalian baru</button>

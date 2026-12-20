@@ -4,6 +4,7 @@ export interface TrainingStep {
   hint: string
   action: string
   fields?: Fields
+  section?: string
 }
 
 function open(menu: string, hint: string): TrainingStep {
@@ -71,6 +72,89 @@ export const trainingLessons = [
       { title: 'Usulan pembayaran', hint: 'Cocokkan metode, uang diterima, nilai pembayaran sewa dan pilihan kelebihan uang dengan bukti penerimaan.', fields: [['Metode', 'Tunai'], ['Diterima', 'Rp40.000,00'], ['Untuk tagihan', 'Rp20.000,00'], ['Kembalian', 'Rp20.000,00']], action: 'Setujui' },
       { title: 'Konfirmasi persetujuan pembayaran', hint: 'Jika semua rincian benar, pilih Setujui untuk mencatat pembayaran. Pilih Batalkan jika masih perlu diperiksa.', action: 'Setujui' },
       result('Pembayaran tercatat', 'Periksa riwayat dan sisa tagihan. Dalam contoh ini pembayaran melunasi seluruh harga sewa.', [['Pembayaran aktif', 'Rp20.000,00'], ['Sisa tagihan', 'Rp0,00'], ['Deposit dari pembayaran ini', 'Rp0,00']])
+    ]
+  },
+  {
+    id: 'rental-exchange', title: 'Menukar barang sewa sebagai Pemilik', goal: 'Periksa selisih harga dan deposit sebelum menyerahkan pengganti.',
+    steps: [
+      open('Serah terima', 'Buka sewa lama setelah menyiapkan draf pengganti untuk pelanggan dan periode yang sama, menyepakati harga, serta menahan unit pengganti.'),
+      { title: 'Tukar barang sewa', hint: 'Siapkan nomor seri unit baru. Pastikan semua bagian barang lama sudah kembali utuh.', action: 'Cari unit pengganti' },
+      { title: 'Tukar barang sewa', hint: 'Dari harga lama Rp150.000,00, pelanggan sudah membayar Rp120.000,00. Harga baru Rp100.000,00. Selisih melunasi sisa tagihan dahulu.', fields: [['Unit pengganti', 'Kamera mini · KM02', 'Pilih Kamera mini dan cocokkan nomor seri KM02 dengan barang yang diterima pelanggan.'], ['Pengurangan sisa tagihan', 'Rp30.000,00'], ['Tambahan deposit pelanggan', 'Rp20.000,00']], action: 'Konfirmasi penukaran' },
+      result('Tukar barang sewa', 'Periksa serah terima pengganti. Jika harga pengganti lebih mahal, selisihnya menjadi tambahan tagihan.', [['Barang lama', 'Kembali'], ['Kamera mini', 'Diserahkan']])
+    ]
+  },
+  {
+    id: 'rental-loss', title: 'Mengusulkan biaya barang hilang', goal: 'Cantumkan nominal dan alasan untuk diperiksa Pemilik.',
+    steps: [
+      open('Serah terima', 'Pilih sewa rupiah yang sudah dilaporkan hilang.'),
+      { title: 'Biaya kehilangan', hint: 'Periksa barang yang hilang. Ajukan satu jumlah untuk seluruh barang yang hilang pada sewa ini.', fields: [['Biaya kehilangan (Rp)', '50000', 'Ketik 50000 tanpa titik sesuai penilaian petugas.'], ['Alasan dan barang yang hilang', 'Kamera KS01 hilang saat perjalanan', 'Ketik nama barang, nomor seri, dan alasan kehilangan.']], action: 'Ajukan biaya kehilangan' },
+      result('Biaya kehilangan', 'Tagihan belum berubah. Tunggu keputusan Pemilik sebelum menagih biaya ini.', [['Status', 'Menunggu persetujuan Pemilik']])
+    ]
+  },
+  {
+    id: 'rental-loss-approval', title: 'Memeriksa biaya kehilangan sebagai Pemilik', goal: 'Cocokkan usulan dengan laporan kehilangan sebelum menagih.',
+    steps: [
+      open('Serah terima', 'Cari sewa yang dilaporkan hilang dan buka usulan biaya.'),
+      { title: 'Biaya kehilangan', hint: 'Periksa nomor seri, laporan dan nominal. Pilih Tolak usulan jika ada kekeliruan. Pada latihan ini usulan sudah sesuai.', fields: [['Barang', 'Kamera KS01'], ['Usulan biaya', 'Rp50.000,00']], action: 'Setujui dan tagihkan' },
+      result('Biaya kehilangan', 'Jika barang ditemukan dan selesai diperiksa, tagihan kehilangan dibatalkan. Kelebihan pembayaran masuk ke deposit pelanggan.', [['Tambahan tagihan', 'Rp50.000,00']])
+    ]
+  },
+  {
+    id: 'rental-deposit', title: 'Membayar sewa dengan deposit', goal: 'Gunakan sebagian saldo pelanggan sesuai sisa tagihan rupiah.',
+    steps: [
+      open('Pembayaran', 'Periksa nama pelanggan, saldo deposit dan sisa tagihan. Contoh ini memiliki saldo Rp30.000,00 dan tagihan Rp20.000,00.'),
+      { title: 'Usulan pembayaran', hint: 'Jumlah yang dipakai tidak boleh melebihi saldo atau sisa tagihan.', fields: [['Metode', 'Saldo deposit', 'Pilih Saldo deposit untuk memakai uang pelanggan yang sudah tersimpan.'], ['Jumlah deposit yang dipakai', '20.000', 'Ketik 20000 untuk melunasi sewa.']], action: 'Usulkan pembayaran' },
+      { title: 'Konfirmasi usulan pembayaran', hint: 'Periksa pelanggan dan jumlah sekali lagi. Saldo baru berkurang setelah Pemilik menyetujui.', action: 'Usulkan pembayaran' },
+      result('Usulan menunggu persetujuan', 'Pemilik dapat menyetujui sendiri. Sesudah disetujui, cocokkan sisa deposit dengan riwayat pelanggan.', [['Perkiraan saldo setelah persetujuan', 'Rp10.000,00'], ['Perkiraan sisa tagihan', 'Rp0,00']])
+    ]
+  },
+  {
+    id: 'rental-invoice', title: 'Menyiapkan invoice dan pengingat pembayaran', goal: 'Periksa sisa tagihan dan penerima sebelum membagikan pengingat.',
+    steps: [
+      open('Pembayaran', 'Pilih sewa yang belum lunas dan tidak memiliki usulan pembayaran yang menunggu persetujuan.'),
+      { title: 'Dokumen sewa', hint: 'Buka dokumen untuk memeriksa tagihan terbaru.', action: 'Lihat invoice dan kuitansi' },
+      { title: 'Dokumen sewa', hint: 'Invoice menunjukkan tagihan. Kuitansi adalah bukti pembayaran yang disetujui. Gunakan Cetak atau simpan PDF jika membutuhkan salinan.', fields: [['Pilih dokumen', 'Invoice sewa', 'Pilih Invoice sewa untuk memeriksa sisa pembayaran.'], ['Sisa tagihan', 'Rp30.000,00']], action: 'Pengingat pembayaran' },
+      { title: 'Pengingat pembayaran', section: 'Dokumen sewa', hint: 'Cocokkan nama, jumlah dan tanggal akhir sewa. Sertakan rekening hanya bila diperlukan.', fields: [['Pelanggan', 'Sanggar Mentari'], ['Sisa pembayaran', 'Rp30.000,00']], action: 'Salin pengingat' },
+      result('Dokumen sewa', 'Periksa nomor penerima sebelum menempel pesan di WhatsApp. Latihan ini tidak menyalin atau mengirim pesan.', [['Pengiriman', 'Manual']])
+    ]
+  },
+  {
+    id: 'rental-collection', title: 'Mencatat hasil penagihan dan janji bayar', goal: 'Jadwalkan tindak lanjut tanpa mengubah jatuh tempo.',
+    steps: [
+      open('Pembayaran', 'Buka sewa yang sudah diserahkan dan belum lunas. Pastikan tidak ada pembayaran yang menunggu persetujuan.'),
+      { title: 'Riwayat penagihan', hint: 'Baca catatan terakhir sebelum menghubungi pelanggan agar tidak menagih dua kali.', action: 'Buka riwayat penagihan' },
+      { title: 'Riwayat penagihan', hint: 'Misalnya hari ini 10 Mei. Pelanggan menjanjikan pelunasan dua hari lagi.', fields: [['Hasil penagihan', 'Pelanggan akan melunasi lewat transfer', 'Ketik hasil percakapan secara singkat.'], ['Hubungi lagi pada (opsional)', '11 Mei', 'Pilih tanggal tim perlu menghubungi pelanggan lagi.'], ['Janji pelunasan (opsional)', '12 Mei', 'Pilih tanggal yang disepakati dengan pelanggan.']], action: 'Simpan catatan penagihan' },
+      result('Riwayat penagihan', 'Catatan hanya untuk tim. Janji bayar belum berarti lunas. Jatuh tempo tetap mengikuti akhir sewa.', [['Tindak lanjut', '11 Mei'], ['Janji pelunasan', '12 Mei']])
+    ]
+  },
+  {
+    id: 'customer-contact', title: 'Mencari pelanggan dan melengkapi kontak', goal: 'Temukan pelanggan yang tepat dan lengkapi kontak pada profilnya.',
+    steps: [
+      open('Pelanggan', 'Periksa dahulu apakah pelanggan sudah ada dalam daftar.'),
+      { title: 'Daftar pelanggan', hint: 'Gunakan nama atau sebagian nomor WhatsApp. Nomor berawalan 08 juga dapat ditemukan dengan awalan +62.', fields: [['Cari pelanggan', 'Sanggar Mentari', 'Ketik Sanggar Mentari pada kolom pencarian.']], action: 'Cari' },
+      { title: 'Daftar pelanggan', hint: 'Jika nama sama, cocokkan identitas pelanggan dahulu. Tekan namanya untuk membuka profil.', action: 'Sanggar Mentari' },
+      { title: 'Kontak pelanggan', section: 'Profil pelanggan', hint: 'Pilih Tambah kontak jika masih kosong. Jika data sudah ada, pilih Edit kontak.', action: 'Tambah kontak' },
+      { title: 'Kontak pelanggan', section: 'Profil pelanggan', hint: 'Semua isian kontak bersifat opsional. Gunakan data contoh saat latihan.', fields: [['Nomor WhatsApp', '0812 0000 0000', 'Ketik nomor yang diberikan pelanggan.'], ['Email pelanggan', 'latihan@example.invalid', 'Ketik alamat email bila tersedia.']], action: 'Simpan kontak' },
+      result('Profil pelanggan', 'Cocokkan data yang tampil. Kembali ke daftar untuk mencari pelanggan lain.', [['Nama', 'Sanggar Mentari']])
+    ]
+  },
+  {
+    id: 'finance-overdue', title: 'Menemukan pelanggan yang sudah jatuh tempo', goal: 'Periksa tagihan dan usulan pembayaran sebelum menagih.',
+    steps: [
+      open('Pelanggan', 'Gunakan daftar pelanggan untuk menyaring tagihan sewa rupiah yang telah jatuh tempo.'),
+      { title: 'Daftar pelanggan', hint: 'Piutang dihitung sejak serah terima. Jatuh tempo mengikuti akhir masa sewa meskipun barang sudah kembali.', fields: [['Tampilkan', 'Sudah jatuh tempo', 'Pilih Sudah jatuh tempo lalu tekan Cari.']], action: 'Cari' },
+      { title: 'Daftar pelanggan', hint: 'Periksa kolom Piutang sewa. Bila muncul Periksa usulan pembayaran, tunggu keputusan Pemilik sebelum menagih.', fields: [['Sanggar Mentari', 'Jatuh tempo Rp30.000,00']], action: 'Sanggar Mentari' },
+      result('Profil pelanggan', 'Cocokkan sisa tagihan per barang di bagian Sewa. Baca riwayat Penagihan sebelum menghubungi pelanggan.', [['Sudah jatuh tempo', 'Rp30.000,00']])
+    ]
+  },
+  {
+    id: 'finance-deposits', title: 'Mencocokkan deposit bulanan sebagai Pemilik', goal: 'Cocokkan saldo awal, uang masuk, uang keluar dan saldo akhir.',
+    steps: [
+      open('Fitur', 'Temukan kartu Keuangan Sederhana yang aktif.'),
+      { title: 'Keuangan Sederhana', hint: 'Buka laporan keuangan dari kartu fitur.', action: 'Laba rugi & pengeluaran' },
+      { title: 'Laba rugi & pengeluaran', hint: 'Pilih bulan laporan, lalu cari bagian Deposit pelanggan. Periksa transaksi pada baris pelanggan.', fields: [['Bulan laporan', 'Mei', 'Pilih bulan yang ingin diperiksa.'], ['Saldo awal', 'Rp10.000,00'], ['Deposit masuk', 'Rp30.000,00'], ['Deposit keluar', 'Rp20.000,00']], action: 'Sanggar Mentari · Riwayat' },
+      { title: 'Deposit pelanggan', hint: 'Saldo awal ditambah deposit masuk dikurangi deposit keluar menghasilkan saldo akhir. Bila ada selisih, periksa riwayat mutasinya.', fields: [['Saldo akhir', 'Rp20.000,00'], ['Selisih', 'Cocok']], action: 'Unduh Excel deposit' },
+      result('Deposit pelanggan', 'Bandingkan laporan dengan catatan usaha. Dalam latihan ini tidak ada berkas yang diunduh.', [['Saldo akhir', 'Rp20.000,00']])
     ]
   },
   {

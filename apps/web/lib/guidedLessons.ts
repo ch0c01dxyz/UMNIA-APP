@@ -1,4 +1,4 @@
-import { trainingLessons } from './trainingLessons.ts'
+import { trainingLessons, type TrainingStep } from './trainingLessons.ts'
 import { destinations } from './workspaceNavigation.ts'
 
 const workspaceMenu = destinations.map(([, label]) => label)
@@ -26,7 +26,7 @@ export const guidedLessons = trainingLessons.map(lesson => {
   const location = ['Menu navigasi', menu]
   const steps = [
     { path: ['Menu navigasi'], title: 'Temukan menu usaha', hint: 'Mulailah dari usaha Anda. Di komputer, lihat menu di sebelah kiri. Jika hanya ikon yang terlihat, atau Anda memakai ponsel, tekan tombol bergambar tiga garis di kiri atas untuk melihat nama menu.', action: 'Menu navigasi' },
-    { path: ['Menu navigasi', menu], title: 'Menu navigasi', hint: 'Pilih ' + menu + ' pada daftar menu workspace.', action: menu, menu: workspaceMenu }
+    { path: ['Menu navigasi', menu], title: 'Menu navigasi', hint: 'Pilih ' + menu + ' pada daftar menu usaha.', action: menu, menu: workspaceMenu }
   ]
   if (fromDraft) {
     location.push('Riwayat draf', entry.action)
@@ -34,11 +34,15 @@ export const guidedLessons = trainingLessons.map(lesson => {
   } else {
     steps[1]!.hint += ' ' + entry.hint
   }
-  const screens = rest.map(screen => {
+  const screens = rest.map((screen: TrainingStep) => {
     const path = fromDraft ? [menu, 'Riwayat draf', entry.action] : [menu]
     if (lesson.id === 'rental-draft' && ['Penawaran harga', 'Konfirmasi pencatatan harga', 'Harga tercatat'].includes(screen.title)) {
       path.push('Riwayat draf', 'Lihat harga')
     }
+    if (lesson.id === 'finance-deposits' && screen.title !== 'Keuangan Sederhana') {
+      path.push('Keuangan Sederhana', 'Laba rugi & pengeluaran')
+    }
+    if (screen.section) path.push(screen.section)
     const section = lesson.id === 'rental-approval' && screen.title === 'Usulan pembayaran'
       ? 'Usulan pembayaran menunggu persetujuan' : screenSections[screen.title] ?? screen.title
     if (section && section !== path[path.length - 1]) path.push(section)

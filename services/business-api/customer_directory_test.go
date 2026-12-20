@@ -42,6 +42,25 @@ func TestCustomerDirectory(t *testing.T) {
 	}
 	id := v["id"].(string)
 	path := base + "/" + id
+	// Read both tables directly, without relying on endpoint authorization.
+	for _, tc := range []struct {
+		actor, scope      string
+		parties, contacts int
+	}{
+		{env.ownerID, ws, 1, 1}, {env.mgrID, ws, 1, 1}, {env.cashID, ws, 1, 0},
+		{env.otherID, ws, 0, 0}, {env.otherID, env.wsB, 0, 0}, {env.ownerID, env.wsB, 0, 0},
+	} {
+		tx, err := beginTenantSnapshot(t.Context(), env.db, tc.actor, tc.scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parties, contacts int
+		err = tx.QueryRow("SELECT (SELECT count(*) FROM parties WHERE id=$1),(SELECT count(*) FROM customer_contacts WHERE customer_id=$1)", id).Scan(&parties, &contacts)
+		tx.Rollback()
+		if err != nil || parties != tc.parties || contacts != tc.contacts {
+			t.Fatal("unexpected directory visibility", parties, contacts, err)
+		}
+	}
 	profile := func(token string) map[string]any {
 		c, v := doJSON(t, env.srv, "GET", path+"/profile?page=1", token, nil)
 		if c != 200 {
@@ -53,6 +72,21 @@ func TestCustomerDirectory(t *testing.T) {
 		rows := search(env.mgrToken, term, "contact", 200)
 		if len(rows) != 1 || rows[0].(map[string]any)["whatsapp"] != "+6281200000000" {
 			t.Fatal(rows)
+		}
+	}
+	for _, who := range []struct {
+		token string
+		want  int
+	}{{owner, 1}, {env.cashToken, 0}} {
+		code, v := doJSON(t, env.srv, "POST", base+"/search/export?offset=0", who.token, map[string]string{"search": "melati"})
+		if code != 200 || len(v["items"].([]any)) != who.want {
+			t.Fatal(code, v)
+		}
+		for _, item := range v["items"].([]any) {
+			row := item.(map[string]any)
+			if row["id"] != id || row["email"] != nil || row["whatsapp"] != nil || row["address"] != nil {
+				t.Fatal("invalid export")
+			}
 		}
 	}
 	search(env.otherToken, "", "all", 403)

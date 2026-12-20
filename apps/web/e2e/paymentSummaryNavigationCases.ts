@@ -63,7 +63,7 @@ async function rememberFigures(page: Page, row: CurrencyRow) {
   const region = page.getByRole('region', { name: `Mata uang ${row.currency}`, exact: true })
   const time = mainTarget(page).locator('time')
   await expect(time).toHaveAttribute('datetime', OBSERVED)
-  await expect(time).toHaveText(/11[.:]17[.:]04/)
+  await expect(time).toHaveText(/18[.:]17[.:]04/)
   const nodes = await Promise.all([region, time].map(locator => locator.evaluateHandle(node => node)))
   const observation = await time.innerText()
   return async () => {
@@ -155,7 +155,7 @@ async function verifyInvalidRoutes(fixtures: NavigationFixtures, page: Page): Pr
     await expectLocation(report, path + suffix)
     const main = mainTarget(page)
     await expect(main.getByRole('alert')).toContainText('Tautan usaha tidak valid')
-    await expect(main).not.toContainText(/unit tarif|Waktu pembacaan \(UTC\)/)
+    await expect(main).not.toContainText(/unit tarif|Waktu pembacaan \(WIB\)/)
     await expect(main.getByText(/^\s*\d+\s*$/)).toHaveCount(0)
     await reads.check(ws)
   }

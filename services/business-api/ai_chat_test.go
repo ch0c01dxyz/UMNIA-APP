@@ -140,6 +140,17 @@ func TestWorkspaceChatScope(t *testing.T) {
 	if strings.Contains(prompts[len(prompts)-1], "hasil_bersih_IDR") {
 		t.Fatal("unrelated question sent monthly figures")
 	}
+	due := map[string]string{"message": "Berapa tunggakan sewa yang jatuh tempo?"}
+	for _, tc := range []struct {
+		token   string
+		allowed bool
+	}{{env.ownerToken, true}, {env.mgrToken, false}, {env.cashToken, false}} {
+		check("POST", route, tc.token, due, 200)
+		last := prompts[len(prompts)-1]
+		if strings.Contains(last, "jatuh_tempo_IDR") != tc.allowed || strings.Contains(last, "Pelanggan Rental") || strings.Contains(last, "Private expense memo") {
+			t.Fatal("receivables scope")
+		}
+	}
 	during = func() { revokeEntitlement(t, env.boot, env.wsA, "finance.basic") }
 	check("POST", route, env.ownerToken, loss, 403)
 	during = nil

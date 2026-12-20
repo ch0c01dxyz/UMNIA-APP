@@ -43,6 +43,25 @@ To restore an earlier backup, use the tag from its local JSON receipt. Use a fre
 
 This is an on-demand logical backup at the dump snapshot time. Later transactions require a later backup or a separate WAL recovery procedure. Restoring individual modules into a live workspace follows the [module backup guide](module-backup.md).
 
+## Verify access before cutover
+
+1. Prepare a fresh, isolated target with the approved role provisioning for its platform. On Windows, start the business database with [the Compose configuration](../../deploy/windows/compose.yml) and its [first-start role script](../../deploy/windows/initdb/01-runtime-roles.sh) on an empty volume. Use dedicated target credentials, an isolated project and a free loopback port. Check the additional archive, module and broker roles against the source inventory before restoring. A logical database dump does not recreate cluster roles or their attributes.
+2. Verify the receipt source and restore into a new database. Compare the migration markers with the intended application version. Apply any missing migrations in order to the isolated target. Keep the application offline during this check.
+3. Run this read-only probe as the authorized target bootstrap operator in the restored database. The two test identifiers must be absent. Expect two false values. Stop on any error, including a permission error from a function owner. Check the target's approved role setup before retrying. Never give the application account superuser or row-security bypass privileges.
+
+~~~sql
+BEGIN READ ONLY;
+SET LOCAL ROLE umnia_business;
+SELECT app.is_member('00000000-0000-4000-8000-000000000000',
+                     '00000000-0000-4000-8000-000000000000') AS member,
+       app.has_permission('00000000-0000-4000-8000-000000000000',
+                          '00000000-0000-4000-8000-000000000000',
+                          'view_workspace') AS permitted;
+ROLLBACK;
+~~~
+
+4. Sign in to the isolated application with QA identities. Check that an owner and manager can read and update a synthetic customer contact, a cashier can see the customer without the contact, and an unrelated account cannot access either record. Compare business, payment and audit counts with the expected snapshot. Check a known payment and the latest transactions against independently retained records before authorizing cutover.
+
 ## Apply the retention period from the local Admin panel
 
 A locally enrolled Admin sets the period under **Cadangan online → Atur masa simpan cadangan**. The initial value is 7 days. The runner reads the current policy from the local Admin database when retention is requested. Provision a dedicated login on that database after migration 023, using the normal protected password setup. Grant it membership in `umnia_backup_policy_reader`. The login only needs to connect and call `admin_backup_policy.retention_days()`. Keep its password in the PostgreSQL password file available to the account running the Admin-side psql command.
@@ -69,6 +88,16 @@ The preview is read-only. Use the second command in the existing backup job to a
 
 On 13 December 2026 the Windows Compose drill downloaded the encrypted release asset from GitHub, checked it against its local receipt, decrypted it locally and restored it into a fresh database. All 37 user tables matched the source by row count and row-content digest (3,406 rows). Download, verification, decryption and database restoration took 3.15 seconds for the 453,298-byte ciphertext. This measures a small QA archive with existing PostgreSQL roles on the same cluster. The native PostgreSQL restore on Ubuntu is recorded below.
 
+
+### Windows pilot recovery and access checks, 20 December 2026
+
+The 02:00 WIB receipt matched the scheduled pilot database. The first isolated restore took 3.10 seconds. The rows loaded, but assigning only placeholder role names left the owner of the membership helper without permission to read memberships. The access probe exposed this failure.
+
+A second PostgreSQL 16 Compose cluster used the standard first-start role script, a temporary data volume and no container network. Download, receipt verification, local decryption and restore took 5.28 seconds, excluding cluster preparation and migrations. The snapshot ended at migration 039, before 040 and 041 reached the pilot. Both migrations applied to the copy. Counts remained at six businesses, eight payments and 93 audit events. No invalid indexes or unvalidated constraints were found. The two new tables started empty. This drill does not verify recovery of contacts or collection notes created after the snapshot.
+
+Direct SQL tests under the application role verified owner and manager visibility, manager updates, cashier contact denial for reads and writes, and unrelated-account denial. These six checks passed on 041 and after applying 042 twice in a rolled-back transaction. The tests used temporary contact data. They did not exercise browser sign-in against the restored database.
+
+The manual pilot health probe returned seven successful checks. The broker privilege probe was read-only on the pilot. An analytics request ran on the restored copy because it writes audit events. The broker and health scheduled tasks remained disabled. The encrypted backup task remained scheduled. No application was switched to the restored database.
 
 ### Native PostgreSQL and point-in-time recovery
 

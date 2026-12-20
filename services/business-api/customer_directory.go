@@ -98,6 +98,14 @@ func (s *server) saveCustomerContact(w http.ResponseWriter, r *http.Request) {
 func (s *server) searchCustomers(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	limit, offset, ok := parsePagination(r)
+	export := strings.HasSuffix(r.URL.Path, "/export")
+	if export {
+		// Larger, contact-free batches avoid hundreds of round trips for Excel.
+		limit = 5000
+		if r.URL.Query().Has("limit") {
+			ok = false
+		}
+	}
 	var body struct {
 		Search string `json:"search"`
 		Filter string `json:"filter"`
@@ -154,6 +162,16 @@ func (s *server) searchCustomers(w http.ResponseWriter, r *http.Request) {
  SELECT customer_id,sum(due) AS due,coalesce(sum(due) FILTER(WHERE matured),0) AS overdue,bool_or(pending) AS pending
  FROM bills GROUP BY customer_id)`
 	}
+	result := ` SELECT coalesce(json_agg(to_jsonb(m)||jsonb_build_object('deposit_minor',app.customer_deposit_balance($1,m.id,'IDR')::text)
+ ORDER BY m.created_at,m.id),'[]') FROM matches m`
+	if export {
+		result = `, deposits AS (
+ SELECT customer_id,sum(delta_minor) AS balance FROM customer_deposit_movements
+ WHERE workspace_id=$1 AND currency='IDR' GROUP BY customer_id)
+ SELECT coalesce(json_agg(json_build_object('id',m.id,'workspace_id',m.workspace_id,'display_name',m.display_name,
+ 'deposit_minor',coalesce(d.balance,0)::text,'due_minor',m.due_minor,'overdue_minor',m.overdue_minor,'pending',m.pending)
+ ORDER BY m.created_at,m.id),'[]') FROM matches m LEFT JOIN deposits d ON d.customer_id=m.id`
+	}
 	var items json.RawMessage
 	err = tx.QueryRowContext(r.Context(), cte+`, matches AS (
  SELECT p.id,p.workspace_id,p.display_name,p.created_at,c.whatsapp,c.email,
@@ -166,9 +184,7 @@ func (s *server) searchCustomers(w http.ResponseWriter, r *http.Request) {
  AND CASE $4 WHEN 'contact' THEN coalesce(c.whatsapp||c.email||c.address,'')<>''
  WHEN 'no_contact' THEN coalesce(c.whatsapp||c.email||c.address,'')=''
  WHEN 'overdue' THEN b.overdue>0 WHEN 'outstanding' THEN b.due>0 WHEN 'pending' THEN b.pending ELSE true END
- ORDER BY p.created_at,p.id LIMIT $5 OFFSET $6)
- SELECT coalesce(json_agg(to_jsonb(m)||jsonb_build_object('deposit_minor',app.customer_deposit_balance($1,m.id,'IDR')::text)
- ORDER BY m.created_at,m.id),'[]') FROM matches m`, ws, body.Search, compactPhone(body.Search), body.Filter, limit, offset).Scan(&items)
+ ORDER BY p.created_at,p.id LIMIT $5 OFFSET $6)`+result, ws, body.Search, compactPhone(body.Search), body.Filter, limit, offset).Scan(&items)
 	if err != nil || tx.Commit() != nil {
 		fail()
 		return

@@ -6,11 +6,12 @@ test('simulation topics follow active modules and workspace permissions', async 
   let modules = ['rental.basic', 'inventory.basic', 'finance.basic']
   let owner = true
   let invite = true
+  let manage = true
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url())
     const body = url.pathname.endsWith('/auth/login') ? { token: 'fixture', subject_id: ws }
       : url.pathname.endsWith('/ai-sandbox') ? { workspace_id: ws, workspace_name: 'Usaha latihan', owner,
-        configured: false, can_manage_data: true, can_invite_members: invite, simulation_modules: modules }
+        configured: false, can_manage_data: manage, can_invite_members: invite, simulation_modules: modules }
       : {}
     return route.fulfill({ json: body })
   })
@@ -29,6 +30,27 @@ test('simulation topics follow active modules and workspace permissions', async 
   await expect(group).toHaveValue('rental.basic')
   expect(await options()).toEqual(expect.arrayContaining(['catalog','rate','unit','rental-return','rental-payment','rental-approval']))
   expect(await options()).not.toContain('stock')
+  expect(await options()).toEqual(expect.arrayContaining(['customer-contact','rental-loss','rental-loss-approval','rental-exchange','rental-deposit','rental-invoice','rental-collection']))
+  await topic.selectOption('rental-invoice')
+  await page.getByRole('button', { name: 'Mulai tur otomatis' }).click()
+  await page.getByRole('button', { name: 'Jeda', exact: true }).click()
+  const frame = page.frameLocator('iframe')
+  for (const action of ['Menu navigasi', 'Draf sewa', 'Pembayaran', 'Lihat invoice dan kuitansi', 'Pengingat pembayaran']) {
+    await expect(frame.locator('#next')).toHaveText(action)
+    await frame.locator('#next').click()
+  }
+  await expect(frame.locator('#trail li')).toHaveText(['Draf sewa', 'Riwayat draf', 'Pembayaran', 'Dokumen sewa', 'Pengingat pembayaran'])
+  await expect(frame.locator('#next')).toHaveText('Salin pengingat')
+  await page.getByRole('button', { name: 'Akhiri simulasi' }).click()
+  await group.selectOption('finance.basic')
+  expect(await options()).toEqual(['overview','finance-overdue','finance-deposits'])
+  modules = ['finance.basic']
+  await refresh()
+  await expect(topic.locator('option')).toHaveCount(2)
+  expect(await options()).toEqual(['overview','finance-deposits'])
+  modules = ['rental.basic', 'inventory.basic', 'finance.basic']
+  await refresh()
+  await expect(topic.locator('option')).toHaveCount(3)
   await group.selectOption('inventory.basic')
   expect(await options()).toEqual(['overview','stock','stock-out'])
   await group.selectOption('core')
@@ -41,11 +63,29 @@ test('simulation topics follow active modules and workspace permissions', async 
   await expect(page.locator('iframe')).toHaveCount(0)
   expect(await options()).toEqual(['member'])
   await group.selectOption('rental.basic')
+  expect(await options()).not.toContain('rental-loss-approval')
+  expect(await options()).not.toContain('rental-exchange')
+  expect(await options()).toEqual(expect.arrayContaining(['rental-loss','rental-collection']))
+  await group.selectOption('finance.basic')
+  expect(await options()).toEqual(['overview','finance-overdue'])
+  await topic.selectOption('finance-overdue')
+  await page.getByRole('button', { name: 'Mulai tur otomatis' }).click()
+  await expect(page.locator('iframe')).toBeVisible()
+  manage = false
+  await refresh()
+  await expect(page.locator('iframe')).toHaveCount(0)
+  await expect(topic).toHaveCount(0)
+  manage = true
+  await refresh()
+  await expect(topic).toBeVisible()
+  await group.selectOption('rental.basic')
   await topic.selectOption('rental-payment')
   modules = ['rental.basic']
   await refresh()
   await expect(topic).toHaveValue('overview')
-  expect(await options()).not.toContain('rental-payment')
+  for (const id of ['rental-payment','rental-collection','rental-deposit','rental-invoice']) {
+    expect(await options()).not.toContain(id)
+  }
   await topic.selectOption('rate')
   await page.getByRole('button', { name: 'Mulai tur otomatis' }).click()
   await expect(page.locator('iframe')).toBeVisible()

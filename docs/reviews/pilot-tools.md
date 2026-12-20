@@ -33,3 +33,9 @@ The managed and direct DeepSeek routes used simulated provider responses in the 
 The Unit page checks a single interval in WIB. The API uses one statement for the item, unit, live holds and current custody. Existing view permissions still govern this advisory read. It creates no reservation. New reservations still go through the locked hold operation and PostgreSQL overlap constraint.
 
 Compose checks covered archived items, past and adjacent periods, concurrent holds, expiry while waiting for the lock and damaged or lost units. The QA browser used a real API with an available unit and an on-loan unit. The date conversion crossed a UTC day boundary. Invalid query shapes were rejected and changed dates cleared the result. Chromium rendered light and dark at 360, 768 and 1366 pixels.
+
+## Payment correction evidence · migration 043
+
+Windows Compose QA used PostgreSQL 16, private RustFS 1.0.4 and disposable manager and owner accounts. The API test ran against both RustFS and a TLS fixture. A duplicate conditional write returned 412. A missing object was recovered from the signed Finance archive after deleting the QA row and object. A mismatched object remained untouched. A cashier and an unrelated owner were denied. Deactivating Rental allowed Finance history access. Deactivating Finance denied both reading and republication.
+
+Chromium exercised the Nuxt proxy and real API. A manager rejected an invalid file, previewed and enlarged an image, closed the viewer with Escape, cancelled without a POST, then saved once. The owner read the same proof before and after approval. Proof responses carried private, no-store. The preview and page fit at 360, 768 and 1440 CSS pixels in dark and light modes. These checks used synthetic data and do not certify a production storage deployment. See [configuration and archive limits](../operations/module-backup.md#optional-payment-correction-evidence).

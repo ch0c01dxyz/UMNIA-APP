@@ -204,6 +204,8 @@ export const guides: Guide[] = [
       ['POST rental/contracts/{draft_id}/payment-proposals','Kirim amount_minor, currency, method dan reference. Cantumkan tendered_minor serta excess_action berupa change atau deposit untuk kelebihan bayar.'],
       ['POST rental/contracts/{draft_id}/payment-proposals/{proposal_id}/approvals','Pemilik mengirim {} untuk menyetujui.'],
       ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals','Koreksi pencatatan dengan reason. Tidak mengirim dana ke pelanggan.'],
+      ['GET reversal-proposals/{proposal_id}/evidence','Pemilik atau pengusul membuka Bukti koreksi pada riwayat pembayaran. Periksa apakah gambar sesuai dengan alasan koreksi.'],
+      ['POST reversal-proposals/{proposal_id}/evidence','Sebelum disetujui, pengusul dapat menyimpan satu gambar lewat png (base64, maksimal 512 × 512 piksel dan 128 KB). Bukti tidak bisa diganti. Untuk mengirim ulang salinan tersimpan, gunakan {"publish":true}. Ini tidak mengubah saldo.'],
       ['POST rental/contracts/{draft_id}/payments/{payment_id}/reversal-proposals/{proposal_id}/approvals','Pemilik mengirim {}. Jika respons 409 berisi projected_balance negatif, tampilkan defisit dan minta persetujuan Pemilik. Setelah disetujui, kirim ulang dengan header X-Approved-Balance sesuai nilai tersebut.'],
       ['GET customers/{customer}/deposit-history?limit=20&offset=0','Baca saldo rupiah dan mutasi terbaru. delta_minor bernilai positif untuk penambahan dan negatif untuk pengurangan. Gunakan has_more untuk halaman berikutnya.'],
       ['POST customers/{customer}/deposit-adjustments','Kirim direction berupa credit atau debit, amount_minor dan reason.'],

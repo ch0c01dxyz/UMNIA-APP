@@ -23,15 +23,15 @@ const tableLabels: Record<string, string> = {
   rental_collections: 'Riwayat penagihan sewa',
   rental_document_profiles: 'Identitas dokumen sewa',
   rental_payment_proposals: 'Pengajuan pembayaran', rental_payments: 'Pembayaran', rental_payment_reversal_proposals: 'Pengajuan koreksi pembayaran',
-  rental_payment_reversals: 'Koreksi pembayaran', customer_deposit_adjustments: 'Koreksi deposit', finance_expenses: 'Pengeluaran dan koreksi', finance_budgets: 'Anggaran bulanan',
+  rental_payment_reversals: 'Koreksi pembayaran', customer_deposit_adjustments: 'Koreksi deposit', finance_expenses: 'Pengeluaran dan koreksi', finance_budgets: 'Anggaran bulanan', correction_evidence: 'Bukti koreksi pembayaran',
   inventory_items: 'Barang persediaan', inventory_movements: 'Pergerakan stok'
 }
 const scopeHints: Record<string, string> = {
   'core.data': 'Mencakup pelanggan, kontak, dan katalog barang.',
   'inventory.basic': 'Mencakup pergerakan stok serta data pelanggan dan barang yang terkait.',
   'rental.basic': 'Mencakup sewa, unit, tarif, serah terima, serta data pelanggan dan barang.',
-  'finance.basic': 'Mencakup pembayaran, pengeluaran, koreksi deposit, serta data sewa, pelanggan, dan barang yang terkait.',
-  'all.data': 'Mencakup pelanggan, kontak, barang, dan catatan lintas modul untuk usaha ini. Akun masuk, hak akses staf, dan pengaktifan modul dikelola terpisah.'
+  'finance.basic': 'Mencakup pembayaran, gambar bukti koreksi, pengeluaran, koreksi deposit, serta data sewa, pelanggan, dan barang yang terkait.',
+  'all.data': 'Mencakup pelanggan, kontak, barang, gambar bukti koreksi, dan catatan lintas modul untuk usaha ini. Akun masuk, hak akses staf, dan pengaktifan modul dikelola terpisah.'
 }
 const statuses = { missing: 'Belum ada', unchanged: 'Sudah sama', conflict: 'Berbeda' }
 const props = defineProps<{workspace: string}>()

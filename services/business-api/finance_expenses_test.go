@@ -147,10 +147,10 @@ func TestFinanceExpenses(t *testing.T) {
 		snap := call(env.wsA, "finance.basic", "export", env.ownerToken, "", nil, 200)
 		var legacy archiveEnvelope
 		var tables []archiveTable
-		if json.Unmarshal(snap, &legacy) != nil || json.Unmarshal(legacy.Snapshot, &tables) != nil || tables[len(tables)-1].Name != "finance_budgets" || tables[len(tables)-2].Name != "finance_expenses" {
+		if json.Unmarshal(snap, &legacy) != nil || json.Unmarshal(legacy.Snapshot, &tables) != nil || tables[len(tables)-1].Name != "correction_evidence" || tables[len(tables)-2].Name != "finance_budgets" || tables[len(tables)-3].Name != "finance_expenses" {
 			t.Fatal("archive tables")
 		}
-		for _, omit := range []int{1, 2} {
+		for _, omit := range []int{1, 2, 3} {
 			legacy.Snapshot, _ = json.Marshal(tables[:len(tables)-omit])
 			legacy.Signature = archiveSignature(make([]byte, 32), legacy)
 			old, _ := json.Marshal(legacy)

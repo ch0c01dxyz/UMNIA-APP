@@ -10,7 +10,7 @@ interface Report extends Counts {
   can_restore: boolean
 }
 const tableLabels: Record<string, string> = {
-  parties: 'Pelanggan', catalog_items: 'Barang', physical_assets: 'Unit barang', price_versions: 'Tarif',
+  parties: 'Pelanggan', customer_contacts: 'Kontak pelanggan', catalog_items: 'Barang', physical_assets: 'Unit barang', price_versions: 'Tarif',
   rental_contracts: 'Kontrak sewa', rental_agreed_prices: 'Harga sewa disepakati', rental_holds: 'Pemesanan unit',
   rental_late_fee_settings: 'Pengaturan denda', asset_component_rosters: 'Kelengkapan unit',
   rental_custody: 'Serah terima', rental_custody_sets: 'Rincian serah terima', rental_fixed_fee_snapshots: 'Ketentuan denda',
@@ -24,7 +24,7 @@ const tableLabels: Record<string, string> = {
   inventory_items: 'Barang persediaan', inventory_movements: 'Pergerakan stok'
 }
 const scopeHints: Record<string, string> = {
-  'core.data': 'Mencakup pelanggan dan katalog barang.',
+  'core.data': 'Mencakup pelanggan, kontak, dan katalog barang.',
   'inventory.basic': 'Mencakup pergerakan stok serta data pelanggan dan barang yang terkait.',
   'rental.basic': 'Mencakup sewa, unit, tarif, serah terima, serta data pelanggan dan barang.',
   'finance.basic': 'Mencakup pembayaran, pengeluaran, koreksi deposit, serta data sewa, pelanggan, dan barang yang terkait.',

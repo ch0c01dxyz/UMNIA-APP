@@ -8,8 +8,8 @@ definePageMeta({ key: route => route.path })
 useHead({ title: 'Pelanggan — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface CustomerRow { id: string, workspace_id: string, type: string, display_name: string, created_at: string, updated_at: string, deposit_minor?: string }
-interface CustomerList { items: CustomerRow[], can_manage?: boolean, can_adjust_deposit?: boolean }
+interface CustomerRow { id: string, workspace_id: string, type: string, display_name: string, created_at: string, updated_at: string, deposit_minor?: string, whatsapp?: string, email?: string, due_minor?: string, overdue_minor?: string, pending?: boolean }
+interface CustomerList { items: CustomerRow[], can_manage?: boolean, can_adjust_deposit?: boolean, can_view_bills?: boolean }
 
 const PAGE_LIMIT = 50
 const NAME_MAX_RUNES = 200
@@ -42,6 +42,20 @@ const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
 const canManage = ref(false)
+const canViewBills = ref(false)
+const contact = ref({ whatsapp: '', email: '', address: '' })
+const term = ref('')
+const filter = ref('all')
+const applied = ref({ search: '', filter: 'all' })
+const filtered = computed(() => !!applied.value.search || applied.value.filter !== 'all')
+function clearSearch() {
+  term.value = ''
+  filter.value = 'all'
+  applied.value = { search: '', filter: 'all' }
+}
+function clearContact() {
+  contact.value.whatsapp = contact.value.email = contact.value.address = ''
+}
 const changeNotice = ref('')
 const items = ref<CustomerRow[]>([])
 const pageOffset = ref(0)
@@ -117,7 +131,9 @@ onMounted(async () => {
 
 watch([wsId, () => session?.token.value], async () => {
   items.value = []
-  canManage.value = false
+  canManage.value = canViewBills.value = false
+  clearSearch()
+  clearContact()
   changeNotice.value = ''
   workspace.value = null
   historyCustomer.value = null
@@ -179,9 +195,11 @@ async function load() {
   }
 }
 
-async function readCustomers(offset: number, limit: number) {
+async function readCustomers(offset: number, limit: number, criteria = applied.value) {
   const query = 'limit=' + limit + (offset ? '&offset=' + offset : '')
-  const res = await apiFetch<CustomerList>(session, `/api/workspaces/${wsId.value}/customers?${query}`)
+  const res = await apiFetch<CustomerList>(session, `/api/workspaces/${wsId.value}/customers/search?${query}`, {
+    method: 'POST', body: criteria
+  })
   if (!Array.isArray(res.data?.items) || res.data.items.some(row => row.workspace_id !== wsId.value)) throw new Error('Invalid customer list')
   return res.data
 }
@@ -192,6 +210,8 @@ function showPage(list: CustomerList, offset: number) {
   pageOffset.value = offset
   hasMore.value = list.items.length > PAGE_LIMIT
   canManage.value = list.can_manage === true
+  canViewBills.value = list.can_view_bills === true
+  historyCustomer.value = null
   canAdjust.value = list.can_adjust_deposit === true
 }
 
@@ -201,7 +221,7 @@ async function changed(notice: string) {
   await refreshListAfterSave(items.value.length === 1 ? Math.max(0, pageOffset.value - PAGE_LIMIT) : pageOffset.value)
 }
 
-async function changePage(offset: number) {
+async function changePage(offset: number, criteria = applied.value) {
   const s = session
   if (!s || loadingMore.value || offset < 0 || selected.value) return
   const gen = listGen
@@ -209,8 +229,9 @@ async function changePage(offset: number) {
   loadingMore.value = true
   loadMoreError.value = null
   try {
-    const list = await readCustomers(offset, PAGE_LIMIT + 1)
+    const list = await readCustomers(offset, PAGE_LIMIT + 1, criteria)
     if (stale(gen) || myLoad !== loadMoreGen) return
+    applied.value = criteria
     showPage(list, offset)
   } catch (err) {
     if (stale(gen)) return
@@ -218,6 +239,8 @@ async function changePage(offset: number) {
       redirectToLogin(s, route.fullPath)
       return
     }
+    term.value = applied.value.search
+    filter.value = applied.value.filter
     if (err instanceof ApiError) loadMoreError.value = err.message
     else loadMoreError.value = 'Terjadi kesalahan. Coba lagi.'
   } finally {
@@ -264,17 +287,21 @@ async function downloadCustomers() {
     const rows: string[][] = []
     const seen = new Set<string>()
     const batch = 100
+    const criteria = applied.value
+    const includeBills = canViewBills.value
     for (let offset = 0; ; offset += batch) {
-      const list = await readCustomers(offset, batch)
+      const list = await readCustomers(offset, batch, criteria)
+      if (includeBills && !list.can_view_bills) throw new Error()
       if (stalePost(gen) || session.token.value !== token) return
       for (const customer of list.items) {
         if (seen.has(customer.id)) continue
         seen.add(customer.id)
-        rows.push([customer.display_name, customer.deposit_minor ?? 'Belum tersedia'])
+        rows.push([customer.display_name, customer.deposit_minor ?? 'Belum tersedia',
+          ...(includeBills ? [customer.due_minor!, customer.overdue_minor!, customer.pending ? 'Ya' : 'Tidak'] : [])])
       }
       if (list.items.length < batch) break
     }
-    await exportExcel('pelanggan', exportHeaders, rows)
+    await exportExcel('pelanggan', includeBills ? [...exportHeaders, 'Piutang (Rp)', 'Jatuh tempo (Rp)', 'Menunggu persetujuan'] : exportHeaders, rows)
   } catch (e) {
     if (stalePost(gen) || session.token.value !== token) return
     if (e instanceof ApiError && e.status === 401) redirectToLogin(session, route.fullPath)
@@ -387,7 +414,7 @@ async function submitCreate(resend = false) {
   try {
     const { status, data } = await apiFetch<CustomerRow>(s, `/api/workspaces/${wsId.value}/customers`, {
       method: 'POST',
-      body: { display_name: name }
+      body: { display_name: name, ...(canManage.value && Object.values(contact.value).some(v => v.trim()) ? { contact: contact.value } : {}) }
     })
     if (stalePost(gen)) return
     // Hanya 201 dengan baris yang valid yang mengonfirmasi simpan.
@@ -396,6 +423,8 @@ async function submitCreate(resend = false) {
       return
     }
     saved.value = data
+    clearContact()
+    clearSearch()
     displayName.value = ''
     unknownOutcome.value = false
     submitLocked.value = false
@@ -484,12 +513,34 @@ async function resendCreate() {
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave(reloadOffset)">Muat ulang daftar</button>
           </p>
-          <WorkspaceDataTable directory caption="Daftar pelanggan dan saldo deposit rupiah" :headers="canManage ? [...exportHeaders, 'Tindakan'] : exportHeaders">
+          <form class="filters" role="search" aria-label="Pencarian pelanggan" @submit.prevent="changePage(0, { search: term.trim(), filter })">
+            <label>Cari pelanggan
+              <input v-model="term" type="search" maxlength="200" autocomplete="off" :placeholder="canManage ? 'Nama, WhatsApp, email, atau alamat' : 'Nama'">
+            </label>
+            <label>Tampilkan
+              <select v-model="filter">
+                <option value="all">Semua pelanggan</option>
+                <option v-if="canManage" value="contact">Punya kontak</option>
+                <option v-if="canManage" value="no_contact">Belum ada kontak</option>
+                <option v-if="canViewBills" value="outstanding">Punya sisa tagihan</option>
+                <option v-if="canViewBills" value="overdue">Sudah jatuh tempo</option>
+                <option v-if="canViewBills" value="pending">Menunggu persetujuan</option>
+              </select>
+            </label>
+            <button class="btn" :disabled="loadingMore || !!selected || exporting">Cari</button>
+            <button type="button" class="btn btn-secondary" :disabled="loadingMore || !!selected || exporting" @click="term = ''; filter = 'all'; changePage(0, {search: '', filter: 'all'})">Atur ulang</button>
+          </form>
+          <p v-if="canViewBills" class="muted">Piutang rupiah dihitung sejak serah terima. Periksa pembayaran yang menunggu persetujuan sebelum menagih.</p>
+          <p v-if="filtered" role="status">Filter aktif. Excel mengikuti hasil pencarian tanpa data kontak.</p>
+          <WorkspaceDataTable directory caption="Daftar pelanggan dan saldo deposit rupiah" :headers="[...exportHeaders, ...(canViewBills ? ['Piutang sewa'] : []), ...(canManage ? ['Tindakan'] : [])]">
             <template #tools>
-              <button type="button" class="btn btn-secondary" :disabled="exporting || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
+              <button type="button" class="btn btn-secondary" :disabled="exporting || loadingMore || !items.length" @click="downloadCustomers">{{ exporting ? 'Menyiapkan Excel…' : 'Ekspor Excel' }}</button>
             </template>
             <tr v-for="c in items" :key="c.id">
-              <td data-label="Nama pelanggan" class="record-name"><NuxtLink :to="`/workspaces/${wsId}/customer-profile/${c.id}`">{{ c.display_name }}</NuxtLink></td>
+              <td data-label="Nama pelanggan" class="record-name"><NuxtLink :to="`/workspaces/${wsId}/customer-profile/${c.id}`">{{ c.display_name }}</NuxtLink>
+                <small v-if="c.whatsapp">WhatsApp {{ c.whatsapp }}</small>
+                <small v-if="c.email">{{ c.email }}</small>
+              </td>
               <td data-label="Saldo deposit" class="deposit-value">
                 <div class="deposit-cell">
                   <strong>{{ formatDeposit(c.deposit_minor) }}</strong>
@@ -497,10 +548,17 @@ async function resendCreate() {
                   <button v-if="canAdjust" class="btn btn-secondary" type="button" :aria-label="`Koreksi saldo ${c.display_name}`" :disabled="!!selected || loadingMore || c.deposit_minor == null" @click="openEditor(c)">Koreksi saldo</button>
                 </div>
               </td>
+              <td v-if="canViewBills" data-label="Piutang sewa">
+                <div>
+                  <strong>{{ formatDeposit(c.due_minor) }}</strong>
+                  <small v-if="c.overdue_minor && c.overdue_minor !== '0'" class="overdue">Jatuh tempo {{ formatDeposit(c.overdue_minor) }}</small>
+                  <small v-if="c.pending">Periksa usulan pembayaran</small>
+                </div>
+              </td>
               <td data-label="Tindakan" v-if="canManage"><MasterRecordActions :row="c" :disabled="!!selected || loadingMore || busy" @saved="changed" /></td>
             </tr>
           </WorkspaceDataTable>
-          <p v-if="!items.length && !reloadError" class="muted">Belum ada pelanggan.</p>
+          <p v-if="!items.length && !reloadError" class="muted">{{ filtered ? 'Tidak ada pelanggan yang cocok.' : 'Belum ada pelanggan.' }}</p>
           <p v-if="exportError || loadMoreError" class="alert" role="alert">{{ exportError || loadMoreError }}</p>
           <nav v-if="items.length || pageOffset" class="customer-paging" aria-label="Halaman daftar pelanggan">
             <button type="button" class="btn btn-secondary" :disabled="!pageOffset || loadingMore || !!selected" @click="changePage(pageOffset - PAGE_LIMIT)">Sebelumnya</button>
@@ -569,6 +627,7 @@ async function resendCreate() {
               <p v-if="nameError" id="customer-name-error" class="field-error">{{ nameError }}</p>
               <p v-else class="hint">Maksimal 200 karakter. Nama yang sama boleh dipakai lebih dari sekali.</p>
             </div>
+            <CustomerContactFields v-if="canManage" v-model="contact" :disabled="busy || submitBlocked" />
             <button type="submit" class="btn" :disabled="busy || submitBlocked">
               {{ busy ? 'Menyimpan…' : 'Simpan pelanggan' }}
             </button>
@@ -587,6 +646,13 @@ async function resendCreate() {
 </template>
 
 <style scoped>
+.filters { display:flex; flex-wrap:wrap; gap:.75rem; align-items:end; margin-block:1rem }
+.filters label { display:grid; gap:.35rem; flex:1 1 13rem; min-width:0 }
+.filters label:first-child { flex-basis:19rem }
+.filters :is(input,select) { width:100%; min-width:0 }
+td small { display:block; font-weight:400; color:var(--muted); overflow-wrap:anywhere }
+td .overdue { color:var(--link); font-weight:700 }
+@media(max-width:44rem) { td.record-name > * { grid-column:2 } }
 .deposit-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; }
 .deposit-value { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .customer-paging { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .75rem; margin-top: 1rem; }

@@ -21,7 +21,9 @@ type Transaction = { id: string, rental_contract_id: string, at_time: string, it
 type Contact = Schedule & { rental_contract_id: string, item: string, note: string, at_time: string }
 type Summary = { contracts: number, active: number, due_minor: string, matured_minor: string, other_currencies: number }
 type ResponseData<T> = { name: string, balance_minor: string, today: string, rental: boolean, finance: boolean, data: T }
-type Profile = ResponseData<{ summary: Summary, rows: Rental[] } | null>
+type Profile = ResponseData<{ summary: Summary, rows: Rental[] } | null> & {
+  can_manage: boolean, contact: { whatsapp: string, email: string, address: string, revision: string } | null
+}
 type History<T> = ResponseData<{ has_more: boolean, rows: T[] }>
 
 const route = useRoute()
@@ -108,6 +110,8 @@ onMounted(() => load())
           <div :class="{ due: summary.matured_minor !== '0' }"><span>Sudah jatuh tempo</span><strong>{{ money(summary.matured_minor) }}</strong><small>Bagian dari piutang</small></div>
         </template>
       </section>
+      <CustomerContact v-if="profile.can_manage && !busy" :contact="profile.contact" :endpoint="api + 'contact'"
+        @saved="profile.contact = $event" />
       <p v-if="summary?.other_currencies">Ringkasan uang hanya mencakup rupiah. Lihat mata uang lain pada setiap sewa.</p>
       <p v-if="!profile.finance" class="muted">Rincian pembayaran dan penagihan memerlukan akses pengelola data serta Persewaan dan Keuangan aktif.</p>
       <nav v-if="sections.length > 1" aria-label="Bagian profil pelanggan" class="flex flex-wrap gap-2">

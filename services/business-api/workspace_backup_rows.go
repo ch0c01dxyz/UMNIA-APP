@@ -200,6 +200,10 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	if json.Unmarshal(blob, &archived) != nil {
 		return report, errArchiveSchema
 	}
+	// Core contacts were added in 041 before the module-specific rows.
+	if i := slices.Index(tables, "customer_contacts"); i >= 0 && (len(archived) <= i || archived[i].Name != "customer_contacts") {
+		tables = slices.Delete(slices.Clone(tables), i, i+1)
+	}
 	// Before 036, rental data ended at exchanges, including in combined archives.
 	if i := slices.Index(tables, "asset_recoveries"); i >= 0 && (len(archived) <= i || archived[i].Name != "asset_recoveries") {
 		tables = slices.Delete(slices.Clone(tables), i, i+1)
@@ -301,7 +305,7 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			}
 			planned = append(planned, p)
 		}
-		if name != "parties" && name != "catalog_items" && name != "rental_collections" {
+		if name != "parties" && name != "catalog_items" && name != "customer_contacts" && name != "rental_collections" {
 			for _, r := range current {
 				additions = append(additions, extra{name, r})
 			}
@@ -319,7 +323,7 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 		name := tables[p.table]
 		// Contact notes cannot change custody or balances. A restored lower revision
 		// stays historical. Same-revision conflicts were checked above.
-		if p.status == "missing" && name != "parties" && name != "catalog_items" && name != "rental_collections" {
+		if p.status == "missing" && name != "parties" && name != "catalog_items" && name != "customer_contacts" && name != "rental_collections" {
 			for _, id := range refs.identifiers(name, p.row) {
 				if touched[id] {
 					p.status = "conflict"

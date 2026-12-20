@@ -209,6 +209,7 @@ services:
       - /migrations/038_deposit_payments.sql
       - /migrations/039_rental_document_profiles.sql
       - /migrations/040_rental_collections.sql
+      - /migrations/041_customer_contacts.sql
     depends_on:
       postgres-business:
         condition: service_healthy

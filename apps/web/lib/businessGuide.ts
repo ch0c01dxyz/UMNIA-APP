@@ -70,14 +70,17 @@ export const guides: Guide[] = [
   {
     group: 'Sistem utama', title: 'Pelanggan dan barang', menu: 'Pelanggan → Barang',
     steps: [
-      'Di Pelanggan, isi nama yang mudah dibedakan lalu simpan. Periksa daftar untuk mencegah pencatatan ganda.',
+      'Di Pelanggan, cari nama dahulu untuk menghindari data ganda. Jika belum ada, pilih Tambah pelanggan. Isi nama dan kontak yang tersedia lalu pilih Simpan pelanggan.',
+      'Untuk menagih, pilih Sudah jatuh tempo pada bagian Tampilkan lalu tekan Cari. Periksa usulan pembayaran sebelum menghubungi pelanggan. Atur ulang untuk melihat semua pelanggan.',
       'Pilih nama pelanggan untuk melihat profilnya. Buka Sewa untuk melihat denda dan sisa tagihan per barang. Pembayaran menampilkan transaksi yang disetujui dan dibatalkan. Deposit dan Penagihan memiliki riwayat terpisah.',
       'Di Barang, buat jenis barang, misalnya Kamera, kode KAM01 dan satuan unit. Gunakan kode berbeda untuk setiap jenis.',
       'Untuk memperbaiki nama pilih Edit. Pilih Hapus hanya bila data memang tidak diperlukan. Periksa transaksi terkait jika penghapusan ditolak.'
     ],
     check: 'Barang adalah jenis produk. Dua kamera yang sama cukup memiliki satu jenis barang dan dua nomor seri berbeda di menu Unit.',
     endpoints: [
-      ['GET customers','Lihat daftar pelanggan.'], ['POST customers','Kirim display_name.'],
+      ['GET customers','Lihat daftar pelanggan.'], ['POST customers','Kirim display_name dan bila perlu contact berisi whatsapp, email dan address.'],
+      ['POST customers/search?limit=20&offset=0','Kirim search dan filter. Pilih all untuk semua nama. Pengelola data dapat mencari kontak dan memilih contact atau no_contact. Jika Persewaan dan Keuangan aktif, pengelola dapat memilih outstanding (sisa tagihan rupiah), overdue (jatuh tempo sejak akhir sewa) atau pending (menunggu persetujuan). Excel mengikuti hasil pencarian tanpa menyertakan kontak.'],
+      ['POST customers/{customer}/contact','Buka profil pelanggan lalu pilih Tambah kontak atau Edit kontak. Kirim whatsapp, email, address dan revision dari contact pada profil. Gunakan teks kosong untuk menghapus isian atau untuk revision saat contact masih null. Jika data berubah, muat ulang profil sebelum mengedit lagi.'],
       ['GET customers/{customer}/profile?page=1','Profil dan saldo deposit rupiah. Pengelola data dengan Persewaan aktif dapat melihat 10 sewa per halaman. Jika Keuangan aktif, due_minor menghitung piutang rupiah setelah serah terima, termasuk barang yang sudah kembali.'],
       ['GET customers/{customer}/payments?page=1','Riwayat pembayaran sewa yang disetujui. Jika reversed_at terisi, pembayaran sudah dibatalkan. Perlu akses pengelola, Persewaan dan Keuangan aktif.'],
       ['GET customers/{customer}/collections?page=1','Riwayat penagihan internal dengan akses yang sama. Setiap catatan memuat jadwal saat dicatat. Buka sewa untuk melihat jadwal terkini. Gunakan has_more untuk mengambil halaman berikutnya.'],

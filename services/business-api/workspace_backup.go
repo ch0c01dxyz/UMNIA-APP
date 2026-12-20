@@ -26,7 +26,7 @@ var errArchiveSize = errors.New("workspace archive limit")
 var errArchiveAccess = errors.New("workspace owner required")
 var errArchiveSchema = errors.New("workspace backup coverage incomplete")
 var archiveGroups = map[string][]string{
-	"core.data":        strings.Fields("parties catalog_items"),
+	"core.data":        strings.Fields("parties catalog_items customer_contacts"),
 	"rental.basic":     strings.Fields("physical_assets price_versions rental_contracts rental_agreed_prices rental_holds rental_late_fee_settings asset_component_rosters rental_custody rental_custody_sets rental_fixed_fee_snapshots rental_component_receipts rental_component_receipt_items rental_damage_assessments rental_exchanges asset_recoveries rental_loss_proposals rental_loss_decisions rental_bill_credits rental_document_profiles rental_collections"),
 	"finance.basic":    strings.Fields("rental_payment_proposals rental_payments rental_payment_reversal_proposals rental_payment_reversals customer_deposit_adjustments finance_expenses finance_budgets"),
 	"inventory.basic":  strings.Fields("inventory_items inventory_movements"),
@@ -142,7 +142,13 @@ func archiveScope(scope string) []string {
 	for _, group := range archiveOrder {
 		include := scope == "all.data" || scope == group || group == "core.data" && (scope == "rental.basic" || scope == "finance.basic" || scope == "inventory.basic") || group == "rental.basic" && scope == "finance.basic"
 		if include {
-			tables = append(tables, archiveGroups[group]...)
+			for _, table := range archiveGroups[group] {
+				// Module restores need party IDs, not private contact details.
+				if table == "customer_contacts" && scope != "core.data" && scope != "all.data" {
+					continue
+				}
+				tables = append(tables, table)
+			}
 		}
 	}
 	return tables

@@ -116,7 +116,9 @@ func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRo
 	return result, rows.Err()
 }
 
-var receivableQuestion = regexp.MustCompile(`(?i)\b(?:piutang(?: sewa)?|menunggak|tunggakan|jatuh tempo|tagihan sewa|penagihan|belum lunas|belum dibayar|janji bayar)\b`)
+var reportRequest = regexp.MustCompile(`(?i)\b(?:laporan|ringkasan|rekap|daftar|ekspor)\b`)
+var reportFollowup = regexp.MustCompile(`(?i)^(?:lalu |jadi |dan )?(?:berapa(?: (?:total|jumlah|sisa|nominal)(?:nya)?)?|(?:total|jumlah|sisa|nominal)(?:nya)?(?: berapa)?)[\s?.!]*$`)
+var receivableQuestion = regexp.MustCompile(`(?i)\b(?:piutang|menunggak|tunggakan|jatuh tempo|tagihan sewa|penagihan|belum (?:lunas|dibayar|bayar)|janji bayar|sisa (?:pembayaran|tagihan|piutang|bayar)|kurang bayar)\b`)
 
 // Keep the aggregates on the same bill definition as the owner report.
 // No names, contacts, account numbers, collection notes or IDs reach the model.
@@ -303,6 +305,9 @@ var explicitChatActions = []struct {
 }
 
 func explicitChatAction(message string) string {
+	if reportRequest.MatchString(message) && receivableQuestion.MatchString(message) {
+		return ""
+	}
 	for _, action := range explicitChatActions {
 		if action.pattern.MatchString(message) {
 			return action.kind
@@ -434,6 +439,28 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "Pengelola layanan belum mengaktifkan model AI.")
 		return
 	}
+	// The payment summary also carries an outstanding balance. Never let it
+	// stand in for the owner report when the question is about collections.
+	kind := explicitChatAction(input.Message)
+	scenario := input.Scenario != nil
+	health := scenario || healthQuestion.MatchString(input.Message)
+	canReport := slices.Contains(sources, chatReceivables)
+	followup := len(input.History) > 0 && receivableQuestion.MatchString(input.History[len(input.History)-1]) && reportFollowup.MatchString(input.Message)
+	receivables := !scenario && kind == "" && (receivableQuestion.MatchString(input.Message) || followup)
+	if health && slices.Contains(sources, chatProfit) {
+		// The financial health shortcut includes general accounts receivable.
+		receivables = false
+	}
+	if !canReport {
+		input.History = slices.DeleteFunc(input.History, receivableQuestion.MatchString)
+	}
+	if receivables && !canReport {
+		writeJSON(w, 200, map[string]any{
+			"answer":  "Laporan piutang sewa hanya tersedia untuk Pemilik saat Persewaan dan Keuangan aktif. Minta Pemilik memeriksa Keuangan → Piutang sewa.",
+			"sources": sources, "receivables": false,
+		})
+		return
+	}
 	select {
 	case sandboxSlots <- struct{}{}:
 		defer func() { <-sandboxSlots }()
@@ -441,7 +468,6 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "Layanan AI sedang sibuk. Coba lagi sebentar.")
 		return
 	}
-	scenario := input.Scenario != nil
 	if scenario {
 		if !slices.Contains(sources, chatProfit) {
 			writeError(w, 403, "Analisis simulasi hanya tersedia untuk Pemilik dengan Keuangan aktif.")
@@ -450,9 +476,10 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		input.Message = "Jelaskan simulasi hasil usaha untuk satu bulan berikutnya."
 		input.History = nil
 	}
-	health := scenario || healthQuestion.MatchString(input.Message)
 	factSources := sources
-	if health && slices.Contains(sources, chatProfit) {
+	if receivables {
+		factSources = []string{chatReceivables}
+	} else if health && slices.Contains(sources, chatProfit) {
 		factSources = []string{chatProfit}
 	}
 	facts, err := chatFacts(ctx, tx, ws, factSources)
@@ -467,14 +494,13 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		facts["simulasi"] = values
-	} else if slices.Contains(sources, chatProfit) && (profitQuestion.MatchString(input.Message) || slices.ContainsFunc(input.History, profitQuestion.MatchString)) {
+	} else if !receivables && slices.Contains(sources, chatProfit) && (profitQuestion.MatchString(input.Message) || slices.ContainsFunc(input.History, profitQuestion.MatchString)) {
 		facts[chatProfit], err = monthlyChatProfit(ctx, tx, ws, health)
 		if err != nil {
 			writeChatAccessError(w, err)
 			return
 		}
 	}
-	receivables := !scenario && slices.Contains(sources, chatReceivables) && receivableQuestion.MatchString(input.Message)
 	if receivables {
 		facts[chatReceivables], err = chatReceivableSummary(ctx, tx, ws)
 		if err != nil {
@@ -519,7 +545,6 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 			messages[0]["content"] += " Untuk kesehatan keuangan, bandingkan hasil bulan berjalan, kategori pengeluaran bersih dan sisa anggaran dengan posisi kas, utang dan piutang saat laporan dimuat. Sisa negatif berarti melebihi anggaran. Bedakan kas dari laba. Sebutkan keterbatasan data dan langkah pemeriksaan, tanpa memberi skor atau menebak penyebab. Jangan menyimpulkan sumber saldo kas dari angka laba rugi. Gunakan nama kategori dalam bahasa Indonesia."
 		}
 	}
-	kind := explicitChatAction(input.Message)
 	if kind != "" {
 		input.History = nil
 		messages[0]["content"] += " Permintaan terakhir memulai transaksi baru dengan proposal.kind=" + kind + ". Siapkan formulir tersebut. Gunakan hanya nilai dari pesan terakhir."
@@ -539,7 +564,7 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		writeGatewayError(w, errModelFormat)
 		return
 	}
-	if scenario {
+	if scenario || receivables {
 		proposal = nil
 		kind = ""
 	}

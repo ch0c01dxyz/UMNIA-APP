@@ -156,6 +156,14 @@ type sandboxTestTransport func(*http.Request) (*http.Response, error)
 
 func (f sandboxTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestUnavailableModelMessage(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeGatewayError(w, gatewayStatus(404))
+	if w.Code != 502 || !strings.Contains(w.Body.String(), "Model atau alamat layanan AI tidak ditemukan") {
+		t.Fatal("missing model guidance")
+	}
+}
+
 func TestDefaultSandboxRouter(t *testing.T) {
 	const workspace = "00000000-0000-4000-8000-000000000001"
 	t.Setenv("UMNIA_AI_PILOT_WORKSPACE", workspace)
@@ -175,16 +183,16 @@ func TestLocalRouterPolicy(t *testing.T) {
 	t.Setenv("UMNIA_AI_ROUTER_HOST", "host.docker.internal")
 	t.Setenv("UMNIA_AI_ROUTER_KEY", "fixture")
 	const workspace = "00000000-0000-4000-8000-000000000001"
-	const valid = `{"enabled":true,"model":"test/model","base_url":"http://localhost:20128/v1"}`
+	const valid = `{"enabled":true,"model":"bansosmontera/deepseek-v4.1-flash:free","base_url":"http://localhost:20128/v1"}`
 	if _, ok := sandboxConfig(workspace); ok {
 		t.Fatal("missing policy accepted")
 	}
-	for _, data := range []string{valid, strings.Replace(valid, "true", "false", 1), strings.Replace(valid, "localhost", "example.invalid", 1), valid + "{}", valid[:len(valid)-1] + `,"key":"invalid"}`} {
+	for _, data := range []string{valid, strings.Replace(valid, ":free", ":invalid", 1), strings.Replace(valid, "true", "false", 1), strings.Replace(valid, "localhost", "example.invalid", 1), valid + "{}", valid[:len(valid)-1] + `,"key":"invalid"}`} {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
 		cfg, ok := sandboxConfig(workspace)
-		if ok != (data == valid) || ok && (cfg.model != "test/model" || cfg.endpoint != "http://host.docker.internal:20128/v1/chat/completions" || cfg.key != "fixture") {
+		if ok != (data == valid) || ok && (cfg.model != "bansosmontera/deepseek-v4.1-flash:free" || cfg.endpoint != "http://host.docker.internal:20128/v1/chat/completions" || cfg.key != "fixture") {
 			t.Fatal("unexpected policy decision")
 		}
 	}

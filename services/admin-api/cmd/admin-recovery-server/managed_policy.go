@@ -11,7 +11,7 @@ import (
 
 const policyFile = "umnia-ai-policy.json"
 
-var allowedModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$`)
+var allowedModel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._/-]{0,159}|[A-Za-z0-9._/-]{0,154}:free)$`)
 
 // Only publish the canonical, validated database fields. Never copy request bytes.
 func policyBytes(raw json.RawMessage) []byte {

@@ -1,0 +1,7 @@
+# Managed AI and rental receivables
+
+On 21 December 2026 the local router catalog included `bansosmontera/deepseek-v4.1-flash:free`. A direct synthetic request returned HTTP 404. The model could not be verified for inference. A separate request with the default GLM model succeeded. The pilot selection was unchanged.
+
+The synthetic business had one overdue rental of IDR 150,000 and an approved payment of IDR 120,000. Before the change, a manager asking for overdue rent received IDR 30,000 from the ordinary payment summary even though the owner report was absent. After the change GLM returned the expected amount and report link for the owner. The manager and cashier received a local explanation without amounts, report or model calls. Staff retain their authorized contract and payment views. Intent detection covers recognized Indonesian questions and short follow-ups. Database permissions remain the authority for every report.
+
+Windows Compose checks passed for ten Business API tests, vet, the Admin listener package, two full Admin migration passes and the sign-in SQL suite on isolated PostgreSQL 16. Tests covered history filtering, the financial health shortcut, payment actions, model tags and direct BYOK using a fixture. The browser suite passed 112 layouts including tagged policy export. A read-only PowerShell probe recognized the tagged ID. See [operator guidance](../operations/local-health.md) before rollout.

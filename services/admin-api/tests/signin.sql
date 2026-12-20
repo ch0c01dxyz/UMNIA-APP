@@ -233,12 +233,14 @@ SELECT public.signin_assert(admin_signin.console_settings(sha256('unknown')) IS 
 SELECT public.signin_assert(admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
     'operator_label','{"login":"umnia_recover_signin_ci","label":"QA"}'),'Operator label failed');
 SELECT public.signin_assert(admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
-    'ai_router','{"enabled":true,"base_url":"http://localhost:20127/v1","model":"fixture"}'),'Router save failed');
+    'ai_router','{"enabled":true,"base_url":"http://localhost:20127/v1","model":"bansosmontera/deepseek-v4.1-flash:free"}'),'Router save failed');
 SELECT public.signin_assert(NOT admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
-    'ai_router','{"enabled":true,"base_url":"http://localhost:20127/v1","model":"fixture","key":"forbidden"}')
+    'ai_router','{"enabled":true,"base_url":"http://localhost:20127/v1","model":"bansosmontera/deepseek-v4.1-flash:free","key":"forbidden"}')
     AND NOT admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
-    'ai_router','{"enabled":true,"base_url":"http://example.invalid/v1","model":"fixture"}')
-    AND admin_signin.console_settings(sha256('racing session')) @> '{"ai_router":{"model":"fixture"},"operators":[{"label":"QA"}]}'
+    'ai_router','{"enabled":true,"base_url":"http://localhost:20127/v1","model":"invalid:model"}')
+    AND NOT admin_signin.set_console_setting(sha256('racing session'),sha256('racing session csrf'),
+    'ai_router','{"enabled":true,"base_url":"http://example.invalid/v1","model":"bansosmontera/deepseek-v4.1-flash:free"}')
+    AND admin_signin.console_settings(sha256('racing session')) @> '{"ai_router":{"model":"bansosmontera/deepseek-v4.1-flash:free"},"operators":[{"label":"QA"}]}'
     AND admin_signin.console_audit(sha256('racing session')) @> '[{"action":"console_setting_changed"}]',
     'Invalid policy, missing directory or audit');
 ROLLBACK;

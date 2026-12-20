@@ -68,7 +68,7 @@ BEGIN
         END IF;
     ELSIF $3='ai_router' THEN
         IF ($4->>'base_url') NOT IN ('http://localhost:20127/v1','http://localhost:20128/v1')
-            OR coalesce($4->>'model','') !~ '^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$'
+            OR coalesce($4->>'model','') !~ '^[A-Za-z0-9]([A-Za-z0-9._/-]{0,159}|[A-Za-z0-9._/-]{0,154}:free)$'
             OR jsonb_typeof($4->'enabled') IS DISTINCT FROM 'boolean'
             OR $4 IS DISTINCT FROM jsonb_build_object('enabled',$4->'enabled','model',$4->>'model','base_url',$4->>'base_url')
             OR $4->>'base_url' IS NULL THEN RETURN false; END IF;

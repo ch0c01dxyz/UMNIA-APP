@@ -39,7 +39,7 @@ type managedSandbox struct {
 	meter                func(int64, int64)
 }
 
-var policyModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$`)
+var policyModel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._/-]{0,159}|[A-Za-z0-9._/-]{0,154}:free)$`)
 
 // An optional host-installed export keeps the business service out of the Admin DB.
 func applyRouterPolicy(path string, cfg *managedSandbox, port *string) bool {
@@ -209,6 +209,8 @@ func writeGatewayError(w http.ResponseWriter, err error) {
 		writeError(w, 502, "Jawaban model belum dapat ditampilkan. Coba kembali.")
 	case errors.As(err, &code) && (code == 401 || code == 403):
 		writeError(w, 503, "Penyedia AI menolak kredensial layanan AI. Hubungi pengelola.")
+	case errors.As(err, &code) && code == 404:
+		writeError(w, 502, "Model atau alamat layanan AI tidak ditemukan. Minta pengelola memeriksa pilihan model dan alamat layanan.")
 	case errors.As(err, &code) && code == 429:
 		writeError(w, 429, "Penyedia AI sedang membatasi permintaan. Coba lagi sebentar.")
 	default:

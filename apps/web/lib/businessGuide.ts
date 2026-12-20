@@ -247,6 +247,7 @@ export const guides: Guide[] = [
     group: 'Cadangan', title: 'Cadangkan dan pulihkan data', menu: 'Fitur → Cadangkan atau pulihkan data',
     steps: [
       'Sebagai Pemilik, pilih data inti, modul tertentu atau seluruh data Usaha yang tersedia. Unduh cadangan dan simpan di lokasi pribadi.',
+      'Sebelum koreksi, pilih Semua data usaha, beri nama Titik Aman lalu pilih Unduh Titik Aman. Pastikan unduhan selesai. Pemulihan hanya menambahkan data yang hilang dan tidak membatalkan pembayaran.',
       'Untuk pemulihan, pilih Usaha dan cakupan asal. Pilih berkas asli lalu lihat pratinjau data yang hilang, sama dan berbeda.',
       'Tinjau konflik terlebih dahulu. Jika tidak ada konflik dan ada data yang hilang, konfirmasi pemulihan. Periksa kembali transaksi baru dan data yang dipulihkan.'
     ],

@@ -44,6 +44,8 @@ export function resolveLoginTarget(raw: string | null | undefined): string {
   const custody = path.match(/^\/workspaces\/([0-9a-f-]{36})\/rental-custody\/([0-9a-f-]{36})$/)
   if (custody && UUID_RE.test(custody[1]) && UUID_RE.test(custody[2])) return path
   // Pembayaran (F2-UI-07): rute sibling dengan pola yang sama.
+  const customer = path.match(/^\/workspaces\/([0-9a-f-]{36})\/customer-profile\/([0-9a-f-]{36})$/i)
+  if (customer && UUID_RE.test(customer[1]) && UUID_RE.test(customer[2])) return path
   const payments = path.match(/^\/workspaces\/([0-9a-f-]{36})\/rental-payments\/([0-9a-f-]{36})$/)
   if (payments && UUID_RE.test(payments[1]) && UUID_RE.test(payments[2])) return path
   if (path === '/invites/accept') {

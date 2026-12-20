@@ -71,12 +71,16 @@ export const guides: Guide[] = [
     group: 'Sistem utama', title: 'Pelanggan dan barang', menu: 'Pelanggan → Barang',
     steps: [
       'Di Pelanggan, isi nama yang mudah dibedakan lalu simpan. Periksa daftar untuk mencegah pencatatan ganda.',
+      'Pilih nama pelanggan untuk melihat profilnya. Buka Sewa untuk melihat denda dan sisa tagihan per barang. Pembayaran menampilkan transaksi yang disetujui dan dibatalkan. Deposit dan Penagihan memiliki riwayat terpisah.',
       'Di Barang, buat jenis barang, misalnya Kamera, kode KAM01 dan satuan unit. Gunakan kode berbeda untuk setiap jenis.',
       'Untuk memperbaiki nama pilih Edit. Pilih Hapus hanya bila data memang tidak diperlukan. Periksa transaksi terkait jika penghapusan ditolak.'
     ],
     check: 'Barang adalah jenis produk. Dua kamera yang sama cukup memiliki satu jenis barang dan dua nomor seri berbeda di menu Unit.',
     endpoints: [
       ['GET customers','Lihat daftar pelanggan.'], ['POST customers','Kirim display_name.'],
+      ['GET customers/{customer}/profile?page=1','Profil dan saldo deposit rupiah. Pengelola data dengan Persewaan aktif dapat melihat 10 sewa per halaman. Jika Keuangan aktif, due_minor menghitung piutang rupiah setelah serah terima, termasuk barang yang sudah kembali.'],
+      ['GET customers/{customer}/payments?page=1','Riwayat pembayaran sewa yang disetujui. Jika reversed_at terisi, pembayaran sudah dibatalkan. Perlu akses pengelola, Persewaan dan Keuangan aktif.'],
+      ['GET customers/{customer}/collections?page=1','Riwayat penagihan internal dengan akses yang sama. Setiap catatan memuat jadwal saat dicatat. Buka sewa untuk melihat jadwal terkini. Gunakan has_more untuk mengambil halaman berikutnya.'],
       ['POST customers/{record}/edit','Kirim prior_name dan name baru.'], ['POST customers/{record}/delete','Kirim prior_name sebagai pemeriksaan nama lama.'],
       ['GET catalog/items','Lihat barang, sku dan unit.'],['POST catalog/items','Kirim sku, name dan unit.'],
       ['POST catalog/items/{record}/edit','Kirim prior_revision, name, sku dan unit.'],['POST catalog/items/{record}/delete','Kirim prior_revision dari daftar terbaru.']

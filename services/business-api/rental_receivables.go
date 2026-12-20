@@ -17,8 +17,9 @@ const pendingPaymentCondition = `pp.currency=b.currency
 
 // Only handed-over rentals are collectible. Physical return does not settle a bill.
 // The agreed instant determines lateness, WIB calendar dates determine age.
+// Materialize eligible proposals once to avoid rescanning all totals per bill.
 const rentalReceivablesSQL = `WITH totals AS (` + rentalTotalsSQL + `),
- pending AS (
+ pending AS MATERIALIZED (
  SELECT pp.rental_contract_id,pp.proposed_at,pp.id
  FROM rental_payment_proposals pp JOIN totals b ON b.id=pp.rental_agreed_price_id
  JOIN rental_agreed_prices f ON f.id=b.id AND f.workspace_id=pp.workspace_id
@@ -28,7 +29,7 @@ const rentalReceivablesSQL = `WITH totals AS (` + rentalTotalsSQL + `),
  f.ends_at<=now() AS matured,
  (now() AT TIME ZONE 'Asia/Jakarta')::date-(c.handed_out_at AT TIME ZONE 'Asia/Jakarta')::date AS age_days,
  (now() AT TIME ZONE 'Asia/Jakarta')::date-(f.ends_at AT TIME ZONE 'Asia/Jakarta')::date AS days_past,
- EXISTS(SELECT FROM pending pp WHERE pp.rental_contract_id=f.rental_contract_id) AS pending
+ f.rental_contract_id IN (SELECT rental_contract_id FROM pending) AS pending
  FROM totals b JOIN rental_agreed_prices f ON f.id=b.id
  JOIN rental_custody c ON c.workspace_id=f.workspace_id AND c.rental_agreed_price_id=f.id
  WHERE f.workspace_id=$1 AND f.currency='IDR' AND b.total_num>b.active_paid_num)`

@@ -1591,6 +1591,13 @@ test.describe.serial('alur pemilik', () => {
     })
     expect(parseFloat(outline.width)).toBeGreaterThanOrEqual(2)
     expect(outline.style).not.toBe('none')
+    const links = workspaceNav.getByRole('link')
+    const count = await links.count()
+    for (let i = 1; i < count; i++) {
+      await page.keyboard.press('Tab')
+      await expect(links.nth(i)).toBeFocused()
+      await expect(links.nth(i)).toBeInViewport({ ratio: 1 })
+    }
     await page.setViewportSize({ width: 1440, height: 900 })
   })
 

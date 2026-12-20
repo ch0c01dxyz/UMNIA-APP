@@ -156,8 +156,10 @@ BEGIN
   CREATE POLICY rental_custody_select ON rental_custody FOR SELECT
     USING (
       workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')::uuid
-      AND app.is_member(workspace_id, NULLIF(current_setting('app.current_subject_id', true), '')::uuid)
-      AND app.has_permission(workspace_id, NULLIF(current_setting('app.current_subject_id', true), '')::uuid, 'view_workspace')
+      AND (SELECT app.is_member(NULLIF(current_setting('app.current_workspace_id', true), '')::uuid,
+                                NULLIF(current_setting('app.current_subject_id', true), '')::uuid))
+      AND (SELECT app.has_permission(NULLIF(current_setting('app.current_workspace_id', true), '')::uuid,
+                                     NULLIF(current_setting('app.current_subject_id', true), '')::uuid, 'view_workspace'))
     );
   DROP POLICY IF EXISTS rental_custody_insert ON rental_custody;
   CREATE POLICY rental_custody_insert ON rental_custody FOR INSERT

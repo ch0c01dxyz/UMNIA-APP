@@ -50,6 +50,11 @@ function toggleMenu() {
   collapsed.value = !collapsed.value
   try { localStorage.setItem('umnia-sidebar', collapsed.value ? 'compact' : 'expanded') } catch {}
 }
+function revealMenuLink(event: FocusEvent) {
+  if (event.target instanceof HTMLAnchorElement && event.target.matches(':focus-visible')) {
+    event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+}
 function closeMenu() {
   menuOpen.value = false
   toggleButton.value?.focus()
@@ -108,7 +113,7 @@ function logout() {
       </nav>
     </header>
     <button v-if="menuOpen" type="button" class="menu-shade" aria-label="Tutup navigasi" @click="closeMenu" />
-    <nav id="business-menu" :aria-label="workspaceBase ? 'Menu usaha' : 'Menu aplikasi'">
+    <nav id="business-menu" @focusin="revealMenuLink" :aria-label="workspaceBase ? 'Menu usaha' : 'Menu aplikasi'">
       <NuxtLink v-for="link in navigation" :key="link.to" :to="link.to" :title="link.label" :aria-label="link.label" @click="menuOpen = false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="link.icon"/></svg><span>{{ link.label }}</span>
       </NuxtLink>

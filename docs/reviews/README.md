@@ -6,6 +6,10 @@ Keep concise contracts, decisions and acceptance summaries here. Keep new raw lo
 
 ## Acceptance checks
 
+- [20,000 active rental payments](active-payments-scale.md) covers directory, export and receivables response times on 043 and 044.
+- [Pilot visual review](pilot-visual-wib.md) covers page layout, WIB and signed-in keyboard navigation.
+- [Pilot tools](pilot-tools.md) covers owner checkpoints, edition preview and payment correction images.
+
 - [F2 rental outcomes and Finance Basic](f2-rental-finance-audit.md) covers the December 2026 integration checks and unresolved decisions.
 
 ## Current proposals

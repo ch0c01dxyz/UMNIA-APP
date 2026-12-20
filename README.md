@@ -15,7 +15,22 @@ Pengerjaan berikutnya memakai [alur GitHub](docs/development/github-workflow.md)
 
 Membentuk fondasi SaaS manajemen usaha UMKM yang modular, mudah dipakai pemula, dengan isolasi workspace, keamanan transaksi, audit, AI terbatas, simulasi terpisah, billing adaptif, serta perluasan modul industri.
 
-## Isi paket
+## Peta proyek
+
+| Lokasi | Isi |
+| --- | --- |
+| [apps/web](apps/web) | Aplikasi Usaha, panduan pengguna, dan pengujian browser |
+| [services/business-api](services/business-api) | API bisnis, migrasi database Usaha, dan perintah operator |
+| [services/admin-api](services/admin-api) | API dan panel Admin lokal, autentikasi, serta pemulihan |
+| [deploy/windows](deploy/windows) dan [deploy/linux](deploy/linux) | Docker Compose untuk Windows dan layanan native untuk Linux |
+| [scripts](scripts) | Pemeriksaan pilot, pencadangan, dan validasi |
+| [docs/operations](docs/operations) | Panduan operator untuk pemantauan, pencadangan, dan pemulihan |
+| [docs/decisions](docs/decisions) dan [docs/reference](docs/reference) | Keputusan arsitektur dan dokumen historis, termasuk [validasi rancangan v0.6](docs/reference/blueprint-validation-v0.6.md) |
+| [design/screenshots](design/screenshots) | Bukti tampilan yang disimpan bersama hasil peninjauan |
+
+Simpan hasil uji sementara, catatan serah terima lokal, dan log di `.local/`. Lihat [alur kerja GitHub](docs/development/github-workflow.md) untuk berkas yang masuk ke repositori.
+
+## Dokumen rancangan
 
 1. `docs/01-architecture.md` — boundary layanan, trust zones, data/event flow.
 2. `docs/02-core-data.md` — domain model, invariant, harga efektif, contoh SQL.
@@ -31,7 +46,7 @@ Membentuk fondasi SaaS manajemen usaha UMKM yang modular, mudah dipakai pemula, 
 12. `docs/12-design-system-ux.md` — OpenDesign MCP / Impeccable, workflow UX, tes visual dan aksesibilitas.
 13. `docs/13-detailed-phase-execution.md` — pengarah ke rencana 4 fase; P0–P8 disimpan sebagai referensi di `docs/reference/`.
 14. `AGENTS.md`, `DESIGN.md` — instruksi universal semua coding/design agents.
-15. `ADR-013-optional-redis-pgbouncer.md` — keputusan scaling berdasarkan hasil benchmark.
+15. [ADR-013](docs/decisions/ADR-013-optional-redis-pgbouncer.md) — keputusan scaling berdasarkan hasil benchmark.
 16. `schemas/agent-task.schema.json`, `tasks/*.json` — kontrak task packet dan contoh yang bisa divalidasi.
 17. `schemas/module-manifest.schema.json` — JSON Schema kontrak manifest.
 18. `examples/*.module.json` — contoh manifest Rental, Finance Basic/Advanced, Spa.

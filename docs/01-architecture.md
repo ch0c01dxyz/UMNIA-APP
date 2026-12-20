@@ -86,4 +86,4 @@ Awal: satu host Linux untuk app+DB boleh dipakai hanya pilot dengan risiko yang 
 
 ## Runtime parity and scaling (v0.5)
 
-Windows 11 development uses Docker Compose **for all services**; Linux development and deployment are **native APT/systemd (no Docker)**. RustFS Linux is installed as a native binary/systemd service; see `11-deployment-matrix.md`. Redis and PgBouncer are **off by default**, and cannot become the source of truth. PgBouncer transaction pooling only with transaction-local workspace context and adversarial isolation tests. See `ADR-013-optional-redis-pgbouncer.md`.
+Windows 11 development uses Docker Compose **for all services**; Linux development and deployment are **native APT/systemd (no Docker)**. RustFS Linux is installed as a native binary/systemd service; see `11-deployment-matrix.md`. Redis and PgBouncer are **off by default**, and cannot become the source of truth. PgBouncer transaction pooling only with transaction-local workspace context and adversarial isolation tests. See [ADR-013](decisions/ADR-013-optional-redis-pgbouncer.md).

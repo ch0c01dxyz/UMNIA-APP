@@ -78,14 +78,15 @@ def main() -> int:
     m = validate('schemas/module-manifest.schema.json', 'examples/*.module.json', 'id')
     t = validate('schemas/agent-task.schema.json', 'tasks/*.json', 'id')
     required = [
-        'AGENTS.md', 'DESIGN.md', 'ADR-013-optional-redis-pgbouncer.md',
+        'README.md', 'FAST_TRACK.md', 'AGENTS.md', 'DESIGN.md',
+        'docs/development/current-status.md', 'docs/decisions/ADR-013-optional-redis-pgbouncer.md',
         'docs/09-advanced-anti-hallucination.md', 'docs/10-agent-orchestration.md',
         'docs/11-deployment-matrix.md', 'docs/12-design-system-ux.md',
         'docs/13-detailed-phase-execution.md',
         'prompts/FRONTIER_LEADER.md', 'prompts/FLASH_WORKER.md', 'prompts/INDEPENDENT_REVIEWER.md',
     ]
     for rel in required:
-        if not (ROOT / rel).is_file() or not (ROOT / rel).read_text().strip():
+        if not (ROOT / rel).is_file() or not (ROOT / rel).read_text(encoding='utf-8').strip():
             raise RuntimeError(f'Missing or empty: {rel}')
     print(f'VALIDATED: {m} module manifests, {t} agent tasks, {len(required)} required docs')
     print('SCOPE: structural JSON/docs only; NO runtime DB/Go/Nuxt/Docker/Apt tests executed')

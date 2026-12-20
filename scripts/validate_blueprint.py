@@ -25,11 +25,11 @@ def read_json(path: Path) -> object:
 
 def validate_backup_tables(owners: dict[str, str]) -> None:
     # Workspace archives do not own host identity, licensing, provider credentials, or audit records.
-    # The core business archive owns parties and catalog items.
+    # The core business archive owns parties, their contacts and catalog items.
     protected = set("identity_subjects workspaces workspace_memberships roles role_permissions "
                     "membership_roles sessions staff_invites audit_events module_entitlements "
                     "module_installations module_registry operator_audit_events workspace_ai_settings schema_migrations".split())
-    core = {"parties", "catalog_items"}
+    core = {"parties", "catalog_items", "customer_contacts"}
     declared = set(owners)
     physical = set()
     create = re.compile(r'^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?([a-z]\w*)\s*\(', re.I | re.M)

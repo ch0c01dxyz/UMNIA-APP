@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "lang": "id",
+  "name": "UMNIA",
+  "short_name": "UMNIA",
+  "description": "Kelola pelanggan, barang, persewaan dan keuangan usaha Anda.",
+  "start_url": "/login",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#020618",
+  "icons": [
+    { "src": "/umnia-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/umnia-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

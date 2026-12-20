@@ -1569,3 +1569,43 @@ test('UI08 proxy: only the queryless summary GET reaches the unavailable upstrea
   expect(dead.status).toBe(502)
   expect(JSON.parse(dead.body)).toEqual({ error: 'layanan tidak tersedia' })
 })
+
+test('installed app only shows public guidance when a navigation loses connectivity', async ({ page, context }) => {
+  await page.goto('/login')
+  const manifest = await page.locator('link[rel="manifest"]').getAttribute('href')
+  expect(manifest).toBe('/umnia.webmanifest')
+  const app = await (await page.request.get(manifest!)).json()
+  expect(app).toMatchObject({ start_url: '/login', display: 'standalone', scope: '/' })
+  for (const size of [192, 512]) {
+    const icon = app.icons.find((item: { sizes: string }) => item.sizes === `${size}x${size}`)
+    expect(await page.evaluate(async src => {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight]
+    }, icon.src)).toEqual([size, size])
+  }
+
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  await page.reload()
+  expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  try {
+    for (const method of ['GET', 'POST']) {
+      const networkFailed = await page.evaluate(method =>
+        fetch('/api/healthz', { method }).then(() => false, () => true), method)
+      expect(networkFailed).toBe(true)
+    }
+    const offline = await page.goto('/workspaces/private-marker/rental-payments/42')
+    expect(offline?.status()).toBe(503)
+    expect(offline?.headers()['cache-control']).toBe('no-store')
+    await expect(page.getByRole('heading', { name: 'Koneksi terputus' })).toBeVisible()
+    await expect(page.locator('form')).toHaveCount(0)
+    expect(await page.content()).not.toContain('private-marker')
+    expect(await page.evaluate(() => caches.keys())).toEqual([])
+  } finally {
+    await context.setOffline(false)
+  }
+  await page.getByRole('link', { name: 'Buka halaman masuk' }).click()
+  await expect(page.locator('#login-email')).toBeVisible()
+})

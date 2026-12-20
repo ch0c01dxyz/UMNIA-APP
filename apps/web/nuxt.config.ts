@@ -3,7 +3,17 @@ import tailwindcss from '@tailwindcss/vite'
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
-  app: { head: { htmlAttrs: { lang: 'id' }, script: [{ src: '/theme.js', tagPosition: 'head' }] } },
+  app: {
+    head: {
+      htmlAttrs: { lang: 'id' },
+      script: [{ src: '/theme.js', tagPosition: 'head' }],
+      link: [
+        { rel: 'manifest', href: '/umnia.webmanifest' },
+        { rel: 'apple-touch-icon', href: '/umnia-192.png' }
+      ],
+      meta: [{ name: 'theme-color', content: '#020618' }]
+    }
+  },
   vite: { plugins: [tailwindcss()] },
   css: ['~/assets/main.css'],
   runtimeConfig: {

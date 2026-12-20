@@ -99,6 +99,13 @@ Direct SQL tests under the application role verified owner and manager visibilit
 
 The manual pilot health probe returned seven successful checks. The broker privilege probe was read-only on the pilot. An analytics request ran on the restored copy because it writes audit events. The broker and health scheduled tasks remained disabled. The encrypted backup task remained scheduled. No application was switched to the restored database.
 
+### Pilot recovery after migration 042, 20 December 2026
+
+The scheduled job was also run manually at 18:25 WIB against the local pilot. The next scheduled backup remained at 02:00 WIB. Downloading the new private release, checking its receipt, decrypting locally and restoring into an isolated PostgreSQL 16 database took 3.48 seconds. This excludes cluster setup, validation, sign-in and service cutover.
+
+- The restored migration marker was 042. All indexes were valid and constraints validated. The comparison covered 33 tables and views, including six businesses, eight payments, four agreed prices, one deposit movement and 93 audit events. Counts and ordered row checksums matched the source. This does not establish a production recovery target or continuous recovery between scheduled backups.
+- Contacts and collection notes were empty on the source. Only on the disconnected temporary copy, add synthetic contacts and scheduled follow-ups for existing contracts, then dump and restore again to a second scratch database. The owner could read the expected contacts, notes and dates in the selected business. A cashier with active membership could read neither private dataset. The temporary cluster was removed. These synthetic rows were never uploaded.
+
 ### Native PostgreSQL and point-in-time recovery
 
 On 13 December 2026 a second drill downloaded the same private GitHub asset and verified its SHA-256 against the Windows operator's local receipt. The operator host decrypted the stream and sent it over host-key-verified SSH directly to PostgreSQL 16.16 on the Ubuntu 24.04 QA VM. The age identity stayed on Windows. This exercises a native Linux database destination; the standalone Linux key-management and GitHub CLI setup above was not exercised.

@@ -101,6 +101,10 @@ func inventoryAccess(tx *sql.Tx, w http.ResponseWriter, wsID string) bool {
 }
 
 func (s *server) workspaceViewTx(w http.ResponseWriter, r *http.Request) (*sql.Tx, string, string) {
+	return s.workspaceAccessTx(w, r, r.Method == http.MethodGet)
+}
+
+func (s *server) workspaceAccessTx(w http.ResponseWriter, r *http.Request, snapshot bool) (*sql.Tx, string, string) {
 	if !s.requireDB(w) {
 		return nil, "", ""
 	}
@@ -115,7 +119,7 @@ func (s *server) workspaceViewTx(w http.ResponseWriter, r *http.Request) (*sql.T
 	}
 	var tx *sql.Tx
 	var err error
-	if r.Method == http.MethodGet {
+	if snapshot {
 		tx, err = beginTenantSnapshot(r.Context(), s.db, subject, wsID)
 	} else {
 		tx, err = beginTenant(s.db, subject, wsID)

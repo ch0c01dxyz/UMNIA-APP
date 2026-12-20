@@ -1023,10 +1023,10 @@ test.describe.serial('alur pemilik', () => {
     // Dua submit sinkron pada form (klik ganda Playwright tidak bisa
     // menembus tombol yang sudah disabled; dispatch menguji guard
     // inFlight yang sebenarnya, bukan hanya atribut disabled).
-    await page.evaluate(() => {
-      const form = document.querySelector('form')
-      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await page.getByLabel('Nama pelanggan').evaluate((input: HTMLInputElement) => {
+      const form = input.form!
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     await expect(page.getByRole('heading', { name: 'Pelanggan tersimpan' })).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
@@ -1122,8 +1122,8 @@ test.describe.serial('alur pemilik', () => {
     await page.waitForTimeout(500)
     expect(postAttempts).toBe(1)
     // Submit form langsung (bypass tombol disabled): juga diblokir.
-    await page.evaluate(() => {
-      document.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await page.getByLabel('Nama pelanggan').evaluate((input: HTMLInputElement) => {
+      input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     await page.waitForTimeout(500)
     expect(postAttempts).toBe(1)
@@ -1383,7 +1383,7 @@ test.describe.serial('alur pemilik', () => {
     await page.unrouteAll({ behavior: 'wait' })
   })
 
-  test('pelanggan R1: GET offset basi tidak lumpuhkan paginasi sesudah create', async ({ page, request }) => {
+  test('pelanggan R1: respons halaman basi tidak lumpuhkan paginasi sesudah create', async ({ page, request }) => {
     const token = await apiToken(request, ownerEmail)
     const before = (await listRows(page, 'customers')).length
     if (before < 51) await seedCustomers(request, wsA, token, 51 - before, 'R1 Muat')
@@ -1391,10 +1391,10 @@ test.describe.serial('alur pemilik', () => {
     await uiLogin(page, ownerEmail)
     await gotoAuthed(page, `/workspaces/${wsA}/customers`, ownerEmail)
     await expect(listItems(page)).toHaveCount(50)
-    let releaseOldGet!: () => void
-    const held = new Promise<void>((resolve) => { releaseOldGet = resolve })
+    let releaseOldSearch!: () => void
+    const held = new Promise<void>((resolve) => { releaseOldSearch = resolve })
     await page.route(
-      (url) => url.pathname.endsWith('/customers') && url.searchParams.has('offset'),
+      (url) => url.pathname.endsWith('/customers/search') && url.searchParams.has('offset'),
       async (route) => {
         await held
         await route.continue()
@@ -1410,8 +1410,8 @@ test.describe.serial('alur pemilik', () => {
     const moreBtn = page.getByRole('button', { name: 'Berikutnya' })
     await expect(moreBtn).toBeVisible()
     await expect(moreBtn).toBeEnabled()
-    // Lepas GET offset lama: baris basi tidak boleh menempel.
-    releaseOldGet()
+    // Lepas respons halaman lama: baris basi tidak boleh menempel.
+    releaseOldSearch()
     await page.waitForTimeout(1000)
     await expect(listItems(page)).toHaveCount(50)
     await expect(moreBtn).toBeEnabled()
@@ -1463,7 +1463,7 @@ test.describe.serial('alur pemilik', () => {
     await page.unrouteAll({ behavior: 'wait' })
   })
 
-  test('pelanggan R1: refresh gagal sesudah 201 — konfirmasi tetap, retry GET-only', async ({ page, request }) => {
+  test('pelanggan R1: refresh gagal sesudah 201 — konfirmasi tetap, retry baca ulang', async ({ page, request }) => {
     const token = await apiToken(request, ownerEmail)
     const wsRes = await request.post('/api/workspaces', {
       headers: { Authorization: `Bearer ${token}` },
@@ -1475,17 +1475,17 @@ test.describe.serial('alur pemilik', () => {
     await gotoAuthed(page, `/workspaces/${wsFresh}/customers`, ownerEmail)
     await expect(page.getByText('Belum ada pelanggan.')).toBeVisible()
     let postAttempts = 0
-    let getAborted = false
+    let searchAborted = false
     await page.route(
-      (url) => url.pathname.endsWith('/customers'),
+      (url) => url.pathname.endsWith('/customers') || url.pathname.endsWith('/customers/search'),
       async (route) => {
-        if (route.request().method() === 'POST') {
+        if (new URL(route.request().url()).pathname.endsWith('/customers')) {
           postAttempts++
           await route.continue()
           return
         }
-        if (!getAborted) {
-          getAborted = true
+        if (!searchAborted) {
+          searchAborted = true
           await route.abort()
           return
         }
@@ -1500,7 +1500,7 @@ test.describe.serial('alur pemilik', () => {
     await expect(page.getByText('Belum ada pelanggan.')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Pelanggan tersimpan' })).toBeVisible()
     expect(postAttempts).toBe(1)
-    // Retry GET-only memulihkan daftar + kursor tanpa POST kedua.
+    // Retry baca ulang memulihkan daftar + kursor tanpa menambah pelanggan kedua kali.
     await page.locator('section[aria-labelledby="list-heading"]').getByRole('button', { name: 'Muat ulang daftar' }).click()
     await expect(listItems(page)).toHaveCount(1)
     await expect(listItems(page).first()).toContainText('Retry Satu')
@@ -8026,6 +8026,21 @@ test('pengingat invoice memeriksa ulang pembayaran sebelum menyalin', async ({ p
   await expect(page.getByRole('table').getByText('Catatan internal QA')).toBeVisible()
   await sections.getByText('Deposit').click()
   await expect(page.getByText('Belum ada perubahan saldo deposit.')).toBeVisible()
+  await page.getByRole('button', { name: 'Tambah kontak' }).click()
+  await page.getByLabel('Nomor WhatsApp').fill('+62 812-0000-1111')
+  await page.getByLabel('Alamat pelanggan').fill('Jalan Melati')
+  await page.getByRole('button', { name: 'Simpan kontak' }).click()
+  await expect(page.getByText('WhatsApp +6281200001111')).toBeVisible()
+  await page.getByRole('link', { name: /Daftar pelanggan/ }).click()
+  const search = page.getByRole('search')
+  await search.getByLabel('Cari pelanggan').fill('0812 0000')
+  await search.getByLabel('Tampilkan').selectOption('outstanding')
+  await search.getByRole('button', { name: 'Cari' }).click()
+  await expect(page.getByText(/Filter aktif/)).toBeVisible()
+  await expect(page.getByText('WhatsApp +6281200001111')).toBeVisible()
+  await search.getByLabel('Tampilkan').selectOption('no_contact')
+  await search.getByRole('button', { name: 'Cari' }).click()
+  await expect(page.getByText('WhatsApp +6281200001111')).toHaveCount(0)
 })
 
 test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ page, context }) => {

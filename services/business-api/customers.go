@@ -14,8 +14,7 @@ import (
 
 // Handler master data core F2-01-A (customers). Trusted core: selalu
 // tersedia bagi anggota workspace berizin, tanpa instalasi/entitlement
-// modul. Hanya create + list; tanpa update/delete, tanpa supplier,
-// tanpa kolom kontak (PII yang tidak dibutuhkan tidak dikumpulkan).
+// modul. Kontak opsional disimpan terpisah dari daftar umum.
 // Setiap create menulis baris + audit append-only dalam satu transaksi,
 // dan baru membalas 201 sesudah commit.
 
@@ -109,7 +108,8 @@ func (s *server) handleCreateCustomer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		DisplayName string `json:"display_name"`
+		DisplayName string           `json:"display_name"`
+		Contact     *customerContact `json:"contact"`
 	}
 	if err := decodeStrictJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "body tidak valid")
@@ -119,6 +119,12 @@ func (s *server) handleCreateCustomer(w http.ResponseWriter, r *http.Request) {
 	if name == "" || utf8.RuneCountInString(name) > 200 {
 		writeError(w, http.StatusBadRequest, "display_name wajib diisi dan maksimal 200 karakter")
 		return
+	}
+	if body.Contact != nil {
+		if msg := body.Contact.validate(); msg != "" {
+			writeError(w, 400, msg)
+			return
+		}
 	}
 	id, err := uuidNew()
 	if err != nil {
@@ -147,6 +153,12 @@ func (s *server) handleCreateCustomer(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "pelanggan gagal dibuat")
 		return
+	}
+	if c := body.Contact; c != nil && (c.WhatsApp != "" || c.Email != "" || c.Address != "") {
+		if _, err = tx.Exec("INSERT INTO customer_contacts(workspace_id,customer_id,whatsapp,email,address) VALUES ($1,$2,$3,$4,$5)", wsID, id, c.WhatsApp, c.Email, c.Address); err != nil {
+			writeError(w, 500, "Kontak pelanggan gagal disimpan.")
+			return
+		}
 	}
 	if err := writeBusinessAudit(tx, wsID, subject, "customer_created", "customer", id, `{"type":"customer"}`); err != nil {
 		writeError(w, http.StatusInternalServerError, "audit gagal ditulis")

@@ -77,10 +77,13 @@ func (s *server) customerProfile(section string) http.HandlerFunc {
 		ctx := r.Context()
 		fail := func() { writeError(w, 500, "Profil pelanggan belum dapat dimuat.") }
 		var name, balance, today string
-		var rental bool
+		var rental, manage bool
+		var contact json.RawMessage
 		err = tx.QueryRowContext(ctx, `SELECT display_name,app.customer_deposit_balance(workspace_id,id,'IDR')::text,
- app.can_assess_damage(workspace_id),(now() AT TIME ZONE 'Asia/Jakarta')::date::text
- FROM parties WHERE workspace_id=$1 AND id=$2`, ws, customer).Scan(&name, &balance, &rental, &today)
+ app.can_assess_damage(workspace_id),app.component_permission(workspace_id,'manage_business_data'),
+ coalesce((SELECT to_jsonb(c)-'workspace_id'-'customer_id' FROM customer_contacts c WHERE $3 AND c.workspace_id=$1 AND c.customer_id=$2),'null'::jsonb),
+ (now() AT TIME ZONE 'Asia/Jakarta')::date::text
+ FROM parties WHERE workspace_id=$1 AND id=$2`, ws, customer, section == "profile").Scan(&name, &balance, &rental, &manage, &contact, &today)
 		if err == sql.ErrNoRows {
 			writeError(w, 404, "Pelanggan tidak ditemukan.")
 			return
@@ -131,6 +134,6 @@ func (s *server) customerProfile(section string) http.HandlerFunc {
 			fail()
 			return
 		}
-		writeJSON(w, 200, map[string]any{"name": name, "balance_minor": balance, "today": today, "rental": rental, "finance": finance, "data": data})
+		writeJSON(w, 200, map[string]any{"can_manage": manage, "contact": contact, "name": name, "balance_minor": balance, "today": today, "rental": rental, "finance": finance, "data": data})
 	}
 }

@@ -8083,6 +8083,58 @@ test('pengingat invoice memeriksa ulang pembayaran sebelum menyalin', async ({ p
   await expect(importer.getByRole('button', { name: /Simpan/ })).toHaveCount(0)
 })
 
+test('impor barang dari Excel menjaga identitas kode dan menolak duplikat', async ({ page }) => {
+  const email = `catalog-import-${RUN}@e2e.umnia.local`
+  await uiRegister(page, email)
+  const headers = { Authorization: `Bearer ${await apiToken(page.request, email)}` }
+  async function createBusiness(name: string) {
+    const res = await page.request.post('/api/workspaces', { headers, data: { name } })
+    expect(res.status()).toBe(201)
+    return (await res.json()).id as string
+  }
+  const source = await createBusiness('Kamera Selatan')
+  const target = await createBusiness('Kamera Barat')
+  const items = [
+    { sku: '001', name: 'Kamera', unit: 'unit' },
+    { sku: '\uFEFF001', name: 'Tripod', unit: 'set' }
+  ]
+  for (const data of items) {
+    const res = await page.request.post(`/api/workspaces/${source}/catalog/items`, { headers, data })
+    expect(res.status()).toBe(201)
+  }
+  await gotoAuthed(page, `/workspaces/${source}/catalog`, email)
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Ekspor Excel', exact: true }).click()
+  const exported = await downloading
+  const file = {
+    name: exported.suggestedFilename(), mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: readFileSync((await exported.path())!)
+  }
+  await gotoAuthed(page, `/workspaces/${target}/catalog`, email)
+  const importer = page.locator('details').filter({ hasText: 'Impor barang dari Excel' })
+  const check = importer.getByRole('button', { name: 'Periksa 2 barang' })
+  const save = importer.getByRole('button', { name: 'Simpan 2 barang' })
+  await importer.locator('summary').click()
+  await importer.locator('input[type=file]').setInputFiles(file)
+  await expect(importer.getByText(/Kode memuat karakter tak terlihat/)).toBeVisible()
+  await importer.getByLabel('Satuan').selectOption('0')
+  await check.click()
+  await expect(importer.getByRole('alert')).toContainText('Pilih tiga kolom berbeda')
+  await importer.getByLabel('Satuan').selectOption('2')
+  await check.click()
+  await expect(save).toBeVisible()
+  await expect(page.getByText('Belum ada barang.')).toBeVisible()
+  await save.click()
+  await expect(page.getByText('2 barang berhasil diimpor.')).toBeVisible()
+  const saved = await page.request.get(`/api/workspaces/${target}/catalog/items`, { headers })
+  expect((await saved.json()).items).toEqual(expect.arrayContaining(items.map(item => expect.objectContaining(item))))
+  await importer.locator('summary').click()
+  await importer.locator('input[type=file]').setInputFiles(file)
+  await check.click()
+  await expect(importer.getByRole('alert')).toContainText('Belum ada yang disimpan')
+  await expect(save).toHaveCount(0)
+})
+
 test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ page, context }) => {
   const { ws, email, token, asset, draft } = await seedCustodyReady(page, 'components')
   const headers = { Authorization: `Bearer ${token}` }

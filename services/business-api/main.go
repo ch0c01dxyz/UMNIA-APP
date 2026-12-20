@@ -147,6 +147,7 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{id}/customers", srv.authMiddleware(srv.handleCreateCustomer))
 	mux.HandleFunc("POST /workspaces/{id}/customers/{customer}/deposit-adjustments", srv.authMiddleware(srv.handleDepositAdjustment))
 	mux.HandleFunc("POST /workspaces/{id}/customers/import", srv.authMiddleware(srv.importCustomers))
+	mux.HandleFunc("POST /workspaces/{id}/catalog/items/import", srv.authMiddleware(srv.importCatalog))
 	mux.HandleFunc("POST /workspaces/{id}/customers/search", srv.authMiddleware(srv.searchCustomers))
 	mux.HandleFunc("POST /workspaces/{id}/customers/search/export", srv.authMiddleware(srv.searchCustomers))
 	mux.HandleFunc("POST /workspaces/{id}/customers/{customer}/contact", srv.authMiddleware(srv.saveCustomerContact))

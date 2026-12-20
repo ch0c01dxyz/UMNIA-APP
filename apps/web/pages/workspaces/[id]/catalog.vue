@@ -6,6 +6,7 @@
 // apa adanya (trim saja, tanpa uppercase); duplikat SKU menjadi 409.
 // Hanya 201 dengan baris yang valid yang mengonfirmasi simpan; create
 // TIDAK idempotent (R1).
+import { trimGoSpace } from '~/lib/trimGoSpace'
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
 useHead({ title: 'Barang — UMNIA' })
@@ -19,13 +20,6 @@ const NAME_MAX_RUNES = 200
 const UNIT_MAX_RUNES = 32
 const SKU_CONFLICT = 'sku sudah dipakai di usaha ini'
 const runeLen = (s: string) => [...s].length
-
-// strings.TrimSpace Go: JS trim berbeda — Go memangkas U+0085 tapi TIDAK
-// memangkas U+FEFF; JS sebaliknya. Samakan dengan Go sebelum validasi
-// panjang (rune) dan pengiriman, supaya server menerima yang klien
-// nyatakan valid dan identitas nilai/SKU tidak berubah diam-diam.
-const GO_TRIM_RE = /^[\t\n\v\f\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+|[\t\n\v\f\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$/g
-const trimGoSpace = (s: string) => s.replace(GO_TRIM_RE, '')
 
 // Baris tersimpan minimum: id ada, workspace cocok, ketiga field string
 // dan sama dengan yang dikirim (server hanya trim, tanpa normalisasi lain).
@@ -362,6 +356,12 @@ async function changed(notice: string) {
   await refreshListAfterSave()
 }
 
+const importKey = ref(0)
+async function imported(count: number) {
+  importKey.value++
+  await changed(count + ' barang berhasil diimpor.')
+}
+
 const tableHeaders = ['Kode barang', 'Nama', 'Satuan']
 function exportCells(row: CatalogRow): string[] {
   return [row.sku, row.name, row.unit]
@@ -390,6 +390,7 @@ function exportCells(row: CatalogRow): string[] {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <MasterImport v-if="canManage" catalog :key="[wsId, session?.subjectId.value, importKey].join(':')" :workspace="wsId" @saved="imported" />
         <section class="card" aria-labelledby="list-heading">
           <div class="directory-heading">
             <h2 id="list-heading">Daftar barang</h2>

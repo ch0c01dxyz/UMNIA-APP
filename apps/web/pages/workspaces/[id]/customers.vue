@@ -513,7 +513,7 @@ async function resendCreate() {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
-        <CustomerImport v-if="canManage" :key="importKey" :workspace="wsId" @saved="imported" />
+        <MasterImport v-if="canManage" :key="[wsId, session?.subjectId.value, importKey].join(':')" :workspace="wsId" @saved="imported" />
         <section class="card" aria-labelledby="list-heading">
           <div class="directory-heading">
             <h2 id="list-heading">Daftar pelanggan</h2>

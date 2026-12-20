@@ -30,6 +30,27 @@ type catalogItemRow struct {
 	UpdatedAt   string `json:"updated_at"`
 }
 
+type catalogInput struct {
+	SKU  string `json:"sku"`
+	Name string `json:"name"`
+	Unit string `json:"unit"`
+}
+
+func (row *catalogInput) normalize() string {
+	row.SKU = strings.TrimSpace(row.SKU)
+	row.Name = strings.TrimSpace(row.Name)
+	row.Unit = strings.TrimSpace(row.Unit)
+	switch {
+	case row.SKU == "" || utf8.RuneCountInString(row.SKU) > 64 || strings.ContainsRune(row.SKU, 0):
+		return "Isi kode barang hingga 64 karakter."
+	case row.Name == "" || utf8.RuneCountInString(row.Name) > 200 || strings.ContainsRune(row.Name, 0):
+		return "Isi nama barang hingga 200 karakter."
+	case row.Unit == "" || utf8.RuneCountInString(row.Unit) > 32 || strings.ContainsRune(row.Unit, 0):
+		return "Isi satuan hingga 32 karakter."
+	}
+	return ""
+}
+
 func (s *server) handleCreateCatalogItem(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDB(w) {
 		return
@@ -43,24 +64,16 @@ func (s *server) handleCreateCatalogItem(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "id workspace tidak valid")
 		return
 	}
-	var body struct {
-		SKU  string `json:"sku"`
-		Name string `json:"name"`
-		Unit string `json:"unit"`
-	}
+	var body catalogInput
 	if err := decodeStrictJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "body tidak valid")
 		return
 	}
-	sku := strings.TrimSpace(body.SKU)
-	name := strings.TrimSpace(body.Name)
-	unit := strings.TrimSpace(body.Unit)
-	if sku == "" || utf8.RuneCountInString(sku) > 64 ||
-		name == "" || utf8.RuneCountInString(name) > 200 ||
-		unit == "" || utf8.RuneCountInString(unit) > 32 {
+	if body.normalize() != "" {
 		writeError(w, http.StatusBadRequest, "sku, name, dan unit wajib diisi (sku maks 64, name maks 200, unit maks 32 karakter)")
 		return
 	}
+	sku, name, unit := body.SKU, body.Name, body.Unit
 	id, err := uuidNew()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "id gagal dibuat")

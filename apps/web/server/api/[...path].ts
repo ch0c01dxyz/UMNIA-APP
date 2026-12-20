@@ -18,6 +18,7 @@ const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid',
 const AI_CHAT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true }
 const AI_EXAMPLES: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'simulation-examples'], noStore: true }
 const BACKUP_EXPORT: Route = { method: 'POST', segments: ['workspaces','uuid','backup','module','export'], noStore: true }
+const CATALOG_IMPORT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'catalog', 'items', 'import'], noStore: true }
 const CUSTOMER_IMPORT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'customers', 'import'], noStore: true }
 const SAVE_EVIDENCE: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'reversal-proposals', 'uuid', 'evidence'], noStore: true }
 const SAVE_PROFILE: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'document-profile'], noStore: true }
@@ -93,7 +94,7 @@ const ALLOWLIST: Route[] = [
   { method: 'POST', segments: ['workspaces', 'uuid', 'catalog', 'items', 'uuid', 'prices'] },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'late-fee-settings'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'document-profile'], noStore: true },
-  SAVE_PROFILE, CUSTOMER_IMPORT,
+  SAVE_PROFILE, CUSTOMER_IMPORT, CATALOG_IMPORT,
   { ...SAVE_EVIDENCE, method: 'GET' }, SAVE_EVIDENCE,
   { method: 'POST', segments: ['workspaces', 'uuid', 'rental', 'late-fee-settings'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'rental', 'contracts'], query: true },
@@ -274,7 +275,7 @@ export default defineEventHandler(async (event) => {
   let body: Buffer | undefined
   if (method === 'POST' || method === 'PUT') {
     const backupUpload = matched === BACKUP_PREVIEW || matched === BACKUP_RESTORE
-    const read = await readBodyBounded(event.node.req, backupUpload ? MAX_BACKUP_BYTES : matched === SAVE_EVIDENCE ? 180 * 1024 : (matched === SAVE_PROFILE || matched === CUSTOMER_IMPORT) ? 384 * 1024 : MAX_BODY)
+    const read = await readBodyBounded(event.node.req, backupUpload ? MAX_BACKUP_BYTES : matched === SAVE_EVIDENCE ? 180 * 1024 : (matched === SAVE_PROFILE || matched === CUSTOMER_IMPORT || matched === CATALOG_IMPORT) ? 384 * 1024 : MAX_BODY)
     if (read.tooLarge) {
       setResponseHeader(event, 'Connection', 'close')
       if (backupUpload) return fail(event, 413, 'Ukuran cadangan maksimal 8 MiB.')

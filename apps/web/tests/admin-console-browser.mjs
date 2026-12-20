@@ -481,6 +481,10 @@ try {
     await page.locator("#ai-sync").textContent(),
     /Pemasangan manual/,
   );
+  assert.equal(await page.inputValue("#ai-model"), "bansosmontera/glm-5.3-flash");
+  await page.fill("#ai-model", "invalid:model");
+  assert.equal(await page.locator("#ai-model").evaluate(el => el.checkValidity()), false);
+  await page.fill("#ai-model", "bansosmontera/deepseek-v4.1-flash:free");
   await page.check("#ai-enabled");
   await page.click("#ai-form button");
   await page.waitForSelector("#download:enabled", { timeout: 2500 });
@@ -494,7 +498,7 @@ try {
   ]);
   assert.deepEqual(JSON.parse(await readFile(await download.path(), "utf8")), {
     enabled: true,
-    model: "bansosmontera/glm-5.3-flash",
+    model: "bansosmontera/deepseek-v4.1-flash:free",
     base_url: "http://localhost:20127/v1",
   });
   await page.click('nav a[href="#backup"]');

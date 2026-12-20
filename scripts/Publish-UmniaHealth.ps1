@@ -75,7 +75,7 @@ try {
         $policy = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -AsHashtable
         if ($policy -is [Collections.IDictionary] -and $policy.psbase.Count -eq 3 -and
             $policy.enabled -is [bool] -and $policy.model -is [string] -and
-            $policy.model -cmatch '\A[A-Za-z0-9][A-Za-z0-9._/-]{0,159}\z' -and
+            $policy.model -cmatch '\A[A-Za-z0-9]([A-Za-z0-9._/-]{0,159}|[A-Za-z0-9._/-]{0,154}:free)\z' -and
             $policy.base_url -is [string] -and $policy.base_url -cmatch '\Ahttp://localhost:(20127|20128)/v1\z') {
             $port = [int]$Matches[1]
             $health.model = $policy.model

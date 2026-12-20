@@ -113,12 +113,14 @@ func TestWorkspaceChatScope(t *testing.T) {
 	if len(payload.Messages) != 2 || !strings.Contains(prompt, `"proyeksi_hasil_IDR":"23500"`) || strings.Contains(prompt, "rincian_20_kontrak") || strings.Contains(prompt, "Private") || strings.Contains(prompt, "hasil_bersih_IDR") {
 		t.Fatal("incorrect projection or unrelated context")
 	}
-	health := map[string]string{"message": "Tinjau kesehatan keuangan dan anggaran bulan ini"}
+	health := map[string]string{"message": "Tinjau kesehatan keuangan bulan ini. Jelaskan laba atau rugi, kas, utang, piutang, kategori pengeluaran dan sisa anggaran. Apa yang perlu saya periksa?"}
 	check("POST", route, env.mgrToken, health, 200)
 	if strings.Contains(prompts[len(prompts)-1], "biaya_per_kategori_IDR") {
 		t.Fatal("manager health leak")
 	}
-	check("POST", route, env.ownerToken, health, 200)
+	if check("POST", route, env.ownerToken, health, 200)["receivables"] != false {
+		t.Fatal("financial health replaced with rental report")
+	}
 	if json.Unmarshal([]byte(prompts[len(prompts)-1]), &payload) != nil {
 		t.Fatal("invalid health prompt")
 	}
@@ -148,19 +150,40 @@ func TestWorkspaceChatScope(t *testing.T) {
 		token   string
 		allowed bool
 	}{{env.ownerToken, true}, {env.mgrToken, false}, {env.cashToken, false}} {
+		before := len(prompts)
 		reply := check("POST", route, tc.token, due, 200)
-		if reply["receivables"] != tc.allowed || tc.allowed && reply["rentals"] != nil {
+		if !tc.allowed {
+			if len(prompts) != before || !strings.Contains(reply["answer"].(string), "Pemilik") || reply["proposal"] != nil {
+				t.Fatal("restricted report question reached the model or produced an action")
+			}
+		} else if len(prompts) != before+1 || strings.Contains(prompts[before], chatFinance) || !strings.Contains(prompts[before], "jatuh_tempo_IDR") {
+			t.Fatal("report must use the receivables totals only")
+		}
+		if reply["receivables"] != tc.allowed || reply["rentals"] != nil {
 			t.Fatal("unexpected report access or rental details")
 		}
-		last := prompts[len(prompts)-1]
-		if strings.Contains(last, "jatuh_tempo_IDR") != tc.allowed || strings.Contains(last, "Pelanggan Rental") || strings.Contains(last, "Private expense memo") {
-			t.Fatal("receivables scope")
+	}
+	previousQuestions := []string{due["message"]}
+	for _, question := range []string{"Buat laporan sisa pembayaran", "Berapa totalnya?"} {
+		count := len(prompts)
+		response := check("POST", route, env.mgrToken, map[string]any{"message": question, "history": previousQuestions}, 200)
+		if len(prompts) != count || response["proposal"] != nil || response["receivables"] != false {
+			t.Fatal("collection question triggered a model call or proposal")
 		}
+	}
+	check("POST", route, env.mgrToken, map[string]any{"message": "Lihat kontrak sewa", "history": previousQuestions}, 200)
+	if strings.Contains(prompts[len(prompts)-1], due["message"]) || !strings.Contains(prompts[len(prompts)-1], "Lihat kontrak sewa") {
+		t.Fatal("restricted history reused")
 	}
 	t.Setenv("UMNIA_BYOK_MASTER_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	settings := "/workspaces/" + env.wsA + "/ai-settings"
 	check("PUT", settings, env.ownerToken, map[string]string{"mode": "byok", "provider": "deepseek", "api_key": "sk-test-key-123456789", "model": "deepseek-chat"}, 200)
 	direct := check("GET", route, env.ownerToken, nil, 200)["route"]
+	before := len(prompts)
+	check("POST", route, env.mgrToken, map[string]any{"message": "Berapa sisa pembayaran?", "route": direct}, 200)
+	if len(prompts) != before {
+		t.Fatal("restricted question reached BYOK")
+	}
 	answer := check("POST", route, env.ownerToken, map[string]any{"message": due["message"], "route": direct}, 200)
 	last := prompts[len(prompts)-1]
 	if endpoint != providerEndpoints["deepseek"] || answer["receivables"] != true || !strings.Contains(last, "jatuh_tempo_IDR") || strings.Contains(last, "Pelanggan Rental") || strings.Contains(last, "Private expense memo") {
@@ -203,7 +226,7 @@ func TestChatTextBoundsAndRedaction(t *testing.T) {
 }
 
 func TestChatProposalAccess(t *testing.T) {
-	for message, want := range map[string]string{"Tambahkan barang bernama Tripod dengan SKU TRI": "item", "Catat pembayaran sewa": "payment", "Bagaimana cara menambah tarif?": "", "Terima pengembalian unit": "return", "Tampilkan rincian sewa dan ekspor Excel": ""} {
+	for message, want := range map[string]string{"Tambahkan barang bernama Tripod dengan SKU TRI": "item", "Catat pembayaran sewa": "payment", "Catat pembayaran sisa tagihan": "payment", "Buat laporan sisa pembayaran": "", "Bagaimana cara menambah tarif?": "", "Terima pengembalian unit": "return", "Tampilkan rincian sewa dan ekspor Excel": ""} {
 		if got := explicitChatAction(message); got != want {
 			t.Fatalf("explicitChatAction(%q)=%q, want %q", message, got, want)
 		}

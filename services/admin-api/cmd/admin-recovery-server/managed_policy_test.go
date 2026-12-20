@@ -24,7 +24,7 @@ func (f *policyFixture) consoleRead(_ context.Context, session [32]byte, _ bool)
 }
 
 func TestManagedPolicyPublication(t *testing.T) {
-	const enabled = `{"base_url":"http://localhost:20128/v1","enabled":true,"model":"test/model"}`
+	const enabled = `{"base_url":"http://localhost:20128/v1","enabled":true,"model":"bansosmontera/deepseek-v4.1-flash:free"}`
 	token := randomToken()
 	proof := csrfToken(token)
 	store := &policyFixture{consoleFixture: &consoleFixture{signinFixture: &signinFixture{session: sha256.Sum256([]byte(token)), csrf: sha256.Sum256([]byte(proof))}}, stored: enabled}
@@ -71,7 +71,7 @@ func TestManagedPolicyPublication(t *testing.T) {
 	if read() != enabled {
 		t.Fatal("unexpected policy content")
 	}
-	for _, invalid := range []string{strings.Replace(enabled, "localhost", "example.invalid", 1), enabled[:len(enabled)-1] + `,"key":"unexpected"}`, `{}`, strings.Replace(enabled, "20128", "20129", 1)} {
+	for _, invalid := range []string{strings.Replace(enabled, ":free", ":invalid", 1), strings.Replace(enabled, "localhost", "example.invalid", 1), enabled[:len(enabled)-1] + `,"key":"unexpected"}`, `{}`, strings.Replace(enabled, "20128", "20129", 1)} {
 		store.stored = invalid
 		check("POST", proof, 200, "pending")
 		if read() != enabled {

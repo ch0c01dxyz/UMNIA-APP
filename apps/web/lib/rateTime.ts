@@ -21,7 +21,8 @@ export function parseRateTime(s: string): { micros: bigint, iso: string } | null
 const dateLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' })
 
 // The form, preview, history and spreadsheet all use WIB (UTC+07:00).
-export function formatRateTime(instant: string): string {
+export function formatRateTime(instant: string | null | undefined): string {
+  if (!instant) return 'Waktu tidak tersedia'
   const date = new Date(instant)
   if (!Number.isFinite(date.getTime())) return 'Waktu tidak tersedia'
   date.setUTCHours(date.getUTCHours() + 7)

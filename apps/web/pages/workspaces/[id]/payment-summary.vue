@@ -43,14 +43,14 @@ const pageStyle = Object.fromEntries(Object.entries(tokens).map(([name, { $value
     ? `rgb(${($value.components as number[]).map(component => Math.round(component * 255)).join(', ')})`
     : `${$value.value}${$value.unit}`
 ] as const))
-const utcFormat = new Intl.DateTimeFormat('id-ID', {
-  dateStyle: 'long', timeStyle: 'medium', timeZone: 'UTC', hourCycle: 'h23'
+const jakartaFormat = new Intl.DateTimeFormat('id-ID', {
+  dateStyle: 'long', timeStyle: 'medium', timeZone: 'Asia/Jakarta', hourCycle: 'h23'
 })
 const report = shallowRef<PaymentSummary | null>(null)
 const observation = computed(() => {
   if (!report.value) return ''
   const wholeSeconds = report.value.observed_at.replace(/\.\d+Z$/, 'Z')
-  return utcFormat.format(new Date(wholeSeconds))
+  return jakartaFormat.format(new Date(wholeSeconds))
 })
 const issue = ref<keyof typeof issues | null>(null)
 const busy = ref(false)
@@ -184,7 +184,7 @@ onMounted(() => {
     </div>
     <div v-else class="message" role="status" aria-atomic="true">
       <template v-if="report">
-        <div class="stamp"><span>Waktu pembacaan (UTC)</span> <time :datetime="report.observed_at">{{ observation }}</time></div>
+        <div class="stamp"><span>Waktu pembacaan (WIB)</span> <time :datetime="report.observed_at">{{ observation }}</time></div>
         <p v-if="report.currencies.length === 0" class="empty">Belum ada harga yang disepakati di usaha ini.</p>
       </template>
       <p v-else>{{ busy ? 'Memuat ringkasan...' : 'Memeriksa sesi masuk…' }}</p>

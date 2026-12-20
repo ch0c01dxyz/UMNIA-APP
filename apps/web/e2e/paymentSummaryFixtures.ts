@@ -200,7 +200,7 @@ async function readFields(page: Page, text: string): Promise<string[][]> {
 export async function expectRows(page: Page, ...rows: CurrencyRow[]): Promise<void> {
   const main = page.getByRole('main')
   const fields = rows.map(displayFields)
-  await expect(main).toContainText('Waktu pembacaan (UTC)')
+  await expect(main).toContainText('Waktu pembacaan (WIB)')
   await expect(main.getByRole('status').filter({ hasText: /\S/ }).first()).toBeAttached()
   await expect.poll(async () => {
     const text = (await main.innerText()).replace(/\s+/g, ' ')

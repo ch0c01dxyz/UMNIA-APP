@@ -24,6 +24,7 @@
 // hanya menawarkan muat-ulang daftar (GET saja), kirim-ulang kunci-sama,
 // atau "Mulai draf baru" yang menebus snapshot; tidak ada ulang otomatis
 // atau kunci baru buta. Pemulihan hanya hidup di memori halaman ini.
+import { formatRateTime, parseRateTime } from '~/lib/rateTime'
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 
 useHead({ title: 'Draf sewa — UMNIA' })
@@ -37,30 +38,6 @@ const PAGE_LIMIT = 50
 const PICKER_PAGE = 100
 const ITEM_INACTIVE = 'barang tidak aktif'
 const KEY_MISMATCH = 'kunci idempotency sudah dipakai untuk permintaan yang berbeda'
-
-// Waktu masuk: datetime-local "YYYY-MM-DDTHH:mm" ditafsir sebagai UTC.
-// Konstruktor Date(y, m, d) dan Date.UTC(y, ...) memperlakukan tahun
-// 0-99 sebagai 1900+ (jebakan klasik); selalu bangun dari epoch lalu
-// setUTCFullYear, dan verifikasi pulang-pergi (round-trip) supaya tanggal
-// kalender yang tidak nyata (mis. 30 Feb) ditolak, bukan digeser.
-const DATETIME_LOCAL_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
-function parseDateTimeLocal(s: string): { micros: bigint, iso: string } | null {
-  const m = DATETIME_LOCAL_RE.exec(s)
-  if (!m) return null
-  const y = Number(m[1])
-  const mo = Number(m[2])
-  const d = Number(m[3])
-  const h = Number(m[4])
-  const mi = Number(m[5])
-  if (y < 1 || y > 9999 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null
-  const dt = new Date(0)
-  dt.setUTCFullYear(y, mo - 1, d)
-  dt.setUTCHours(h, mi, 0, 0)
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d ||
-    dt.getUTCHours() !== h || dt.getUTCMinutes() !== mi) return null
-  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00Z`
-  return { micros: BigInt(dt.getTime()) * 1000n, iso }
-}
 
 // Waktu server: RFC3339 UTC persis seperti dikembalikan (termasuk detik
 // dan mikrodetik bila ada), diubah ke mikrodetik epoch untuk perbandingan
@@ -818,14 +795,14 @@ async function submitCreate(resend = false) {
     itemError.value = ITEM_INACTIVE
     if (!firstBad) firstBad = itemSelect.value
   }
-  const fromParsed = parseDateTimeLocal(fromRaw)
+  const fromParsed = parseRateTime(fromRaw)
   if (!fromParsed) {
-    fromError.value = fromRaw === '' ? 'Tanggal mulai wajib diisi' : 'Tanggal mulai (UTC) tidak valid — gunakan tanggal dan jam menit yang benar'
+    fromError.value = fromRaw === '' ? 'Tanggal mulai wajib diisi' : 'Tanggal mulai (WIB) tidak valid — gunakan tanggal dan jam menit yang benar'
     if (!firstBad) firstBad = fromInput.value
   }
-  const toParsed = parseDateTimeLocal(toRaw)
+  const toParsed = parseRateTime(toRaw)
   if (!toParsed) {
-    toError.value = toRaw === '' ? 'Tanggal berakhir wajib diisi' : 'Tanggal berakhir (UTC) tidak valid — gunakan tanggal dan jam menit yang benar'
+    toError.value = toRaw === '' ? 'Tanggal berakhir wajib diisi' : 'Tanggal berakhir (WIB) tidak valid — gunakan tanggal dan jam menit yang benar'
     if (!firstBad) firstBad = toInput.value
   } else if (fromParsed && toParsed.micros <= fromParsed.micros) {
     toError.value = 'Tanggal berakhir harus sesudah tanggal mulai'
@@ -957,9 +934,9 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
-const tableHeaders = ['Pelanggan', 'Barang', 'Mulai (UTC)', 'Berakhir (UTC)', 'Status']
+const tableHeaders = ['Pelanggan', 'Barang', 'Mulai (WIB)', 'Berakhir (WIB)', 'Status']
 function exportCells(row: DraftRow): string[] {
-  return [row.customer_name ?? customerLabel(row.customer_id), row.catalog_label ?? catalogLabel(row.catalog_item_id), row.starts_at, row.ends_at, 'Draf']
+  return [row.customer_name ?? customerLabel(row.customer_id), row.catalog_label ?? catalogLabel(row.catalog_item_id), formatRateTime(row.starts_at), formatRateTime(row.ends_at), 'Draf']
 }
 </script>
 
@@ -1019,7 +996,7 @@ function exportCells(row: DraftRow): string[] {
             </p>
             <p v-if="attempt">
               Permintaan yang belum pasti: {{ attempt.customerLabel }} — {{ attempt.itemLabel }}. Periode yang dicatat:
-              mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC).
+              mulai {{ formatRateTime(attempt.fromIso) }}; berakhir {{ formatRateTime(attempt.toIso) }}.
             </p>
             <p>
               <button type="button" class="btn btn-secondary" :disabled="busy" @click="retireAttempt">Mulai draf baru</button>
@@ -1035,7 +1012,7 @@ function exportCells(row: DraftRow): string[] {
             </p>
             <p v-if="attempt">
               Permintaan yang belum pasti: {{ attempt.customerLabel }} — {{ attempt.itemLabel }}. Periode yang dicatat:
-              mulai {{ attempt.fromIso }}; berakhir {{ attempt.toIso }} (UTC).
+              mulai {{ formatRateTime(attempt.fromIso) }}; berakhir {{ formatRateTime(attempt.toIso) }}.
             </p>
             <p v-if="replayError" class="field-error">Kirim ulang ditolak: {{ replayError }}</p>
             <p>
@@ -1063,7 +1040,7 @@ function exportCells(row: DraftRow): string[] {
                 <option v-for="c in customerRows" :key="c.id" :value="c.id">{{ c.display_name }}</option>
               </select>
               <p v-if="customerError" id="draft-customer-error" class="field-error">{{ customerError }}</p>
-              <p v-else class="hint">Pelanggan dipilih dari daftar pelanggan workspace.</p>
+              <p v-else class="hint">Pilih pelanggan yang sudah terdaftar di usaha ini.</p>
               <p v-if="customerLoading && customerRows.length === 0" role="status">Memuat pelanggan…</p>
               <div v-else-if="customerLoadError && customerRows.length === 0" class="alert" role="alert">
                 <p>{{ customerLoadError }}</p>
@@ -1132,7 +1109,7 @@ function exportCells(row: DraftRow): string[] {
             </template>
             <template v-else>
             <div class="field">
-              <label for="draft-from">Mulai (UTC)</label>
+              <label for="draft-from">Mulai (WIB)</label>
               <input
                 id="draft-from"
                 ref="fromInput"
@@ -1143,10 +1120,10 @@ function exportCells(row: DraftRow): string[] {
                 :aria-describedby="fromError ? 'draft-from-error' : undefined"
               >
               <p v-if="fromError" id="draft-from-error" class="field-error">{{ fromError }}</p>
-              <p v-else class="hint">Tanggal dan jam (UTC), menit saja; tanpa detik. Interval lampau yang valid tetap diterima server.</p>
+              <p v-else class="hint">Masukkan tanggal dan jam mulai dalam WIB. Anda juga bisa mencatat sewa yang sudah berlangsung.</p>
             </div>
             <div class="field">
-              <label for="draft-to">Berakhir (UTC)</label>
+              <label for="draft-to">Berakhir (WIB)</label>
               <input
                 id="draft-to"
                 ref="toInput"
@@ -1157,7 +1134,7 @@ function exportCells(row: DraftRow): string[] {
                 :aria-describedby="toError ? 'draft-to-error' : undefined"
               >
               <p v-if="toError" id="draft-to-error" class="field-error">{{ toError }}</p>
-              <p v-else class="hint">Tanggal dan jam berakhir yang dicatat untuk draf ini (UTC).</p>
+              <p v-else class="hint">Masukkan tanggal dan jam selesai dalam WIB.</p>
             </div>
             <button type="submit" class="btn" :disabled="busy || submitBlocked">
               {{ busy ? 'Menyimpan…' : 'Simpan draf sewa' }}
@@ -1169,7 +1146,7 @@ function exportCells(row: DraftRow): string[] {
             <h3 id="saved-heading" ref="savedHeading" tabindex="-1">Draf tersimpan</h3>
             <p>
               Draf untuk <strong>{{ savedCustomerLabel }} — {{ savedItemLabel }}</strong> sudah tersimpan.
-              Periode yang dicatat: mulai {{ saved.starts_at }}; berakhir {{ saved.ends_at }} (UTC). Status: Draf.
+              Periode yang dicatat: mulai {{ formatRateTime(saved.starts_at) }}; berakhir {{ formatRateTime(saved.ends_at) }}. Status: Draf.
             </p>
           </div>
         </section>
@@ -1191,8 +1168,8 @@ function exportCells(row: DraftRow): string[] {
             <tr v-for="row in items" :key="row.id">
                 <td>{{ row.customer_name ?? customerLabel(row.customer_id) }}</td>
                 <td>{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>
-                <td>{{ row.starts_at }}</td>
-                <td>{{ row.ends_at }}</td>
+                <td>{{ formatRateTime(row.starts_at) }}</td>
+                <td>{{ formatRateTime(row.ends_at) }}</td>
                 <td>{{ 'Draf' }}</td>
                 <td><NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-prices/${row.id}`">Lihat harga</NuxtLink> <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-custody/${row.id}`">Serah terima</NuxtLink> <NuxtLink class="btn btn-secondary" :to="`/workspaces/${wsId}/rental-payments/${row.id}`">Pembayaran</NuxtLink></td>
             </tr>

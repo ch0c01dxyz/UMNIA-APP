@@ -55,10 +55,15 @@ const availableLessons = computed(() => trainingLessons.filter(item => {
   }
   if (!activeModules.value.includes(group.value)) return false
   if (group.value === 'inventory.basic') return ['stock', 'stock-out'].includes(id) && canManageData.value
+  if (group.value === 'finance.basic') {
+    if (id === 'finance-deposits') return owner.value
+    return id === 'finance-overdue' && canManageData.value && activeModules.value.includes('rental.basic')
+  }
   if (group.value !== 'rental.basic') return false
-  if (id === 'rental-approval') return owner.value && financeActive.value
-  if (id === 'rental-payment') return canManageData.value && financeActive.value
-  return canManageData.value && (id.startsWith('rental-') || ['customer','catalog','catalog-removal','rate','unit'].includes(id))
+  if (['rental-approval', 'rental-loss-approval', 'rental-exchange'].includes(id)) return owner.value && financeActive.value
+  if (!canManageData.value) return false
+  if (['rental-payment', 'rental-deposit', 'rental-invoice', 'rental-collection'].includes(id)) return financeActive.value
+  return id.startsWith('rental-') || ['customer','customer-contact','catalog','catalog-removal','rate','unit'].includes(id)
 }))
 const groups = computed(() => [
   ...activeModules.value.map(id => ({ id, label: moduleLessons[id].name })),

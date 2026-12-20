@@ -4,7 +4,7 @@ import { trainingLessons } from '../lib/trainingLessons.ts'
 
 test('each guided lesson has its own topic, visible actions and a completion screen', () => {
   const ids = trainingLessons.map(lesson => lesson.id)
-  assert.deepEqual([...new Set(ids)].sort(), ['catalog','catalog-removal','customer','member','member-access','member-deactivate','rate','rental-approval','rental-draft','rental-handover','rental-payment','rental-penalty','rental-return','stock','stock-out','unit'])
+  assert.deepEqual([...new Set(ids)].sort(), ['catalog','catalog-removal','customer','customer-contact','finance-deposits','finance-overdue','member','member-access','member-deactivate','rate','rental-approval','rental-collection','rental-deposit','rental-draft','rental-exchange','rental-handover','rental-invoice','rental-loss','rental-loss-approval','rental-payment','rental-penalty','rental-return','stock','stock-out','unit'])
   assert.equal(new Set(ids).size, ids.length)
   for (const lesson of trainingLessons) {
     assert.ok(lesson.steps.length >= 3)
@@ -55,4 +55,22 @@ test('staff lessons teach the workspace controls used to change roles and suspen
   assert.deepEqual(statusSteps.filter(step => step.action === 'Simpan perubahan').map(step => step.fields.find(([label]) => label === 'Status pegawai')[1]), ['Nonaktif', 'Aktif'])
   const roleStep = trainingLessons.find(item => item.id === 'member-access').steps.find(step => step.action === 'Simpan perubahan')
   assert.deepEqual(roleStep.fields[0].slice(0, 2), ['Hak akses', 'Staf operasional'])
+})
+
+test('collection, contact and reconciliation point to the right menus and explain the result', async () => {
+  const { guidedLessons } = await import('../lib/guidedLessons.ts')
+  const lesson = id => guidedLessons.find(item => item.id === id)
+  for (const id of ['rental-collection','rental-deposit','rental-invoice']) {
+    assert.deepEqual(lesson(id).location.slice(1), ['Draf sewa', 'Riwayat draf', 'Pembayaran'])
+  }
+  for (const id of ['rental-exchange','rental-loss','rental-loss-approval']) {
+    assert.deepEqual(lesson(id).location.slice(1), ['Draf sewa', 'Riwayat draf', 'Serah terima'])
+  }
+  assert.deepEqual(lesson('customer-contact').steps.find(step => step.action === 'Simpan kontak').path,
+    ['Pelanggan','Profil pelanggan','Kontak pelanggan'])
+  assert.deepEqual(lesson('finance-overdue').steps.find(step => step.action === 'Cari').path, ['Pelanggan','Daftar pelanggan'])
+  assert.deepEqual(lesson('finance-deposits').steps.at(-1).path,
+    ['Fitur','Keuangan Sederhana','Laba rugi & pengeluaran','Deposit pelanggan'])
+  assert.match(lesson('rental-collection').steps.at(-1).hint, /belum berarti lunas/)
+  assert.match(lesson('rental-invoice').steps.at(-1).hint, /tidak menyalin atau mengirim/)
 })

@@ -211,6 +211,7 @@ services:
       - /migrations/040_rental_collections.sql
       - /migrations/041_customer_contacts.sql
       - /migrations/042_directory_reads.sql
+      - /migrations/043_correction_evidence.sql
     depends_on:
       postgres-business:
         condition: service_healthy
@@ -250,6 +251,9 @@ services:
       UMNIA_AI_MODEL: ${UMNIA_AI_MODEL:-}
       BUSINESS_DATABASE_URL: postgres://umnia_business:${UMNIA_BUSINESS_DB_PASSWORD:-umnia-dev-only}@postgres-business:5432/umnia_business?sslmode=disable
       STORAGE_ENDPOINT: http://rustfs:9000
+      UMNIA_EVIDENCE_ENDPOINT: ${UMNIA_EVIDENCE_ENDPOINT:-}
+      UMNIA_EVIDENCE_KEY: ${UMNIA_EVIDENCE_KEY:-}
+      UMNIA_EVIDENCE_SECRET: ${UMNIA_EVIDENCE_SECRET:-}
     depends_on:
       postgres-business:
         condition: service_healthy

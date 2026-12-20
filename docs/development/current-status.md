@@ -1,11 +1,13 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-20. Published history through PR #120. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-20. Published history through PR #122. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
-- Accepted baseline [7ea85b5](https://github.com/ch0c01dxyz/UMNIA-APP/commit/7ea85b5deae2cae19bc03b98ad18d4a77b24997d). Both [CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50603017381) and [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50603017382) passed on main.
+- Accepted baseline [5612fb2](https://github.com/ch0c01dxyz/UMNIA-APP/commit/5612fb2d962eba54de2f908a2b77f3047717c380) passed [main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50626372716). [PR #122](https://github.com/ch0c01dxyz/UMNIA-APP/pull/122) added Jakarta-time availability checks for reserved and checked-out units.
+- [PR #121](https://github.com/ch0c01dxyz/UMNIA-APP/pull/121) added owner checkpoints, edition previews and receivables in chat at [5b3f0f1](https://github.com/ch0c01dxyz/UMNIA-APP/commit/5b3f0f1cabef1ca7ab7a61b550dd92e7520d30b1) with [main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50618538041).
+- Previous baseline [7ea85b5](https://github.com/ch0c01dxyz/UMNIA-APP/commit/7ea85b5deae2cae19bc03b98ad18d4a77b24997d). Both [CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50603017381) and [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50603017382) passed on main.
 - [PR #120](https://github.com/ch0c01dxyz/UMNIA-APP/pull/120) delivered migration 042 for directory performance, customer import and export, owner receivables summaries, nine guided tours and WIB display fixes. See the [visual review](../reviews/pilot-visual-wib.md) for coverage and limitations.
 - PRs #106–110 verified rental financial corrections and implemented unit recovery, loss approvals, exchange settlements and cost reporting.
 - PRs #111–113 delivered deposit payments and reconciliation, and rental receivables due at the agreed rental end.

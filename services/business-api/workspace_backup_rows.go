@@ -217,6 +217,9 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	if i := slices.Index(tables, "rental_collections"); i >= 0 && (len(archived) <= i || archived[i].Name != "rental_collections") {
 		tables = slices.Delete(slices.Clone(tables), i, i+1)
 	}
+	if len(archived) < len(tables) && tables[len(tables)-1] == "correction_evidence" {
+		tables = tables[:len(tables)-1]
+	}
 	if len(archived) < len(tables) && tables[len(tables)-1] == "finance_budgets" {
 		tables = tables[:len(tables)-1]
 	}
@@ -305,7 +308,7 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			}
 			planned = append(planned, p)
 		}
-		if name != "parties" && name != "catalog_items" && name != "customer_contacts" && name != "rental_collections" {
+		if name != "parties" && name != "catalog_items" && name != "customer_contacts" && name != "rental_collections" && name != "correction_evidence" {
 			for _, r := range current {
 				additions = append(additions, extra{name, r})
 			}
@@ -323,7 +326,7 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 		name := tables[p.table]
 		// Contact notes cannot change custody or balances. A restored lower revision
 		// stays historical. Same-revision conflicts were checked above.
-		if p.status == "missing" && name != "parties" && name != "catalog_items" && name != "customer_contacts" && name != "rental_collections" {
+		if p.status == "missing" && name != "parties" && name != "catalog_items" && name != "customer_contacts" && name != "rental_collections" && name != "correction_evidence" {
 			for _, id := range refs.identifiers(name, p.row) {
 				if touched[id] {
 					p.status = "conflict"

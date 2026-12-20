@@ -2118,6 +2118,7 @@ async function resendRevAppr() {
               <ul>
                 <li v-for="rp in history.pending_reversal_proposals" :key="rp.id">
                   <p>Usulan pembalikan: {{ rp.reason }}<br>Diusulkan: {{ formatRateTime(rp.proposed_at) }}</p>
+                  <CorrectionEvidence v-if="isOwner || sameId(rp.proposed_by, subjectId)" :key="[wsId, subjectId, rp.id].join(':')" :workspace="wsId" :proposal="rp.id" />
                   <p v-if="!isOwner">Menunggu persetujuan Pemilik.</p>
                   <p v-else-if="isPaymentReversed(rp.payment_id)">Persetujuan tidak lagi tersedia untuk pembayaran ini.</p>
                   <p v-if="isOwner && !revApprAttempt" data-payment-stage="reversal-approval">
@@ -2132,6 +2133,7 @@ async function resendRevAppr() {
               <ul>
                 <li v-for="rev in history.reversals" :key="rev.id">
                   <p>Pembatalan catatan: {{ rev.reason }}<br>Disetujui: {{ formatRateTime(rev.approved_at) }}</p>
+                  <CorrectionEvidence v-if="isOwner || sameId(rev.proposed_by, subjectId)" :key="[wsId, subjectId, rev.reversal_proposal_id].join(':')" :workspace="wsId" :proposal="rev.reversal_proposal_id" />
                 </li>
               </ul>
             </div>

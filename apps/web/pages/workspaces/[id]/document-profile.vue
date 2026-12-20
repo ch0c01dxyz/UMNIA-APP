@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentImage } from '~/lib/documentImage'
 import { ApiError, apiFetch, redirectToLogin } from '~/lib/api'
 import type { DocumentProfile } from '~/lib/documentProfile'
 
@@ -58,24 +59,13 @@ async function upload(event: Event, key: keyof typeof images) {
     return
   }
   busy.value = true
-  const url = URL.createObjectURL(file)
   try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
+    const png = await documentImage(file, 320, 132)
     if (generation !== id) return
-    const scale = Math.min(1, 320 / img.width, 132 / img.height)
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(img.width * scale))
-    canvas.height = Math.max(1, Math.round(img.height * scale))
-    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
-    const png = canvas.toDataURL('image/png').split(',')[1]
-    if (!png || png.length > 174764) throw new Error()
     profile.value[key] = png
   } catch {
     if (id === generation) error.value = 'Gambar belum dapat dipakai. Coba gambar yang lebih kecil.'
   } finally {
-    URL.revokeObjectURL(url)
     if (id === generation) busy.value = false
   }
 }

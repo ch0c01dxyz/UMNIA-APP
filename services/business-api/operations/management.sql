@@ -548,7 +548,7 @@ DECLARE grp record;
 BEGIN
     FOR grp IN SELECT module, unnest(string_to_array(tables,' ')) rel FROM (VALUES
         ('rental.basic','physical_assets price_versions rental_contracts rental_agreed_prices rental_holds rental_late_fee_settings asset_component_rosters rental_custody rental_custody_sets rental_fixed_fee_snapshots rental_component_receipts rental_component_receipt_items rental_damage_assessments rental_exchanges asset_recoveries rental_loss_proposals rental_loss_decisions rental_bill_credits rental_document_profiles rental_collections'),
-        ('finance.basic','rental_payment_proposals rental_payments rental_payment_reversal_proposals rental_payment_reversals customer_deposit_adjustments finance_expenses finance_budgets'),
+        ('finance.basic','rental_payment_proposals rental_payments rental_payment_reversal_proposals rental_payment_reversals customer_deposit_adjustments finance_expenses finance_budgets correction_evidence'),
         ('inventory.basic','inventory_items inventory_movements')
     ) groups(module,tables) LOOP
         EXECUTE format('CREATE OR REPLACE TRIGGER management_write BEFORE INSERT OR UPDATE OR DELETE ON public.%I
@@ -670,6 +670,7 @@ BEGIN
             ('customer_deposit_adjusted','finance.basic'),('rental_payment_proposed','finance.basic'),
             ('rental_payment_posted','finance.basic'),('rental_payment_reversal_proposed','finance.basic'),
             ('rental_payment_reversal_posted','finance.basic'),
+            ('correction_evidence_added','finance.basic'),('correction_evidence_publish_requested','finance.basic'),
             ('price_version_created','rental.basic'),('price_version_replaced','rental.basic'),
             ('price_version_removed','rental.basic'),('agreed_price_recorded','rental.basic'),
             ('hold_created','rental.basic'),('hold_released','rental.basic'),

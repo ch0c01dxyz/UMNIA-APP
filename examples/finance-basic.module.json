@@ -48,7 +48,8 @@
       "rental_payment_reversals",
       "customer_deposit_adjustments",
       "finance_expenses",
-      "finance_budgets"
+      "finance_budgets",
+      "correction_evidence"
     ]
   }
 }

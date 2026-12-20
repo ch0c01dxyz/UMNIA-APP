@@ -10,9 +10,19 @@ In **Fitur → Cadangkan atau pulihkan data**, select **Semua data usaha**. Ente
 
 To review a checkpoint, select the same business and **Semua data usaha**, choose the original JSON file and click **Periksa isi cadangan**. Check the scope and WIB creation time displayed after server validation. Do not rely on a filename for either. Resolve any conflicts before proceeding. Only missing records can be restored after explicit confirmation.
 
+## Optional payment correction evidence
+
+In **Pembayaran → Usulan pembalikan menunggu persetujuan → Bukti koreksi**, the proposer can preview a PNG or JPEG up to 4 MiB, enlarge it and save one image before approval. Remove unnecessary personal information first. The normalized PNG is at most 512 × 512 pixels and 128 KiB. It cannot be replaced. Only the proposer and owner with continuing business management and viewing rights can read the image in active Finance. Approval is independent. Evidence remains available under **Pembalikan yang sudah dicatat**.
+
+Finance and whole-business archives contain the recovery images. Protect the readable JSON accordingly. The existing 5 MiB limit includes Base64 image data. Even 30 maximum-size images plus metadata exceed the limit. Keep encrypted host backups running. Use the host recovery procedure when a snapshot is too large. Evidence follows the payment history with no automatic purge, including after module deactivation.
+
+Create a private RustFS bucket named `umnia-evidence`, with no public access or expiration. Use a separate installation account limited to GetObject and PutObject on this bucket's objects. Never supply storage administrator credentials to the API. Verify that a second PUT with `If-None-Match: *` returns 412 on a disposable object. Set `UMNIA_EVIDENCE_ENDPOINT` (HTTPS origin without a path, or the isolated development endpoint `http://rustfs:9000` or `http://127.0.0.1:9000`), `UMNIA_EVIDENCE_KEY` and `UMNIA_EVIDENCE_SECRET` in the protected Business API environment. Restart the service. With these variables absent, new uploads are disabled. Payments continue to work.
+
+After restoring the database or a signed archive, open each affected **Bukti koreksi**. Reading checks the object hash without uploading anything. If an object is missing or storage was offline, verify the displayed recovery image and select **Kirim ulang salinan**. Confirm both copies match. A storage service that denies missing-object lookups may report offline. If the hashes differ, preserve both copies and request operator investigation. Never delete or overwrite the object to silence a warning. This repair does not modify payments.
+
 ## Operator configuration
 
-Apply business migrations through 042. Use a dedicated PostgreSQL login named `umnia_workspace_archive` created by migration 030. Enable LOGIN and assign a unique random SCRAM credential using a trusted local PostgreSQL admin session. Require SCRAM in pg_hba.conf for this login on all allowed connections and restrict access to the business database. Keep its existing limited privileges. The Business API validates the effective database role.
+Apply business migrations through 043. Use a dedicated PostgreSQL login named `umnia_workspace_archive` created by migration 030. Enable LOGIN and assign a unique random SCRAM credential using a trusted local PostgreSQL admin session. Require SCRAM in pg_hba.conf for this login on all allowed connections and restrict access to the business database. Keep its existing limited privileges. The Business API validates the effective database role.
 
 Provide the following secrets to the Business API service through the deployment secret store.
 

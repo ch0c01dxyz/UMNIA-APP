@@ -5,3 +5,21 @@ Windows Compose, PostgreSQL 16, a disposable database through migration 042 and 
 - Chromium at 360, 768 and 1366 pixels displayed the edition comparison and backup preview without document or comparison table overflow. The signed all-data download was reopened under a different filename. After removing one fixture customer and adding another, the review showed one missing and no conflict. Owner confirmation restored the missing customer. Both rows existed afterwards and the API still reported IDR 120,000 paid and 30,000 outstanding.
 - The edition API test covers limited roles, a different business, entitlement, negative cash, reversal, omission of a private reason and unchanged installation. Independent source review found no blocking issue. This is a read-only comparison. It does not migrate or post entries, determine prices or activate the advanced edition.
 - The [mobile check](pilot-mobile.md) covers Chromium installability and offline guidance. The [manual health check](../operations/local-health.md) is separate from starting services. Neither verifies a physical phone or production readiness.
+
+## RustFS storage service
+
+The Windows Compose image 1.0.4 passed readiness, signed S3 write/read, anonymous denial (403), deletion (404 on subsequent signed read), recovery from a downloaded copy and byte comparison with 64 KiB of synthetic binary data. This tests the storage service through its network alias. Business attachment permissions, retention and coordinated database and object recovery remain open.
+
+Run from the repository root in a fresh PowerShell 7 process with Compose supporting !override. The test uses a unique project, a private network, scratch storage and throwaway credentials. Set UMNIA_STORAGE_QA_SUBNET to an unused private subnet if the default is occupied.
+
+    $env:RUSTFS_ACCESS_KEY = [guid]::NewGuid().ToString('N').Substring(0,18)
+    $env:RUSTFS_SECRET_KEY = [guid]::NewGuid().ToString('N')
+    $qa = @('compose','-p',('umnia-obj-' + [guid]::NewGuid().ToString('N')),'-f','deploy/windows/compose.yml','-f','deploy/windows/tests/rustfs-qa.yml')
+    try {
+      docker @qa up --no-deps -d --wait --wait-timeout 60 rustfs
+      if ($LASTEXITCODE) { throw 'RustFS startup failed' }
+      Get-Content -Raw scripts/test-rustfs.sh | docker @qa exec -T rustfs sh -c 'tr -d "\r" | sh'
+      if ($LASTEXITCODE) { throw 'RustFS round trip failed' }
+    } finally {
+      docker @qa down
+    }

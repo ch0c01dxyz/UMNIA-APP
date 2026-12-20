@@ -1,0 +1,17 @@
+# Disposable QA project only.
+services:
+  rustfs:
+    ports: !reset []
+    volumes: !override
+      - type: tmpfs
+        target: /data
+        tmpfs:
+          mode: 01777
+    environment:
+      UMNIA_DISPOSABLE_STORAGE: "yes"
+networks:
+  default:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${UMNIA_STORAGE_QA_SUBNET:-10.243.98.0/28}

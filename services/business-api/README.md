@@ -53,8 +53,9 @@ curl http://localhost:8080/readyz   # database: "ok" bila ping berhasil
 ```
 
 Windows: `docker compose -f deploy/windows/compose.yml up --build`
-menjalankan postgres-business, postgres-admin, dan RustFS (UNVERIFIED
-di host Windows, seperti F1-01).
+menjalankan postgres-business, postgres-admin, dan RustFS. Uji penyimpanan
+[di jaringan QA terisolasi](../../docs/reviews/pilot-tools.md) mencakup
+RustFS, belum mencakup unggahan lampiran dari API bisnis.
 
 ## F1-03 — identity, workspace, RBAC, undangan, audit, RLS
 

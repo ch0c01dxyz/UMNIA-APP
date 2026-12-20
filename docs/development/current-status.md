@@ -1,11 +1,12 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-20. Published history through PR #119. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-20. Published history through PR #120. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
-- Accepted baseline [7932956](https://github.com/ch0c01dxyz/UMNIA-APP/commit/7932956d1962ce1ec8e90a61aa7f89740f53d39f). Both [CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50587751357) and [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50587751351) passed on main.
+- Accepted baseline [7ea85b5](https://github.com/ch0c01dxyz/UMNIA-APP/commit/7ea85b5deae2cae19bc03b98ad18d4a77b24997d). Both [CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50603017381) and [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50603017382) passed on main.
+- [PR #120](https://github.com/ch0c01dxyz/UMNIA-APP/pull/120) delivered migration 042 for directory performance, customer import and export, owner receivables summaries, nine guided tours and WIB display fixes. See the [visual review](../reviews/pilot-visual-wib.md) for coverage and limitations.
 - PRs #106–110 verified rental financial corrections and implemented unit recovery, loss approvals, exchange settlements and cost reporting.
 - PRs #111–113 delivered deposit payments and reconciliation, and rental receivables due at the agreed rental end.
 - PRs #114–117 added invoices, receipts, business identity, reviewed reminders and internal follow-up schedules.

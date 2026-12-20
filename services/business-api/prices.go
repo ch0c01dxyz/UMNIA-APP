@@ -130,6 +130,7 @@ type priceRow struct {
 }
 
 type priceDTO struct {
+	SKU             string  `json:"sku,omitempty"`
 	ItemLabel       string  `json:"item_label,omitempty"`
 	BillingPeriod   string  `json:"billing_period"`
 	ID              string  `json:"id"`
@@ -452,8 +453,8 @@ func (s *server) handleListPrices(w http.ResponseWriter, r *http.Request) {
 	// Keberadaan item dicek eksplisit supaya hilang/lintas-tenant →
 	// 404 identik, bukan list kosong; status arsip TIDAK diperiksa
 	// di sini (histori harga item yang diarsipkan tetap terbaca).
-	query := `SELECT ` + priceColumns + `, (SELECT sku || ' — ' || name FROM catalog_items c WHERE c.id=p.catalog_item_id AND c.workspace_id=p.workspace_id)
-		FROM price_versions p WHERE workspace_id=$1 AND retired_at IS NULL`
+	query := `SELECT ` + priceColumns + `, c.sku, c.sku || ' — ' || c.name
+ FROM price_versions p JOIN LATERAL (SELECT sku,name FROM catalog_items WHERE id=p.catalog_item_id AND workspace_id=p.workspace_id) c ON true WHERE workspace_id=$1 AND retired_at IS NULL`
 	args := []any{wsID, limit, offset}
 	if itemID != "" {
 		var found string
@@ -482,14 +483,15 @@ func (s *server) handleListPrices(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []priceDTO{}
 	for rows.Next() {
-		var label string
-		p, err := scanPriceRow(rows, &label)
+		var label, sku string
+		p, err := scanPriceRow(rows, &sku, &label)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "daftar harga gagal dibaca")
 			return
 		}
 		dto := priceToDTO(p)
 		dto.ItemLabel = label
+		dto.SKU = sku
 		items = append(items, dto)
 	}
 	if err := rows.Err(); err != nil {

@@ -8135,6 +8135,48 @@ test('impor barang dari Excel menjaga identitas kode dan menolak duplikat', asyn
   await expect(save).toHaveCount(0)
 })
 
+test('impor unit dan tarif dari contoh Excel memerlukan konfirmasi dan melindungi riwayat', async ({ page }) => {
+  const email = `rental-import-${RUN}@e2e.umnia.local`
+  await uiRegister(page, email)
+  const headers = { Authorization: `Bearer ${await apiToken(page.request, email)}` }
+  const business = await page.request.post('/api/workspaces', { headers, data: { name: 'Kamera Utara' } })
+  expect(business.status()).toBe(201)
+  const base = '/workspaces/' + (await business.json()).id
+  const item = await page.request.post('/api' + base + '/catalog/items', { headers, data: { sku: '001', name: 'Kamera', unit: 'unit' } })
+  expect(item.status()).toBe(201)
+  async function download(name: string) {
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('button', { name, exact: true }).click()
+    const file = await downloading
+    return { name: file.suggestedFilename(), mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync((await file.path())!) }
+  }
+  for (const [path, label] of [['assets', 'unit'], ['prices', 'tarif']]) {
+    const url = base + '/' + path
+    await gotoAuthed(page, url, email)
+    const importer = page.locator('details').filter({ hasText: 'Impor ' + label + ' dari Excel' })
+    await importer.locator('summary').click()
+    const input = importer.locator('input[type=file]')
+    await input.setInputFiles(await download('Unduh contoh Excel'))
+    const check = importer.getByRole('button', { name: 'Periksa 1 ' + label })
+    const save = importer.getByRole('button', { name: 'Simpan 1 ' + label })
+    await check.click()
+    await expect(save).toBeVisible()
+    const before = await page.request.get('/api' + url, { headers })
+    expect((await before.json()).items).toEqual([])
+    await save.click()
+    await expect(page.getByText('1 ' + label + ' berhasil diimpor.')).toBeVisible()
+    const after = await page.request.get('/api' + url, { headers })
+    const expected = path === 'assets' ? { serial: '0001', condition: 'ready' } : { amount_minor: '10000', billing_period: 'day' }
+    expect((await after.json()).items).toEqual([expect.objectContaining({ sku: '001', ...expected })])
+    const exported = await download('Ekspor Excel')
+    await importer.locator('summary').click()
+    await input.setInputFiles(exported)
+    if (path === 'assets') await check.click()
+    await expect(importer.getByRole('alert')).toContainText(path === 'assets' ? 'Belum ada yang disimpan' : 'Berkas berisi tanggal')
+    await expect(save).toHaveCount(0)
+  }
+})
+
 test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ page, context }) => {
   const { ws, email, token, asset, draft } = await seedCustodyReady(page, 'components')
   const headers = { Authorization: `Bearer ${token}` }

@@ -390,7 +390,7 @@ function exportCells(row: CatalogRow): string[] {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
-        <MasterImport v-if="canManage" catalog :key="[wsId, session?.subjectId.value, importKey].join(':')" :workspace="wsId" @saved="imported" />
+        <MasterImport v-if="canManage" kind="catalog" :key="[wsId, session?.subjectId.value, importKey].join(':')" :workspace="wsId" @saved="imported" />
         <section class="card" aria-labelledby="list-heading">
           <div class="directory-heading">
             <h2 id="list-heading">Daftar barang</h2>

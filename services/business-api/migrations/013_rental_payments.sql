@@ -215,8 +215,10 @@ BEGIN
   CREATE POLICY rental_payment_proposals_select ON rental_payment_proposals FOR SELECT
     USING (
       workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')::uuid
-      AND app.is_member(workspace_id, NULLIF(current_setting('app.current_subject_id', true), '')::uuid)
-      AND app.has_permission(workspace_id, NULLIF(current_setting('app.current_subject_id', true), '')::uuid, 'view_workspace')
+      AND (SELECT app.is_member(NULLIF(current_setting('app.current_workspace_id', true), '')::uuid,
+                                NULLIF(current_setting('app.current_subject_id', true), '')::uuid))
+      AND (SELECT app.has_permission(NULLIF(current_setting('app.current_workspace_id', true), '')::uuid,
+                                     NULLIF(current_setting('app.current_subject_id', true), '')::uuid, 'view_workspace'))
     );
   DROP POLICY IF EXISTS rental_payment_proposals_insert ON rental_payment_proposals;
   CREATE POLICY rental_payment_proposals_insert ON rental_payment_proposals FOR INSERT
@@ -240,8 +242,10 @@ BEGIN
   CREATE POLICY rental_payments_select ON rental_payments FOR SELECT
     USING (
       workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')::uuid
-      AND app.is_member(workspace_id, NULLIF(current_setting('app.current_subject_id', true), '')::uuid)
-      AND app.has_permission(workspace_id, NULLIF(current_setting('app.current_subject_id', true), '')::uuid, 'view_workspace')
+      AND (SELECT app.is_member(NULLIF(current_setting('app.current_workspace_id', true), '')::uuid,
+                                NULLIF(current_setting('app.current_subject_id', true), '')::uuid))
+      AND (SELECT app.has_permission(NULLIF(current_setting('app.current_workspace_id', true), '')::uuid,
+                                     NULLIF(current_setting('app.current_subject_id', true), '')::uuid, 'view_workspace'))
     );
   DROP POLICY IF EXISTS rental_payments_insert ON rental_payments;
   CREATE POLICY rental_payments_insert ON rental_payments FOR INSERT
@@ -299,8 +303,10 @@ BEGIN
   CREATE POLICY rental_payment_reversals_select ON rental_payment_reversals FOR SELECT
     USING (
       workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')::uuid
-      AND app.is_member(workspace_id, NULLIF(current_setting('app.current_subject_id', true), '')::uuid)
-      AND app.has_permission(workspace_id, NULLIF(current_setting('app.current_subject_id', true), '')::uuid, 'view_workspace')
+      AND (SELECT app.is_member(NULLIF(current_setting('app.current_workspace_id', true), '')::uuid,
+                                NULLIF(current_setting('app.current_subject_id', true), '')::uuid))
+      AND (SELECT app.has_permission(NULLIF(current_setting('app.current_workspace_id', true), '')::uuid,
+                                     NULLIF(current_setting('app.current_subject_id', true), '')::uuid, 'view_workspace'))
     );
   DROP POLICY IF EXISTS rental_payment_reversals_insert ON rental_payment_reversals;
   CREATE POLICY rental_payment_reversals_insert ON rental_payment_reversals FOR INSERT

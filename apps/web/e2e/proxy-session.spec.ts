@@ -416,7 +416,7 @@ test.describe.serial('proxy + sesi', () => {
     expect(nomember.status()).toBe(403)
   })
 
-  test('proxy: query aset malformed 400; query di POST aset 400; availability/detail di luar allowlist', async ({ request }) => {
+  test('proxy: query aset malformed 400; query di POST aset 400; jadwal hanya menerima pasangan waktu UTC, detail tetap ditolak', async ({ request }) => {
     const auth = { Authorization: `Bearer ${ownerToken}` }
     for (const q of ['limit=0', 'limit=101', 'limit=007', 'offset=-1', 'limit=10&foo=1', 'limit=10;']) {
       const res = await rawGet(`/api/workspaces/${wsId}/assets?${q}`)
@@ -430,19 +430,14 @@ test.describe.serial('proxy + sesi', () => {
       data: { catalog_item_id: '00000000-0000-4000-8000-000000000001', serial: 'X-1' }
     })
     expect(postQ.status()).toBe(400)
-    // Availability dan detail aset TIDAK ada di allowlist proxy: query
-    // di luar rute daftar ditolak 400 SEBELUM pencocokan rute, jadi
-    // availability ber-query 400; tanpa query jalurnya tak dikenal (404).
-    const avail = await request.get(
-      `/api/workspaces/${wsId}/assets/00000000-0000-4000-8000-000000000001/availability?starts_at=2026-11-17T00:00:00Z&ends_at=2026-11-18T00:00:00Z`,
-      { headers: auth }
-    )
-    expect(avail.status()).toBe(400)
-    const availBare = await request.get(
-      `/api/workspaces/${wsId}/assets/00000000-0000-4000-8000-000000000001/availability`,
-      { headers: auth }
-    )
-    expect(availBare.status()).toBe(404)
+    const schedule = `/api/workspaces/${wsId}/assets/00000000-0000-4000-8000-000000000001/availability`
+    const period = 'starts_at=2026-11-17T00:00:00Z&ends_at=2026-11-18T00:00:00Z'
+    for (const query of ['', '?starts_at=2026-11-17T00:00:00Z', '?' + period + '&extra=1', '?' + period + '&' + period]) {
+      expect((await rawGet(schedule + query, 3001)).status).toBe(400)
+    }
+    expect((await rawGet(schedule + '?' + period, 3001)).status).toBe(502)
+    const missing = await request.get(schedule + '?' + period, { headers: auth })
+    expect(missing.status()).toBe(404)
     const detail = await request.get(`/api/workspaces/${wsId}/assets/00000000-0000-4000-8000-000000000001`, { headers: auth })
     expect(detail.status()).toBe(404)
   })

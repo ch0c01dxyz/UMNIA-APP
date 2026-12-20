@@ -12,7 +12,7 @@ const UPSTREAM_TIMEOUT_MS = 10000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
 
-type Route = { method: 'GET' | 'POST' | 'PUT', segments: Array<string | 'uuid' | 'module'>, query?: true | 'quote' | 'page' | 'results', noStore?: boolean }
+type Route = { method: 'GET' | 'POST' | 'PUT', segments: Array<string | 'uuid' | 'module'>, query?: true | 'availability' | 'quote' | 'page' | 'results', noStore?: boolean }
 const PAYMENT_SUMMARY_ROUTE: Route = { method: 'GET', segments: ['workspaces', 'uuid', 'finance', 'summary'] }
 const AI_SANDBOX_RUN: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true }
 const AI_CHAT: Route = { method: 'POST', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true }
@@ -77,6 +77,7 @@ const ALLOWLIST: Route[] = [
   { method: 'POST', segments: ['workspaces', 'uuid', 'catalog', 'items', 'uuid', 'delete'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'assets'], query: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'assets'] },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'assets', 'uuid', 'availability'], query: 'availability', noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'assets', 'uuid', 'components'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'assets', 'uuid', 'recoveries'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'assets', 'uuid', 'components'], noStore: true },
@@ -251,7 +252,13 @@ export default defineEventHandler(async (event) => {
       want === 'uuid' ? UUID_RE.test(segments[i])
       : want === 'module' ? MODULE_RE.test(segments[i])
       : want === segments[i]))
-  if (queryPart !== null && !(matched?.query === 'quote'
+  // Only the canonical UTC pair from the minute-precision schedule form.
+  // The API validates calendar dates, ordering and workspace access.
+  if (matched?.query === 'availability') {
+    if (!queryPart || !/^starts_at=\d{4}-\d\d-\d\dT\d\d:\d\d:00Z&ends_at=\d{4}-\d\d-\d\dT\d\d:\d\d:00Z$/.test(queryPart)) {
+      return fail(event, 400, 'permintaan tidak valid')
+    }
+  } else if (queryPart !== null && !(matched?.query === 'quote'
     ? queryPart === 'price_basis=current'
     : matched?.query === 'results' ? /^month=\d{4}-(0[1-9]|1[0-2])&page=([1-9][0-9]{0,5}|1000000)$/.test(queryPart)
     : matched?.query === 'page' ? /^page=([1-9][0-9]{0,5}|1000000)$/.test(queryPart)

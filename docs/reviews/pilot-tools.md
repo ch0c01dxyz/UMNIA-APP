@@ -27,3 +27,9 @@ Run from the repository root in a fresh PowerShell 7 process with Compose suppor
 ## Receivables in chat
 
 The managed and direct DeepSeek routes used simulated provider responses in the Go integration test. Only the owner received the report flag. A browser test showed that a denied export clears the displayed report. A separate Chromium run at 360, 768 and 1366 pixels used a simulated chat answer and real QA report and export endpoints. The workbook contained 150000 billed, 120000 paid, 30000 outstanding and the scheduled year. Neither the private collection note nor the fixture email domain was present. No live third-party inference was made.
+
+## Unit availability
+
+The Unit page checks a single interval in WIB. The API uses one statement for the item, unit, live holds and current custody. Existing view permissions still govern this advisory read. It creates no reservation. New reservations still go through the locked hold operation and PostgreSQL overlap constraint.
+
+Compose checks covered archived items, past and adjacent periods, concurrent holds, expiry while waiting for the lock and damaged or lost units. The QA browser used a real API with an available unit and an on-loan unit. The date conversion crossed a UTC day boundary. Invalid query shapes were rejected and changed dates cleared the result. Chromium rendered light and dark at 360, 768 and 1366 pixels.

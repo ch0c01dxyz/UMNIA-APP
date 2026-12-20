@@ -219,6 +219,7 @@ func (s *server) handleListAssets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleGetAssetAvailability(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	if !s.requireDB(w) {
 		return
 	}
@@ -279,51 +280,30 @@ func (s *server) handleGetAssetAvailability(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusForbidden, "bukan anggota workspace ini")
 		return
 	}
-	// Cutoff diamati dari database (jam DB, bukan jam aplikasi),
-	// supaya batas expiry sama dengan yang dipakai jalur hold.
-	var cutoff time.Time
-	if err := tx.QueryRow(`SELECT clock_timestamp()`).Scan(&cutoff); err != nil {
-		writeError(w, http.StatusInternalServerError, "transaksi gagal")
-		return
-	}
-	var assetCondition string
-	err = tx.QueryRow(
-		`SELECT condition FROM physical_assets WHERE workspace_id = $1 AND id = $2`,
-		wsID, assetID).Scan(&assetCondition)
+	// A return can change custody and condition together. Read all blockers
+	// from one snapshot. Only a successful hold reserves the unit.
+	var available bool
+	err = tx.QueryRowContext(r.Context(), `WITH instant AS (SELECT clock_timestamp() AS cutoff)
+		SELECT c.status = 'active' AND a.condition = 'ready' AND $4::timestamptz > i.cutoff
+		  AND NOT EXISTS(SELECT 1 FROM rental_holds
+		   WHERE workspace_id = $1 AND asset_id = $2 AND status = 'held' AND expires_at > i.cutoff
+		     AND period && tstzrange($3, $4, '[)'))
+		  AND NOT EXISTS(SELECT 1 FROM rental_custody
+		   WHERE workspace_id = $1 AND asset_id = $2 AND status = 'out')
+		FROM physical_assets a JOIN catalog_items c ON c.workspace_id=a.workspace_id AND c.id=a.catalog_item_id
+		CROSS JOIN instant i WHERE a.workspace_id=$1 AND a.id=$2`, wsID, assetID, starts, ends).Scan(&available)
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "aset tidak ditemukan")
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "transaksi gagal")
-		return
-	}
-	// Advisory: hanya hold HIDUP yang belum kedaluwarsa pada cutoff
-	// yang memblokir, ATAU custody out yang masih terbuka untuk aset
-	// yang sama (unit keluar secara fisik apa pun periode yang
-	// diminta — tidak ada asumsi pengembalian di masa depan), ATAU
-	// kondisi aset damaged/lost (unit dikecualikan untuk periode apa
-	// pun). Hasil ini bukan jaminan reservasi (TOCTOU) — hanya
-	// create hold yang menjamin.
-	var blocked bool
-	err = tx.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM rental_holds
-		 WHERE workspace_id = $1 AND asset_id = $2 AND status = 'held' AND expires_at > $3
-		   AND period && tstzrange($4, $5, '[)'))
-		    OR EXISTS(SELECT 1 FROM rental_custody
-		 WHERE workspace_id = $1 AND asset_id = $2 AND status = 'out')`,
-		wsID, assetID, cutoff, starts, ends).Scan(&blocked)
-	if err != nil {
 		writeError(w, http.StatusInternalServerError, "ketersediaan gagal dibaca")
 		return
-	}
-	if assetCondition == "damaged" || assetCondition == "lost" {
-		blocked = true
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"asset_id":  assetID,
 		"starts_at": formatRentalTimeUTC(starts),
 		"ends_at":   formatRentalTimeUTC(ends),
-		"available": !blocked,
+		"available": available,
 	})
 }

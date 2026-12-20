@@ -8043,6 +8043,20 @@ test('pengingat invoice memeriksa ulang pembayaran sebelum menyalin', async ({ p
   await search.getByLabel('Tampilkan').selectOption('no_contact')
   await search.getByRole('button', { name: 'Cari' }).click()
   await expect(page.getByText('WhatsApp +6281200001111')).toHaveCount(0)
+  await search.getByRole('button', { name: 'Atur ulang' }).click()
+  await expect(page.getByText('WhatsApp +6281200001111')).toBeVisible()
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Ekspor Excel', exact: true }).click()
+  const exported = await downloading
+  const importer = page.locator('details').filter({ hasText: 'Impor pelanggan dari Excel' })
+  await importer.locator('summary').click()
+  await importer.locator('input[type=file]').setInputFiles({
+    name: exported.suggestedFilename(), mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: readFileSync((await exported.path())!)
+  })
+  await importer.getByRole('button', { name: /Periksa .* pelanggan/ }).click()
+  await expect(importer.getByRole('alert')).toContainText('Belum ada yang disimpan')
+  await expect(importer.getByRole('button', { name: /Simpan/ })).toHaveCount(0)
 })
 
 test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ page, context }) => {

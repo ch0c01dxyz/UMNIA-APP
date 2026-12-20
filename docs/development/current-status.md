@@ -1,11 +1,16 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-18. Published history through PR #105. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-20. Published history through PR #119. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
-- Accepted baseline `8f2feb3d1d5b653ea7a000ced29fcdc9ce554da9`.
+- Accepted baseline [7932956](https://github.com/ch0c01dxyz/UMNIA-APP/commit/7932956d1962ce1ec8e90a61aa7f89740f53d39f). Both [CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50587751357) and [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50587751351) passed on main.
+- PRs #106–110 verified rental financial corrections and implemented unit recovery, loss approvals, exchange settlements and cost reporting.
+- PRs #111–113 delivered deposit payments and reconciliation, and rental receivables due at the agreed rental end.
+- PRs #114–117 added invoices, receipts, business identity, reviewed reminders and internal follow-up schedules.
+- PRs #118–119 unified customer profiles, manager-only contacts and directory filters. Core and full backups include contact details. Protect downloaded JSON as readable customer data.
+- See the [pilot visual review](../reviews/pilot-visual-wib.md) and [recovery evidence](../operations/business-online-recovery.md) for the current test scope.
 - PRs #81–87 added the local Admin console, session and recovery controls, managed AI settings and backup history.
 - PRs #88–90 connected business account and module controls, VIP levels, pricing, discounts, vouchers and manual payments. Payment methods have a separate menu.
 - PRs #91–92 added usage analytics, per-business AI settings, daily Jakarta summaries and subscription receipts.
@@ -55,6 +60,13 @@ On **Beranda usaha**, **Kesehatan usaha** shows rentals out on hire and tracked 
 - PR #95 added monthly AI metering. AI settings show the current Jakarta month's requests and provider-reported tokens per business, service and model. Missing token reports are shown as incomplete. These figures are informational. No new charges or quota enforcement.
 - PR #96 added AI model rankings and daily request counts to Admin Analytics. PR #97 added paid module rankings, active owners and upcoming subscription expiries. See the [report guide](local-admin-console.md#business-reports).
 - Install the matching management SQL and broker for checkout. Approval grants subscription access. First activation still checks module dependencies and conflicts. Automatic provider settlement remains pending.
+
+## Pilot QA on the working tree
+
+- Windows Compose tests used a disposable PostgreSQL 16 database with 20,000 synthetic customers, contacts and rental drafts, plus one handed-over rental. Reproduce with `go test -tags scale -count=1 -v -run '^TestCustomerDirectoryScale$' .` in the configured Business API test service. Use a disposable cluster only.
+- Before 042, a deep page took 12.37 s and an email search took 14.84 s. The first run after 042 took 0.20 s and 0.55 s respectively. One subsequent run returned all 20,001 customers in five export requests in 0.53 s with no duplicate IDs or contact fields. These are single local HTTP measurements, excluding spreadsheet encoding and network latency. They do not measure 20,000 posted payments.
+- Customer Excel imports accept a single mapped sheet with up to 200 rows. An existing or repeated name stops the batch. Separate people with the same name can still be entered manually. Contacts are optional. Imports never post deposits or payments. Test data covered denied actors, preview, invalid contacts, a repeated import and stale preview.
+- Owner chat can summarize current rental receivables when Rental and Finance are active. Tests used a simulated provider, including role and entitlement checks.
 
 ## Remaining work
 

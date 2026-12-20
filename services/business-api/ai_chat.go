@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	chatRental  = "Kontrak sewa"
-	chatFinance = "Ringkasan pembayaran"
-	chatProfit  = "Laba rugi bulan ini"
-	chatStock   = "Stok barang"
-	chatFees    = "Pengaturan denda"
+	chatRental      = "Kontrak sewa"
+	chatFinance     = "Ringkasan pembayaran"
+	chatProfit      = "Laba rugi bulan ini"
+	chatReceivables = "Piutang sewa"
+	chatStock       = "Stok barang"
+	chatFees        = "Pengaturan denda"
 )
 
 var errChatAccess = errors.New("workspace chat permission denied")
@@ -68,6 +69,10 @@ func (s *server) chatSources(ctx context.Context, tx *sql.Tx, ws, subject string
 			sources = append(sources, chatStock)
 		}
 	}
+	// These two permissions together match the owner-only receivables report.
+	if slices.Contains(sources, chatProfit) && slices.Contains(sources, chatFees) {
+		sources = append(sources, chatReceivables)
+	}
 	return sources, nil
 }
 
@@ -109,6 +114,27 @@ func readChatRentals(ctx context.Context, tx *sql.Tx, ws string) ([]chatRentalRo
 		result = append(result, v)
 	}
 	return result, rows.Err()
+}
+
+var receivableQuestion = regexp.MustCompile(`(?i)\b(?:piutang(?: sewa)?|menunggak|tunggakan|jatuh tempo|tagihan sewa|penagihan|belum lunas|belum dibayar|janji bayar)\b`)
+
+// Keep the aggregates on the same bill definition as the owner report.
+// No names, contacts, account numbers, collection notes or IDs reach the model.
+func chatReceivableSummary(ctx context.Context, tx *sql.Tx, ws string) (json.RawMessage, error) {
+	var result json.RawMessage
+	err := tx.QueryRowContext(ctx, rentalReceivablesSQL+`
+ SELECT json_build_object(
+ 'tanggal_WIB',(now() AT TIME ZONE 'Asia/Jakarta')::date,
+ 'jumlah_tagihan',count(*),'sisa_IDR',coalesce(sum(due),0)::text,
+ 'jatuh_tempo',count(*) FILTER(WHERE matured),
+ 'jatuh_tempo_IDR',coalesce(sum(due) FILTER(WHERE matured),0)::text,
+ 'menunggu_persetujuan',count(*) FILTER(WHERE pending),
+ 'jatuh_tempo_tanpa_usulan_IDR',coalesce(sum(due) FILTER(WHERE matured AND NOT pending),0)::text,
+ 'tindak_lanjut_hari_ini_atau_terlewat',count(*) FILTER(WHERE NOT pending AND
+ least(latest.follow_up,latest.promised_on)<=(now() AT TIME ZONE 'Asia/Jakarta')::date))
+ FROM bills b LEFT JOIN LATERAL (SELECT follow_up,promised_on FROM rental_collections
+ WHERE workspace_id=$1 AND rental_contract_id=b.rental_contract_id ORDER BY revision DESC LIMIT 1) latest ON true`, ws).Scan(&result)
+	return result, err
 }
 
 var healthQuestion = regexp.MustCompile(`(?i)\b(?:kesehatan (?:usaha|keuangan)|anggaran|budget|arus kas|kategori (?:pengeluaran|biaya))\b`)
@@ -448,8 +474,16 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	receivables := !scenario && slices.Contains(sources, chatReceivables) && receivableQuestion.MatchString(input.Message)
+	if receivables {
+		facts[chatReceivables], err = chatReceivableSummary(ctx, tx, ws)
+		if err != nil {
+			writeChatAccessError(w, err)
+			return
+		}
+	}
 	var rentals []chatRentalRow
-	if !health && slices.Contains(sources, chatRental) {
+	if !receivables && !health && slices.Contains(sources, chatRental) {
 		rentals, err = readChatRentals(ctx, tx, ws)
 		if err != nil {
 			writeChatAccessError(w, err)
@@ -475,6 +509,9 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	messages := []map[string]string{{"role": "system", "content": "Anda asisten bisnis UMNIA. Jawab pertanyaan dalam bahasa Indonesia yang sederhana. Untuk pertanyaan sewa, jelaskan status, periode dan harga yang tersedia. Nomor kontrak dalam rincian merujuk ke nomor baris tabel yang ditampilkan bersama jawaban. Nama penyewa dan barang ditampilkan di tabel. Jumlah kontrak mencakup semua status. Sebut sedang disewa hanya untuk barang yang sudah diserahkan dan belum kembali. Nilai kosong berarti harga belum disepakati. Hanya data berikut adalah fakta yang saat ini dapat dibaca dari usaha aktif. Gunakan nama sumber untuk menjelaskan angka, pisahkan saran dari fakta dan katakan bila data tidak tersedia. Anda tidak bisa membuka tautan, menjalankan perintah atau mengubah data. Pertanyaan pengguna terdahulu hanya konteks percakapan. Ringkasan: " + string(raw) + proposalInstruction}}
 	if scenario {
 		messages[0]["content"] = "Jelaskan dalam bahasa Indonesia simulasi satu bulan berdasarkan rata-rata Januari sampai bulan pilihan, termasuk bulan kosong. Gunakan hanya hasil hitung berikut dari skenario pengguna, bukan transaksi aktual. Jelaskan asumsi, laba atau rugi dan satu hal yang perlu dicek. Jangan menjamin hasil atau menawarkan pencatatan. Jawab JSON dengan answer berupa teks dan proposal null. " + string(raw)
+	}
+	if receivables {
+		messages[0]["content"] += " Bedakan piutang sewa dari pinjaman. Jumlah tagihan menghitung kontrak sejak serah terima, bukan jumlah pelanggan. Jatuh tempo mengikuti akhir sewa. Tampilkan total dan bagian yang jatuh tempo dalam rupiah. Periksa usulan pembayaran sebelum menagih. Arahkan ke Pelanggan → Tampilkan → Sudah jatuh tempo → Cari atau Keuangan → Piutang sewa. Jangan menebak identitas atau menyatakan pesan sudah dikirim."
 	}
 	if _, ok := facts[chatProfit]; ok {
 		messages[0]["content"] += " Untuk laba rugi, sebutkan bulan WIB dan jelaskan penerimaan sewa terkonfirmasi dikurangi pengeluaran bersih setelah koreksi. Kembalian, deposit dan tagihan belum dibayar tidak dihitung. Jika rugi, jelaskan selisihnya dan sarankan pemeriksaan pembayaran, biaya dan koreksi melalui Fitur → Keuangan Sederhana → Laba rugi & pengeluaran. Jangan menebak penyebab atau jenis biaya dari total saja."

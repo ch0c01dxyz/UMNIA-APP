@@ -1023,10 +1023,10 @@ test.describe.serial('alur pemilik', () => {
     // Dua submit sinkron pada form (klik ganda Playwright tidak bisa
     // menembus tombol yang sudah disabled; dispatch menguji guard
     // inFlight yang sebenarnya, bukan hanya atribut disabled).
-    await page.evaluate(() => {
-      const form = document.querySelector('form')
-      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await page.getByLabel('Nama pelanggan').evaluate((input: HTMLInputElement) => {
+      const form = input.form!
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     await expect(page.getByRole('heading', { name: 'Pelanggan tersimpan' })).toBeVisible()
     await page.unrouteAll({ behavior: 'wait' })
@@ -1122,8 +1122,8 @@ test.describe.serial('alur pemilik', () => {
     await page.waitForTimeout(500)
     expect(postAttempts).toBe(1)
     // Submit form langsung (bypass tombol disabled): juga diblokir.
-    await page.evaluate(() => {
-      document.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await page.getByLabel('Nama pelanggan').evaluate((input: HTMLInputElement) => {
+      input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     await page.waitForTimeout(500)
     expect(postAttempts).toBe(1)

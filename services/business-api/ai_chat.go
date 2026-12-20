@@ -593,5 +593,5 @@ func (s *server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 			text = "Tindakan ini tidak tersedia untuk hak akses atau fitur yang aktif di usaha Anda."
 		}
 	}
-	writeJSON(w, 200, map[string]any{"answer": text, "sources": sources, "rentals": rentals, "proposal": proposal})
+	writeJSON(w, 200, map[string]any{"answer": text, "sources": sources, "rentals": rentals, "receivables": receivables, "proposal": proposal})
 }

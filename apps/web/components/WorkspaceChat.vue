@@ -7,7 +7,7 @@ type Rental = { id: string, customer: string, item: string, start: string, end: 
 const rentalDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })
 type Scope = { route?: string, configured: boolean, can_manage_data: boolean, sources: string[] }
 type Proposal = { kind: string, fields: Record<string, string> }
-type Turn = { saved?: string, proposal?: Proposal | null, question: string, answer: string, sources: string[], rentals?: Rental[] | null }
+type Turn = { receivables?: boolean, saved?: string, proposal?: Proposal | null, question: string, answer: string, sources: string[], rentals?: Rental[] | null }
 const rentalHeaders = ['No.', 'Penyewa', 'Barang', 'Status', 'Mulai (WIB)', 'Selesai (WIB)', 'Harga disepakati']
 function rentalCells(r: Rental, n: number) {
   return [String(n + 1), r.customer, r.item, r.status, rentalDate.format(new Date(r.start)),
@@ -26,6 +26,9 @@ const scope = ref<Scope | null>(null)
 const name = ref('')
 const draft = ref('')
 const turns = ref<Turn[]>([])
+const showBills = ref(false)
+const billMoney = (value: string) => formatRateAmount(value, 'IDR')
+const billDate = (value: string) => rentalDate.format(new Date(value)) + ' WIB'
 const pending = ref('')
 const loading = ref(true)
 const error = ref('')
@@ -36,6 +39,7 @@ async function load() {
   scope.value = null
   name.value = draft.value = pending.value = error.value = ''
   turns.value = []
+  showBills.value = false
   loading.value = true
   if (!session?.token.value) return
   try {
@@ -73,7 +77,8 @@ async function send() {
     if (!data?.answer || !Array.isArray(data.sources)) throw new Error('answer')
     if (scope.value.sources.some(source => !data.sources.includes(source))) turns.value = []
     scope.value.sources = data.sources
-    turns.value.push({ question: message, answer: data.answer, sources: data.sources, rentals: data.rentals, proposal: data.proposal })
+    showBills.value = false
+    turns.value.push({ receivables: data.receivables === true, question: message, answer: data.answer, sources: data.sources, rentals: data.rentals, proposal: data.proposal })
   } catch (e) {
     if (current !== generation) return
     if (e instanceof ApiError && e.status === 401) { redirectToLogin(session, route.path); return }
@@ -114,6 +119,13 @@ async function send() {
             </WorkspaceDataTable>
             <NuxtLink :to="workspacePath + '/rentals'">Lihat semua kontrak sewa</NuxtLink>
           </details>
+          <div v-if="turn.receivables && index === turns.length - 1 && scope?.sources.includes('Piutang sewa')">
+            <p>Periksa tagihan terbaru sebelum menghubungi pelanggan. Rincian diambil dari laporan Usaha saat Anda membukanya.</p>
+            <button class="btn btn-secondary" type="button" :aria-expanded="showBills" @click="showBills = !showBills">
+              {{ showBills ? 'Tutup laporan piutang' : 'Lihat piutang dan unduh Excel' }}
+            </button>
+            <RentalReceivables v-if="showBills" :key="workspace" :workspace="workspace" :money="billMoney" :date="billDate" />
+          </div>
           <p v-if="turn.saved" role="status">{{ turn.saved }}</p>
           <template v-else-if="turn.proposal && scope?.can_manage_data">
             <ChatMasterAction v-if="['customer','item','price'].includes(turn.proposal.kind)" :workspace="workspace" :proposal="turn.proposal" @saved="turn.saved = $event" />
@@ -134,6 +146,7 @@ async function send() {
     <p v-if="error" role="alert" class="alert">{{ error }}</p>
     <button v-if="error && !scope" class="btn" type="button" @click="load">Muat ulang akses</button>
     <form v-if="scope?.configured" @submit.prevent="send">
+      <button v-if="scope.sources.includes('Piutang sewa')" type="button" class="btn btn-secondary" :disabled="!!pending || !!draft" @click="draft = 'Berapa piutang sewa yang sudah jatuh tempo? Apa yang perlu saya periksa sebelum menagih?'">Periksa piutang sewa</button>
       <button v-if="scope.sources.includes('Laba rugi bulan ini')" type="button" class="btn btn-secondary" :disabled="!!pending || !!draft" @click="draft = 'Tinjau kesehatan keuangan bulan ini. Jelaskan laba atau rugi, kas, utang, piutang, kategori pengeluaran dan sisa anggaran. Apa yang perlu saya periksa?'">Tinjau kesehatan keuangan</button>
       <label for="chat-question">Pertanyaan Anda</label>
       <textarea id="chat-question" v-model="draft" rows="3" maxlength="1600" :readonly="!!pending"

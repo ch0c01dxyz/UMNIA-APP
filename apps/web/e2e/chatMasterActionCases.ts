@@ -140,3 +140,41 @@ test('AI settings require permission and clear credentials when switching servic
   await expect(page.getByRole('option', { name: 'Latihan uji' })).toHaveCount(1)
   await expect(panel).toHaveCount(0)
 })
+
+test('owner opens live receivables explicitly and loses the report when export access changes', async ({ page }) => {
+  const ws = randomUUID()
+  const base = '/api/workspaces/' + ws
+  const sources = ['Piutang sewa']
+  let reads = 0
+  await page.route('**/api/**', route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    if (path === '/api/auth/login') return route.fulfill({ json: { token: 'qa-session', subject_id: 'owner' } })
+    if (path === base) return route.fulfill({ json: { id: ws, name: 'Usaha QA' } })
+    if (path === base + '/ai-sandbox') return route.fulfill({ json: { cases: [{ id: 'demo', title: 'Latihan', description: 'Contoh' }] } })
+    if (path === base + '/ai-chat') return route.fulfill({ json: { configured: true, sources, answer: 'Periksa tagihan.', receivables: true } })
+    if (path === base + '/finance/receivables') {
+      reads++
+      const time = '2026-12-20T07:00:00Z'
+      return route.fulfill({ json: { count: 1, reported_at: time, outstanding_minor: '30000', matured_minor: '30000',
+        matured_count: 1, upcoming_count: 0, partial_count: 1, rows: [{ rental_contract_id: randomUUID(), display_name: 'Pelanggan QA',
+          item: 'Tripod', age_days: 1, matured: true, days_past: 0, ends_at: time, total_minor: '150000', paid_minor: '120000', outstanding_minor: '30000' }] } })
+    }
+    return route.fulfill({ status: 403, json: { error: 'Izin laporan berubah.' } })
+  })
+  await page.goto('/login?next=' + encodeURIComponent('/workspaces/' + ws + '/ai-sandbox'))
+  await page.getByLabel('Email', { exact: true }).fill('report@example.test')
+  await page.getByLabel('Kata sandi', { exact: true }).fill('dummy-password')
+  await page.locator('form button[type="submit"]').click()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Periksa piutang sewa').click()
+  await button('Kirim pertanyaan').click()
+  const open = button('Lihat piutang dan unduh Excel')
+  await expect(open).toBeVisible()
+  expect(reads).toBe(0)
+  await open.click()
+  await expect(page.getByText('Pelanggan QA')).toBeVisible()
+  await button('Unduh Excel piutang').click()
+  await expect(page.getByText('Izin laporan berubah.')).toBeVisible()
+  await expect(page.getByText('Pelanggan QA')).toHaveCount(0)
+})

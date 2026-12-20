@@ -50,6 +50,22 @@ func (s *server) changeMasterRecord(kind, operation string) http.HandlerFunc {
 			return
 		}
 		defer tx.Rollback()
+		if kind == "catalog_item" {
+			// Keep the SKU and revision stable while imports resolve and insert rows.
+			allowed, err := s.hasPermission(tx, ws, subject, "manage_business_data")
+			if err != nil {
+				writeError(w, 500, "Izin belum dapat diperiksa")
+				return
+			}
+			if !allowed {
+				writeError(w, 403, "Anda tidak memiliki izin mengelola data ini")
+				return
+			}
+			if err := lockMasterData(r, tx, ws); err != nil {
+				writeError(w, 500, "Daftar barang belum dapat diperbarui")
+				return
+			}
+		}
 		var changed bool
 		err = tx.QueryRowContext(r.Context(), "SELECT app.change_master_record($1,$2,$3,$4,$5,$6,$7,$8,$9)", ws, target, kind, operation, in.PriorName, in.PriorRevision, in.Name, in.SKU, in.Unit).Scan(&changed)
 		if err != nil {

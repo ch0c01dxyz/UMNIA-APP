@@ -22,7 +22,7 @@ useHead({ title: 'Tarif — UMNIA' })
 import { formatRateTime, parseRateTime, rateTimePreview } from '~/lib/rateTime'
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface PriceRow { item_label?: string, id: string, workspace_id: string, catalog_item_id: string, price_list_id: string, client_request_id: string, valid_from: string, valid_to: string | null, billing_period: BillingPeriod, amount_minor: string, currency: string, created_at: string, updated_at: string }
+interface PriceRow { sku?: string, item_label?: string, id: string, workspace_id: string, catalog_item_id: string, price_list_id: string, client_request_id: string, valid_from: string, valid_to: string | null, billing_period: BillingPeriod, amount_minor: string, currency: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 
 const periodLabels: Record<BillingPeriod, string> = { day: 'Harian', week: 'Mingguan', month: 'Bulanan' }
@@ -937,9 +937,17 @@ async function finishChange() {
   changedNotice.value = removing.value ? 'Tarif dihapus.' : 'Perubahan tarif tersimpan.'
   await refreshPrices('Gagal memperbarui daftar tarif. Silakan muat ulang.')
 }
+const importKey = ref(0)
+async function imported(count: number) {
+  importKey.value++
+  saved.value = null
+  changedNotice.value = count + ' tarif berhasil diimpor.'
+  await refreshPrices('Data tersimpan, tetapi daftar gagal dimuat ulang. Coba muat ulang daftar.')
+}
+
 const tableHeaders = ['Barang', 'Harga', 'Periode', 'Berlaku sejak (WIB)', 'Berakhir (WIB)']
 function exportCells(row: PriceRow): string[] {
-  return [row.item_label || catalogLabel(row.catalog_item_id), formatRateAmount(row.amount_minor, row.currency), periodLabels[row.billing_period], formatRateTime(row.valid_from), row.valid_to ? formatRateTime(row.valid_to) : 'Sampai diganti']
+  return [row.sku || '', row.item_label || catalogLabel(row.catalog_item_id), formatRateAmount(row.amount_minor, row.currency), periodLabels[row.billing_period], formatRateTime(row.valid_from), row.valid_to ? formatRateTime(row.valid_to) : 'Sampai diganti']
 }
 </script>
 
@@ -972,6 +980,7 @@ function exportCells(row: PriceRow): string[] {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <MasterImport v-if="canManage && !selectedItemId" kind="prices" :key="[wsId, session?.subjectId.value, importKey].join(':')" :workspace="wsId" @saved="imported" />
         <section class="card" aria-labelledby="list-heading">
           <div class="directory-heading">
             <h2 id="list-heading">Riwayat tarif</h2>
@@ -990,7 +999,7 @@ function exportCells(row: PriceRow): string[] {
             <p v-if="refreshing" role="status">Memuat daftar…</p>
             <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada tarif.</p>
             <WorkspaceDataTable directory v-else caption="Riwayat tarif" :headers="canManage ? [...tableHeaders, 'Tindakan'] : tableHeaders">
-            <template #tools><TableExcelButton :path="listPath" filename="tarif" :headers="tableHeaders" :cells="exportCells" /></template>
+            <template #tools><TableExcelButton :path="listPath" filename="tarif" :headers="['Kode barang', ...tableHeaders]" :cells="exportCells" /></template>
             <tr v-for="row in items" :key="row.id">
                 <td data-label="Barang" class="record-name">{{ row.item_label || catalogLabel(row.catalog_item_id) }}</td>
                 <td data-label="Harga" class="amount">{{ formatRateAmount(row.amount_minor, row.currency) }}</td>

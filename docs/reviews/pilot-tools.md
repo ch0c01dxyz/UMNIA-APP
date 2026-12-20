@@ -49,3 +49,11 @@ On 21 December 2026 the local pilot ran both migrations. A new encrypted online 
 Windows Compose with PostgreSQL 16 passed 13 focused Go tests and vet. Coverage included cashier and other-business denials, duplicate and stale codes, empty units, the 200-row limit and audit counts. Twelve further races between manual creation and import left one complete winner and matching audit counts. Import locks serialize competing imports while allowing foreign key checks on ordinary writes. A conflicting manual write after verification aborts the full import.
 
 Chromium exported two items from one test business and imported them into another. Mapping the same column twice was rejected. Preview left the target empty. Confirmation preserved both the text code 001 and a distinct code with a leading U+FEFF. The preview flagged the invisible character. Reimport showed errors with no save button. The preview fit at 360, 768 and 1440 pixels in both themes. Excel codes must be text to preserve leading zeros. Only the first worksheet is read. Inventory levels, physical units and prices are separate.
+
+## Unit and rate import
+
+Windows Compose on PostgreSQL 16 passed vet and ten targeted tests, including concurrent confirmation, invalid and mixed rows, authorization, scheduled rates, retired-rate replay, auditing and archive restore. Independent review identified a catalog edit lock conflict and stale confirmation after retirement. Edits and imports now share a workspace NO KEY UPDATE lock. Confirmation checks the catalog identity and revision, plus the number of price versions including retired ones for rates.
+
+Three local Chromium scenarios covered catalog transfer, unit and rate templates, preview without writes, confirmation, duplicate unit rejection and rejection of dated history. Additional synthetic Excel cells verified that numeric SKU 12.5 remains unchanged, numeric 10000.0 becomes 10000 rupiah, fractional 1.500 is refused and a damaged unit under the heading Kondisi unit is blocked. Both previews fit at 360, 768 and 1440 pixels in both themes.
+
+The first worksheet may contain up to 200 rows of data. Only new ready units and immediate IDR rates are supported. Use text cells for identifiers. Set schedules manually. No stock balances, existing rates or contracts are overwritten.

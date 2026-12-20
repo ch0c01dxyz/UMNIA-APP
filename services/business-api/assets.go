@@ -20,6 +20,7 @@ import (
 
 type assetRow struct {
 	Condition     string `json:"condition"`
+	SKU           string `json:"sku,omitempty"`
 	CatalogLabel  string `json:"catalog_label,omitempty"`
 	ID            string `json:"id"`
 	WorkspaceID   string `json:"workspace_id"`
@@ -188,9 +189,14 @@ func (s *server) handleListAssets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "bukan anggota workspace ini")
 		return
 	}
+	canManage, err := s.hasPermission(tx, wsID, subject, "manage_business_data")
+	if err != nil {
+		writeError(w, 500, "izin gagal diperiksa")
+		return
+	}
 	rows, err := tx.Query(
 		`SELECT a.id, a.workspace_id, a.catalog_item_id, a.serial, a.condition, a.created_at, a.updated_at,
-            c.sku || ' — ' || c.name || CASE WHEN c.status = 'active' THEN '' ELSE ' (arsip)' END
+            c.sku, c.sku || ' — ' || c.name || CASE WHEN c.status = 'active' THEN '' ELSE ' (arsip)' END
          FROM physical_assets a JOIN catalog_items c ON c.workspace_id = a.workspace_id AND c.id = a.catalog_item_id
          WHERE a.workspace_id = $1 ORDER BY a.created_at, a.id LIMIT $2 OFFSET $3`,
 		wsID, limit, offset)
@@ -203,7 +209,7 @@ func (s *server) handleListAssets(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var a assetRow
 		var created, updated time.Time
-		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.CatalogItemID, &a.Serial, &a.Condition, &created, &updated, &a.CatalogLabel); err != nil {
+		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.CatalogItemID, &a.Serial, &a.Condition, &created, &updated, &a.SKU, &a.CatalogLabel); err != nil {
 			writeError(w, http.StatusInternalServerError, "daftar aset gagal dibaca")
 			return
 		}
@@ -215,7 +221,7 @@ func (s *server) handleListAssets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "daftar aset gagal dibaca")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "can_manage": canManage})
 }
 
 func (s *server) handleGetAssetAvailability(w http.ResponseWriter, r *http.Request) {

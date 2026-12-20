@@ -1,10 +1,12 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-21. Published history through PR #124. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-21. Published history through PR #126. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
+- [PR #126](https://github.com/ch0c01dxyz/UMNIA-APP/pull/126) at [47b1890](https://github.com/ch0c01dxyz/UMNIA-APP/commit/47b1890883e551d1e806ef426519ab746d31bbda) scoped rental receivables in chat and added support for tagged local router models. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50666278757) and [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50666278746) passed.
+- [PR #125](https://github.com/ch0c01dxyz/UMNIA-APP/pull/125) at [30bdbae](https://github.com/ch0c01dxyz/UMNIA-APP/commit/30bdbaef60609b161d0e5f0cf91defe75429e7c9) added [catalog import](../reviews/pilot-tools.md#catalog-import) with column mapping and duplicate checks. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50664635823) passed.
 - [PR #124](https://github.com/ch0c01dxyz/UMNIA-APP/pull/124) at [c8ff60e](https://github.com/ch0c01dxyz/UMNIA-APP/commit/c8ff60e4631827fff84ee6579c695077146652db) shipped migration 044 for [active billing reads](../reviews/active-payments-scale.md) and mobile keyboard navigation. [Push CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50646390156) and [PR checks](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50646393615) passed before merge. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50654310730) runs separately.
 - [PR #123](https://github.com/ch0c01dxyz/UMNIA-APP/pull/123) at [fc9d46b](https://github.com/ch0c01dxyz/UMNIA-APP/commit/fc9d46b1b80eebf23f16ce19285e981f8951207f) shipped migration 043 for private [payment correction images](../reviews/pilot-tools.md). [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50645052239) passed.
 - Previous baseline [5612fb2](https://github.com/ch0c01dxyz/UMNIA-APP/commit/5612fb2d962eba54de2f908a2b77f3047717c380) passed [main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50626372716). [PR #122](https://github.com/ch0c01dxyz/UMNIA-APP/pull/122) added Jakarta-time availability checks for reserved and checked-out units.

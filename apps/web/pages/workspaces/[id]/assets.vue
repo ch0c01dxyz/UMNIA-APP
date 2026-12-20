@@ -19,7 +19,7 @@ import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
 useHead({ title: 'Unit — UMNIA' })
 
 interface Workspace { id: string, name: string, owner_subject_id: string }
-interface AssetRow { condition?: "ready" | "damaged" | "lost", catalog_label?: string, id: string, workspace_id: string, catalog_item_id: string, serial: string, created_at: string, updated_at: string }
+interface AssetRow { sku?: string, condition?: "ready" | "damaged" | "lost", catalog_label?: string, id: string, workspace_id: string, catalog_item_id: string, serial: string, created_at: string, updated_at: string }
 interface CatalogRow { id: string, workspace_id: string, sku: string, name: string, unit: string, status: string, revision: number, created_at: string, updated_at: string }
 
 const PAGE_LIMIT = 50
@@ -105,6 +105,8 @@ const lockedPayload = ref('')
 const payloadKey = (itemId: string, serial: string) => JSON.stringify([itemId, serial])
 const submitBlocked = computed(() => submitLocked.value && payloadKey(selectedItemId.value, trimGoSpace(serialText.value)) === lockedPayload.value)
 const busy = ref(false)
+const canManage = ref(false)
+const importNotice = ref('')
 const saved = ref<AssetRow | null>(null)
 const savedHeading = ref<HTMLElement | null>(null)
 const formAlert = ref<HTMLElement | null>(null)
@@ -176,6 +178,8 @@ function denyRead(message: string) {
   catalogLoading.value = false
   inFlight = false
   busy.value = false
+  canManage.value = false
+  importNotice.value = ''
   items.value = []
   catalogRows.value = []
   catalogOffset.value = 0
@@ -210,6 +214,8 @@ onMounted(async () => {
 })
 
 watch(wsId, async () => {
+  canManage.value = false
+  importNotice.value = ''
   inspection.value = null
   schedule.value = null
   listGen++
@@ -250,12 +256,13 @@ async function loadAssetsPage(gen: number): Promise<boolean> {
   const s = session
   if (!s) return false
   try {
-    const list = await apiFetch<{ items: AssetRow[] }>(s, `/api/workspaces/${wsId.value}/assets?limit=${PAGE_LIMIT}`)
+    const list = await apiFetch<{ items: AssetRow[], can_manage?: boolean }>(s, `/api/workspaces/${wsId.value}/assets?limit=${PAGE_LIMIT}`)
     // Penyelesaian basi mengembalikan false: pemanggil tidak boleh
     // memulai permintaan baru (mis. GET katalog) dari konteks yang sudah
     // digantikan — permintaan baru itu akan menangkap generasi baru dan
     // 401-nya dapat membersihkan sesi pengganti.
     if (stale(gen)) return false
+    canManage.value = list.data.can_manage === true
     items.value = list.data.items
     pageOffset.value = 0
     nextOffset.value = list.data.items.length
@@ -376,12 +383,13 @@ async function loadMore(back = false) {
   loadingMore.value = true
   loadMoreError.value = null
   try {
-    const res = await apiFetch<{ items: AssetRow[] }>(s, `/api/workspaces/${wsId.value}/assets?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
+    const res = await apiFetch<{ items: AssetRow[], can_manage?: boolean }>(s, `/api/workspaces/${wsId.value}/assets?limit=${PAGE_LIMIT}&offset=${wantOffset}`)
     if (stale(gen)) return
     if (!back && res.data.items.length === 0) {
       hasMore.value = false
       return
     }
+    canManage.value = res.data.can_manage === true
     items.value = res.data.items
     pageOffset.value = wantOffset
     nextOffset.value = wantOffset + res.data.items.length
@@ -421,8 +429,9 @@ async function refreshAssets(failureMessage: string) {
   reloadError.value = null
   refreshing.value = true
   try {
-    const list = await apiFetch<{ items: AssetRow[] }>(s, `/api/workspaces/${wsId.value}/assets?limit=${PAGE_LIMIT}`)
+    const list = await apiFetch<{ items: AssetRow[], can_manage?: boolean }>(s, `/api/workspaces/${wsId.value}/assets?limit=${PAGE_LIMIT}`)
     if (stale(gen)) return
+    canManage.value = list.data.can_manage === true
     items.value = list.data.items
     pageOffset.value = 0
     nextOffset.value = list.data.items.length
@@ -600,9 +609,17 @@ async function resendCreate() {
 const inspection = ref<string | null>(null)
 const selected = computed(() => items.value.find(row => row.id === inspection.value))
 const conditionLabel = (row: AssetRow) => row.condition === 'ready' ? 'Baik' : row.condition === 'damaged' ? 'Rusak' : row.condition === 'lost' ? 'Hilang' : 'Belum diketahui'
+const importKey = ref(0)
+async function imported(count: number) {
+  importKey.value++
+  saved.value = null
+  importNotice.value = count + ' unit berhasil diimpor.'
+  await refreshAssets('Data tersimpan, tetapi daftar gagal dimuat ulang. Coba muat ulang daftar.')
+}
+
 const tableHeaders = ['Nomor unit', 'Barang', 'Kondisi']
 function exportCells(row: AssetRow): string[] {
-  return [row.serial, row.catalog_label ?? catalogLabel(row.catalog_item_id), conditionLabel(row)]
+  return [row.sku || '', row.serial, row.catalog_label ?? catalogLabel(row.catalog_item_id), conditionLabel(row)]
 }
 </script>
 
@@ -635,11 +652,13 @@ function exportCells(row: AssetRow): string[] {
         <p class="tagline">Usaha: <strong>{{ workspace.name }}</strong></p>
         
 
+        <MasterImport v-if="canManage" kind="assets" :key="[wsId, session?.subjectId.value, importKey].join(':')" :workspace="wsId" @saved="imported" />
         <section class="card" aria-labelledby="list-heading">
           <div class="directory-heading">
             <h2 id="list-heading">Daftar unit</h2>
             <a class="btn btn-secondary" href="#add-heading">Tambah unit</a>
           </div>
+          <p v-if="importNotice" role="status">{{ importNotice }}</p>
           <p class="hint">Kondisi baik berarti unit layak pakai. Pilih Cek jadwal untuk memeriksa waktu sewa. Untuk unit rusak atau hilang, buka Riwayat kondisi.</p>
           <p v-if="reloadError" class="alert" role="alert">
             {{ reloadError }}
@@ -648,7 +667,7 @@ function exportCells(row: AssetRow): string[] {
           <p v-if="refreshing" role="status">Memuat daftar…</p>
           <p v-else-if="items.length === 0 && listLoaded && !reloadError" class="muted">Belum ada unit.</p>
           <WorkspaceDataTable directory v-else caption="Daftar unit" :headers="[...tableHeaders, 'Tindakan']">
-            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/assets`" filename="unit" :headers="tableHeaders" :cells="exportCells" /></template>
+            <template #tools><TableExcelButton :path="`/api/workspaces/${wsId}/assets`" filename="unit" :headers="['Kode barang', ...tableHeaders]" :cells="exportCells" /></template>
             <tr v-for="row in items" :key="row.id">
                 <td data-label="Nomor unit" class="record-name">{{ row.serial }}</td>
                 <td data-label="Barang">{{ row.catalog_label ?? catalogLabel(row.catalog_item_id) }}</td>

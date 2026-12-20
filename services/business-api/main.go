@@ -166,6 +166,8 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{id}/rental/document-profile", srv.authMiddleware(srv.handleDocumentProfile))
 	mux.HandleFunc("POST /workspaces/{id}/rental/contracts", srv.authMiddleware(srv.handleCreateRentalContract))
 	mux.HandleFunc("GET /workspaces/{id}/rental/contracts", srv.authMiddleware(srv.handleListRentalContracts))
+	mux.HandleFunc("POST /workspaces/{id}/assets/import", srv.authMiddleware(srv.importAssets))
+	mux.HandleFunc("POST /workspaces/{id}/prices/import", srv.authMiddleware(srv.importPrices))
 	mux.HandleFunc("POST /workspaces/{id}/assets", srv.authMiddleware(srv.handleCreateAsset))
 	mux.HandleFunc("GET /workspaces/{id}/assets", srv.authMiddleware(srv.handleListAssets))
 	for _, method := range []string{"GET", "POST"} {

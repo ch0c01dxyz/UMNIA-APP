@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -13,16 +14,24 @@ type importCustomer struct {
 	Contact customerContact `json:"contact"`
 }
 
+// Serialize catalog changes and imports without blocking a manual
+// insert's foreign key check while it already holds the unique SKU.
+func lockMasterData(r *http.Request, tx *sql.Tx, ws string) error {
+	var locked string
+	return tx.QueryRowContext(r.Context(), "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE", ws).Scan(&locked)
+}
+
 // Excel stays in the browser. Recheck every mapped row on confirmation,
 // under the workspace lock, so retries and concurrent imports cannot duplicate it.
-func importMaster[T any](s *server, w http.ResponseWriter, r *http.Request, label string,
+func importMaster[T any](s *server, w http.ResponseWriter, r *http.Request, label string, targets *[]string,
 	check func(*sql.Tx, string, []T) ([]string, error), save func(*sql.Tx, string, string, T) error) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	var body struct {
-		Rows    []T  `json:"rows"`
-		Confirm bool `json:"confirm"`
+		Rows    []T      `json:"rows"`
+		Targets []string `json:"targets"`
+		Confirm bool     `json:"confirm"`
 	}
-	if r.URL.RawQuery != "" || decodeBoundedJSON(w, r, &body, 384<<10) != nil || len(body.Rows) < 1 || len(body.Rows) > 200 {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || decodeBoundedJSON(w, r, &body, 384<<10) != nil || (targets == nil && body.Targets != nil) || len(body.Rows) < 1 || len(body.Rows) > 200 {
 		writeError(w, 400, "Pilih 1 sampai 200 baris data "+label+".")
 		return
 	}
@@ -47,10 +56,7 @@ func importMaster[T any](s *server, w http.ResponseWriter, r *http.Request, labe
 		return
 	}
 	if body.Confirm {
-		// Serialize imports without blocking the foreign key checks of a
-		// manual insert that may already hold the unique SKU.
-		var locked string
-		if err := tx.QueryRowContext(r.Context(), "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE", ws).Scan(&locked); err != nil {
+		if err := lockMasterData(r, tx, ws); err != nil {
 			fail()
 			return
 		}
@@ -72,7 +78,15 @@ func importMaster[T any](s *server, w http.ResponseWriter, r *http.Request, labe
 		}
 	}
 	if !body.Confirm || !valid {
-		writeJSON(w, 200, map[string]any{"issues": issues, "saved": 0})
+		result := map[string]any{"issues": issues, "saved": 0}
+		if targets != nil && valid {
+			result["targets"] = *targets
+		}
+		writeJSON(w, 200, result)
+		return
+	}
+	if targets != nil && !slices.Equal(*targets, body.Targets) {
+		writeError(w, 409, "Daftar barang berubah atau belum diperiksa. Periksa kembali sebelum menyimpan.")
 		return
 	}
 	for _, row := range body.Rows {
@@ -111,7 +125,7 @@ func checkDuplicates(r *http.Request, tx *sql.Tx, ws string, keys, issues []stri
 }
 
 func (s *server) importCustomers(w http.ResponseWriter, r *http.Request) {
-	importMaster(s, w, r, "pelanggan", func(tx *sql.Tx, ws string, rows []importCustomer) ([]string, error) {
+	importMaster(s, w, r, "pelanggan", nil, func(tx *sql.Tx, ws string, rows []importCustomer) ([]string, error) {
 		names := make([]string, len(rows))
 		issues := make([]string, len(rows))
 		for i := range rows {
@@ -150,7 +164,7 @@ func (s *server) importCustomers(w http.ResponseWriter, r *http.Request) {
 var errImportSKUConflict = errors.New("catalog SKU taken during import")
 
 func (s *server) importCatalog(w http.ResponseWriter, r *http.Request) {
-	importMaster(s, w, r, "barang", func(tx *sql.Tx, ws string, rows []catalogInput) ([]string, error) {
+	importMaster(s, w, r, "barang", nil, func(tx *sql.Tx, ws string, rows []catalogInput) ([]string, error) {
 		codes, issues := make([]string, len(rows)), make([]string, len(rows))
 		for i := range rows {
 			issues[i] = rows[i].normalize()

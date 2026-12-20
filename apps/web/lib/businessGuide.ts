@@ -62,6 +62,7 @@ export const guides: Guide[] = [
       ['POST subscriptions/quote','Kirim id paket dan channel. Sertakan salah satu dari discount (ID diskon) atau voucher (kode) jika ada. Periksa amount, destination dan perkiraan masa aktif.'],
       ['POST subscriptions/checkout','Kirim pilihan yang sama beserta revision, amount sebagai teks rupiah bulat dan reference sesuai bukti. Status pending berarti menunggu Admin. Jika terjadi gangguan, periksa riwayat sebelum mencoba lagi.'],
       ['GET modules','Baca katalog dan versi modul.'],
+      ['GET finance/edition-preview','Di Fitur, pilih Bandingkan dengan Keuangan Lengkap lalu Lihat pratinjau keuangan. Pemilik dengan Keuangan Sederhana aktif dapat memeriksa saldo rupiah, contoh debit dan kredit, hak akses serta ketergantungan fitur. Contoh mengecualikan transaksi yang dibatalkan. Tidak ada perubahan edisi atau posting jurnal.'],
       ['GET modules/{module_id}','Baca status pemasangan modul tertentu.'],
       ['POST modules/{module_id}/activate','Kirim version yang sesuai dengan katalog dan hak Usaha.']
     ],

@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import { apiFetch, ApiError, redirectToLogin } from '~/lib/api'
+import { formatRateAmount } from '~/lib/billingPeriod'
+
+const props = defineProps<{ workspace: string }>()
+const session = useNuxtApp().$session
+const route = useRoute()
+const accounts = {
+  expense: ['Pengeluaran', 'Beban', 'Kas'],
+  capital: ['Tambahan modal', 'Kas', 'Modal'],
+  borrow: ['Menerima pinjaman', 'Kas', 'Utang'],
+  repay: ['Membayar pinjaman', 'Utang', 'Kas'],
+  lend: ['Memberi pinjaman', 'Piutang pinjaman', 'Kas'],
+  collect: ['Menerima pelunasan', 'Kas', 'Piutang pinjaman']
+}
+type Preview = { entitled: boolean, dependency_conflict: boolean, report: {
+  cash_minor: string, debt_minor: string, loan_receivable_minor: string,
+  reversals: number, payments: number, deposits: number, unassigned: number,
+  entries: Array<{ kind: keyof typeof accounts, records: number, amount_minor: string }>
+} }
+const money = (n: string) => formatRateAmount(n, 'IDR')
+const preview = ref<Preview>()
+const busy = ref(false)
+const error = ref('')
+let active = true
+onBeforeUnmount(() => { active = false })
+
+async function load() {
+  if (busy.value) return
+  const token = session.token.value
+  busy.value = true
+  error.value = ''
+  preview.value = undefined
+  try {
+    const { data } = await apiFetch<Preview>(session, '/api/workspaces/' + props.workspace + '/finance/edition-preview')
+    if (active && token === session.token.value) preview.value = data
+  } catch (e) {
+    if (!active || token !== session.token.value) return
+    if (e instanceof ApiError && e.status === 401) return redirectToLogin(session, route.fullPath)
+    error.value = e instanceof ApiError ? e.message : 'Pratinjau tidak dapat dimuat. Periksa koneksi dan coba lagi.'
+  } finally { busy.value = false }
+}
+</script>
+
+<template>
+  <details class="card" :aria-busy="busy">
+    <summary>Bandingkan dengan Keuangan Lengkap</summary>
+    <p>Keuangan Sederhana mencatat arus uang. Lihat contoh cara Keuangan Lengkap memasangkan tiap transaksi ke dua akun. Pratinjau ini tidak mengubah data, langganan, atau biaya Anda.</p>
+    <button type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ busy ? 'Memeriksa…' : preview ? 'Periksa lagi' : 'Lihat pratinjau keuangan' }}</button>
+    <p v-if="error" role="alert" class="alert">{{ error }}</p>
+    <template v-if="preview">
+      <h3>Saldo saat diperiksa</h3>
+      <dl>
+        <div><dt>Kas</dt><dd>{{ money(preview.report.cash_minor) }}</dd></div>
+        <div><dt>Utang pinjaman</dt><dd>{{ money(preview.report.debt_minor) }}</dd></div>
+        <div><dt>Piutang pinjaman</dt><dd>{{ money(preview.report.loan_receivable_minor) }}</dd></div>
+      </dl>
+      <p v-if="preview.report.cash_minor.startsWith('-')" class="alert">Kas tercatat negatif. Periksa modal awal, penerimaan, dan pengeluaran sebelum beralih.</p>
+      <h3>Contoh pencatatan dari buku kas</h3>
+      <p>Debit dan kredit adalah dua sisi transaksi yang sama. Nilainya cukup dihitung satu kali.</p>
+      <WorkspaceDataTable v-if="preview.report.entries.length" directory caption="Pemetaan buku kas dalam rupiah" :headers="['Transaksi', 'Jumlah catatan', 'Debit', 'Kredit', 'Nilai per sisi']">
+        <tr v-for="entry in preview.report.entries" :key="entry.kind">
+          <td data-label="Transaksi">{{ accounts[entry.kind][0] }}</td>
+          <td data-label="Catatan">{{ entry.records }}</td>
+          <td data-label="Debit">{{ accounts[entry.kind][1] }}</td>
+          <td data-label="Kredit">{{ accounts[entry.kind][2] }}</td>
+          <td data-label="Nilai">{{ money(entry.amount_minor) }}</td>
+        </tr>
+      </WorkspaceDataTable>
+      <p v-else>Belum ada transaksi buku kas yang dapat dipetakan.</p>
+      <p>Koreksi yang sudah dikeluarkan dari contoh beserta transaksi asalnya berjumlah {{ preview.report.reversals }}.</p>
+      <h3>Yang perlu diperiksa</h3>
+      <ul>
+        <li v-if="preview.report.unassigned">{{ preview.report.unassigned }} catatan pinjaman belum memiliki nama pihak.</li>
+        <li>Pisahkan {{ preview.report.payments }} catatan pembayaran sewa dan {{ preview.report.deposits }} mutasi deposit untuk dicocokkan dengan dokumen asal. Keduanya belum masuk contoh jurnal.</li>
+        <li v-if="preview.dependency_conflict">Ada fitur lain yang memerlukan penyesuaian sebelum edisi dapat diganti.</li>
+        <li v-if="!preview.entitled">Usaha ini belum memiliki akses Keuangan Lengkap.</li>
+        <li>Perpindahan edisi belum tersedia. Keuangan Sederhana tetap aktif. Buat Titik Aman sebelum mengubah data.</li>
+      </ul>
+    </template>
+  </details>
+</template>
+
+<style scoped>
+summary { cursor: pointer; font-weight: 650; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+dl div { padding: .8rem; background: var(--wash); border-radius: .8rem; }
+dd { margin: .35rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
+li { margin-block: .5rem; }
+</style>

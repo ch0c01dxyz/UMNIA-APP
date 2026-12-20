@@ -89,6 +89,7 @@ export const guides: Guide[] = [
       ['GET customers/{customer}/collections?page=1','Riwayat penagihan internal dengan akses yang sama. Setiap catatan memuat jadwal saat dicatat. Buka sewa untuk melihat jadwal terkini. Gunakan has_more untuk mengambil halaman berikutnya.'],
       ['POST customers/{record}/edit','Kirim prior_name dan name baru.'], ['POST customers/{record}/delete','Kirim prior_name sebagai pemeriksaan nama lama.'],
       ['GET catalog/items','Lihat barang, sku dan unit.'],['POST catalog/items','Kirim sku, name dan unit.'],
+      ['POST catalog/items/import','Di Barang, pilih Impor barang dari Excel. Gunakan kolom kode barang (sku), nama barang (name), dan satuan (unit). Periksa 1–200 baris dalam rows dengan confirm bernilai false. Jika semua baris siap, tombol Simpan mengirim ulang dengan confirm bernilai true. Kode yang sama membatalkan seluruh impor. Huruf besar dan kecil dibedakan. Stok, nomor unit, dan tarif tidak ikut berubah.'],
       ['POST catalog/items/{record}/edit','Kirim prior_revision, name, sku dan unit.'],['POST catalog/items/{record}/delete','Kirim prior_revision dari daftar terbaru.']
     ],
     sample: ['POST catalog/items', '{"sku":"KAM01","name":"Kamera","unit":"unit"}','{"id":"<UUID>","sku":"KAM01","name":"Kamera","unit":"unit"}']

@@ -1,11 +1,13 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-20. Published history through PR #122. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-21. Published history through PR #124. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
-- Accepted baseline [5612fb2](https://github.com/ch0c01dxyz/UMNIA-APP/commit/5612fb2d962eba54de2f908a2b77f3047717c380) passed [main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50626372716). [PR #122](https://github.com/ch0c01dxyz/UMNIA-APP/pull/122) added Jakarta-time availability checks for reserved and checked-out units.
+- [PR #124](https://github.com/ch0c01dxyz/UMNIA-APP/pull/124) at [c8ff60e](https://github.com/ch0c01dxyz/UMNIA-APP/commit/c8ff60e4631827fff84ee6579c695077146652db) shipped migration 044 for [active billing reads](../reviews/active-payments-scale.md) and mobile keyboard navigation. [Push CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50646390156) and [PR checks](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50646393615) passed before merge. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50654310730) runs separately.
+- [PR #123](https://github.com/ch0c01dxyz/UMNIA-APP/pull/123) at [fc9d46b](https://github.com/ch0c01dxyz/UMNIA-APP/commit/fc9d46b1b80eebf23f16ce19285e981f8951207f) shipped migration 043 for private [payment correction images](../reviews/pilot-tools.md). [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50645052239) passed.
+- Previous baseline [5612fb2](https://github.com/ch0c01dxyz/UMNIA-APP/commit/5612fb2d962eba54de2f908a2b77f3047717c380) passed [main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50626372716). [PR #122](https://github.com/ch0c01dxyz/UMNIA-APP/pull/122) added Jakarta-time availability checks for reserved and checked-out units.
 - [PR #121](https://github.com/ch0c01dxyz/UMNIA-APP/pull/121) added owner checkpoints, edition previews and receivables in chat at [5b3f0f1](https://github.com/ch0c01dxyz/UMNIA-APP/commit/5b3f0f1cabef1ca7ab7a61b550dd92e7520d30b1) with [main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50618538041).
 - Previous baseline [7ea85b5](https://github.com/ch0c01dxyz/UMNIA-APP/commit/7ea85b5deae2cae19bc03b98ad18d4a77b24997d). Both [CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50603017381) and [Admin API](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50603017382) passed on main.
 - [PR #120](https://github.com/ch0c01dxyz/UMNIA-APP/pull/120) delivered migration 042 for directory performance, customer import and export, owner receivables summaries, nine guided tours and WIB display fixes. See the [visual review](../reviews/pilot-visual-wib.md) for coverage and limitations.

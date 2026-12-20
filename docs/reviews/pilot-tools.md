@@ -39,3 +39,13 @@ Compose checks covered archived items, past and adjacent periods, concurrent hol
 Windows Compose QA used PostgreSQL 16, private RustFS 1.0.4 and disposable manager and owner accounts. The API test ran against both RustFS and a TLS fixture. A duplicate conditional write returned 412. A missing object was recovered from the signed Finance archive after deleting the QA row and object. A mismatched object remained untouched. A cashier and an unrelated owner were denied. Deactivating Rental allowed Finance history access. Deactivating Finance denied both reading and republication.
 
 Chromium exercised the Nuxt proxy and real API. A manager rejected an invalid file, previewed and enlarged an image, closed the viewer with Escape, cancelled without a POST, then saved once. The owner read the same proof before and after approval. Proof responses carried private, no-store. The preview and page fit at 360, 768 and 1440 CSS pixels in dark and light modes. These checks used synthetic data and do not certify a production storage deployment. See [configuration and archive limits](../operations/module-backup.md#optional-payment-correction-evidence).
+
+## Pilot recovery on migration 044
+
+On 21 December 2026 the local pilot ran both migrations. A new encrypted online backup restored to isolated PostgreSQL 16 in 3.49 seconds. Counts and digests matched for 55 tables and seven views. Application-role checks verified payment visibility for two owners and denial for an unrelated user. The pilot had no correction images. The image recovery evidence above used synthetic data in a signed Finance archive. The database drill alone does not prove object recovery.
+
+## Catalog import
+
+Windows Compose with PostgreSQL 16 passed 13 focused Go tests and vet. Coverage included cashier and other-business denials, duplicate and stale codes, empty units, the 200-row limit and audit counts. Twelve further races between manual creation and import left one complete winner and matching audit counts. Import locks serialize competing imports while allowing foreign key checks on ordinary writes. A conflicting manual write after verification aborts the full import.
+
+Chromium exported two items from one test business and imported them into another. Mapping the same column twice was rejected. Preview left the target empty. Confirmation preserved both the text code 001 and a distinct code with a leading U+FEFF. The preview flagged the invisible character. Reimport showed errors with no save button. The preview fit at 360, 768 and 1440 pixels in both themes. Excel codes must be text to preserve leading zeros. Only the first worksheet is read. Inventory levels, physical units and prices are separate.

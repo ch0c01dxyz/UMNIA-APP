@@ -57,3 +57,11 @@ Windows Compose on PostgreSQL 16 passed vet and ten targeted tests, including co
 Three local Chromium scenarios covered catalog transfer, unit and rate templates, preview without writes, confirmation, duplicate unit rejection and rejection of dated history. Additional synthetic Excel cells verified that numeric SKU 12.5 remains unchanged, numeric 10000.0 becomes 10000 rupiah, fractional 1.500 is refused and a damaged unit under the heading Kondisi unit is blocked. Both previews fit at 360, 768 and 1440 pixels in both themes.
 
 The first worksheet may contain up to 200 rows of data. Only new ready units and immediate IDR rates are supported. Use text cells for identifiers. Set schedules manually. No stock balances, existing rates or contracts are overwritten.
+
+## Excel preview at the row limit
+
+On 21 December 2026 Chromium on Windows Compose used the pilot Business API binary with isolated PostgreSQL 16 on migration 044. The previous 200-row preview measured 10,134 px high at the default desktop viewport. A preview now renders at most ten rows per page. The check and save requests still include every row. Changing the column mapping clears validation and returns to the first page.
+
+The 200-unit and 200-rate fixtures each had incorrect entries on Excel lines 20, 63 and 201. The error view showed just these three lines at their original positions, measured 923 px high and offered no save action. Both previews fit 360, 768 and 1440 px in both themes. Keyboard paging focused the preview heading. The separate cross-business unit transfer test found a single conflict on line 12 when opening from page one.
+
+After correcting each worksheet, confirmation from page two saved all 200 records. Checks matched all 400 exported codes with their serial and condition or rupiah amount and billing period. Reimport blocked all duplicates. The 200-row catalog and customer transfers also passed. These were sequential synthetic tests in Chromium. Physical device, screen reader and concurrent production load checks remain open.

@@ -51,6 +51,30 @@ const rows = computed(() => data.value.map(row => columns.value.map((i, field) =
   if (field !== 1) return cell.raw
   return cell.raw.replace(/\.0+$/, '').replace('.', ',')
 })))
+const pageSize = 10
+const offset = ref(0)
+const errorsOnly = ref(false)
+const preview = ref<HTMLElement>()
+const indexed = computed(() => rows.value.map((row, i) => ({ row, line: i + 2, issue: issues.value[i] })))
+const invalid = computed(() => indexed.value.filter(entry => entry.issue))
+const filtered = computed(() => errorsOnly.value ? invalid.value : indexed.value)
+const visible = computed(() => filtered.value.slice(offset.value, offset.value + pageSize))
+
+function resetPreview() {
+  offset.value = 0
+  errorsOnly.value = false
+  issues.value = []
+  targets.value = []
+  error.value = ''
+}
+
+async function showPage(start: number) {
+  offset.value = start
+  await nextTick()
+  preview.value?.focus()
+  preview.value?.scrollIntoView({ block: 'start' })
+}
+
 watch(error, async message => {
   if (message) {
     await nextTick()
@@ -88,10 +112,8 @@ async function load(event: Event) {
   if (!file) return
   input.value = ''
   filename.value = ''
-  error.value = ''
-  targets.value = []
+  resetPreview()
   data.value = []
-  issues.value = []
   if (!/\.xlsx$/i.test(file.name) || file.size > 2 * 1024 * 1024) {
     error.value = 'Pilih berkas .xlsx berukuran maksimal 2 MB.'
     return
@@ -161,10 +183,14 @@ async function submit(confirm: boolean) {
       if (result.data.targets?.length !== rows.value.length) throw new Error()
       targets.value = result.data.targets
     }
-    if (!ready.value) error.value = 'Belum ada yang disimpan. Perbaiki baris bertanda di Excel lalu pilih ulang berkas.'
+    if (!ready.value) {
+      offset.value = 0
+      errorsOnly.value = true
+      error.value = invalid.value.length + ' baris perlu diperbaiki. Belum ada yang disimpan. Perbaiki data pada baris tersebut di Excel, lalu pilih ulang berkas.'
+    }
   } catch (e) {
     if (!active) return
-    issues.value = []
+    resetPreview()
     if (e instanceof ApiError && e.status === 401) return redirectToLogin(session, route.fullPath)
     error.value = e instanceof ApiError ? e.message : 'Periksa daftar ' + label + ' sebelum mencoba kembali.'
   } finally { busy.value = false }
@@ -194,32 +220,50 @@ async function submit(confirm: boolean) {
       <div class="mapping">
         <div v-for="(field, i) in fields" :key="field">
           <label :for="prefix + '-column-' + i">{{ field }}</label>
-          <select :id="prefix + '-column-' + i" v-model="columns[i]" :disabled="busy" @change="issues = []; targets = []; error = ''">
+          <select :id="prefix + '-column-' + i" v-model="columns[i]" :disabled="busy" @change="resetPreview">
             <option :value="-1">{{ i >= required ? 'Lewati' : props.kind ? 'Pilih kolom' : 'Pilih kolom nama' }}</option>
             <option v-for="(heading, n) in headings" :key="n" :value="n">{{ n + 1 }}. {{ heading }}</option>
           </select>
         </div>
       </div>
-      <h3>Pratinjau {{ label }}</h3>
+      <div class="preview-actions">
+        <button v-if="!ready" type="button" class="btn" :disabled="busy" @click="submit(false)">Periksa {{ rows.length }} {{ label }}</button>
+        <button v-else type="button" class="btn" :disabled="busy" @click="submit(true)">Simpan {{ rows.length }} {{ label }}</button>
+        <span v-if="ready" role="status">Semua baris siap disimpan.</span>
+        <span v-else-if="rows.length > pageSize">Pemeriksaan mencakup seluruh berkas.</span>
+      </div>
+      <h3 ref="preview" tabindex="-1" class="preview-heading">Pratinjau {{ label }} · {{ rows.length }} baris</h3>
+      <div v-if="invalid.length" class="preview-actions">
+        <button type="button" class="btn btn-secondary" :disabled="busy" @click="errorsOnly = !errorsOnly; offset = 0">
+          {{ errorsOnly ? 'Lihat semua baris' : 'Lihat ' + invalid.length + ' baris bermasalah' }}
+        </button>
+      </div>
+      <p v-if="filtered.length > pageSize || invalid.length" role="status">
+        {{ errorsOnly ? 'Perlu diperbaiki' : 'Semua data' }} · {{ offset + 1 }}–{{ offset + visible.length }} dari {{ filtered.length }}.
+        Nomor baris mengikuti Excel.
+      </p>
       <WorkspaceDataTable directory :caption="'Pratinjau ' + label" :headers="['Baris', ...fields, 'Hasil pemeriksaan']">
-        <tr v-for="(row, i) in rows" :key="i">
-          <td data-label="Baris">{{ i + 2 }}</td>
+        <tr v-for="{ row, line, issue } in visible" :key="line">
+          <td data-label="Baris">{{ line }}</td>
           <td v-for="(value, j) in row" :key="j" :data-label="fields[j]">
             {{ value || '—' }}
             <strong v-if="props.kind && (j === 0 || (assets && j === 1)) && hiddenCode.test(value)">Kode memuat karakter tak terlihat. Periksa kembali di Excel.</strong>
           </td>
-          <td data-label="Hasil">{{ issues.length ? issues[i] || 'Siap' : 'Belum diperiksa' }}</td>
+          <td data-label="Hasil" :class="{ problem: issue }">{{ issues.length ? issue || 'Siap' : 'Belum diperiksa' }}</td>
         </tr>
       </WorkspaceDataTable>
-      <button v-if="!ready" type="button" class="btn" :disabled="busy" @click="submit(false)">Periksa {{ rows.length }} {{ label }}</button>
-      <button v-else type="button" class="btn" :disabled="busy" @click="submit(true)">Simpan {{ rows.length }} {{ label }}</button>
+      <TablePager :offset="offset" :size="pageSize" :more="offset + pageSize < filtered.length" :busy="busy"
+        next-label="Berikutnya" @previous="showPage(offset - pageSize)" @next="showPage(offset + pageSize)" />
     </template>
     <p v-if="busy" role="status">Memproses data {{ label }}…</p>
   </details>
 </template>
 
 <style scoped>
-.file-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.preview-heading { scroll-margin-top: 7rem; }
+.problem { color: var(--danger); font-weight: 650; }
+.preview-actions { margin-block: .75rem; align-items: center; }
+.preview-actions, .file-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 summary { cursor: pointer; font-weight: 650; }
 .mapping { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: .8rem; }
 label { display: block; margin-bottom: .35rem; }

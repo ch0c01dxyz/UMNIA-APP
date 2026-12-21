@@ -1,3 +1,10 @@
 node_modules
 .nuxt
 .output
+test-results
+playwright-report
+blob-report
+coverage
+.env
+.env.*
+*.log

@@ -1,2 +1,6 @@
-services/business-api
-business-api
+/business-api
+/grant-entitlement
+.env
+.env.*
+*.log
+*.test

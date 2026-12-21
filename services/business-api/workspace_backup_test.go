@@ -111,6 +111,16 @@ func TestWorkspaceArchiveRestore(t *testing.T) {
 	}
 }
 
+func archiveTestPreview(t *testing.T, env *activationEnv, scope string, data []byte) archiveReport {
+	t.Helper()
+	var report archiveReport
+	raw := archiveTestClient(t, env)(env.wsA, scope, "preview", env.ownerToken, "", data, 200)
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
 func archiveTestClient(t *testing.T, env *activationEnv) func(string, string, string, string, string, []byte, int) []byte {
 	t.Helper()
 	return func(ws, scope, action, token, plan string, body []byte, want int) []byte {

@@ -201,18 +201,32 @@ services:
       - /migrations/031_ai_settings.sql
       - -f
       - /migrations/032_finance_expenses.sql
+      - -f
       - /migrations/033_finance_parties.sql
+      - -f
       - /migrations/034_finance_due_dates.sql
+      - -f
       - /migrations/035_finance_budgets.sql
+      - -f
       - /migrations/036_asset_recoveries.sql
+      - -f
       - /migrations/037_rental_settlements.sql
+      - -f
       - /migrations/038_deposit_payments.sql
+      - -f
       - /migrations/039_rental_document_profiles.sql
+      - -f
       - /migrations/040_rental_collections.sql
+      - -f
       - /migrations/041_customer_contacts.sql
+      - -f
       - /migrations/042_directory_reads.sql
+      - -f
       - /migrations/043_correction_evidence.sql
+      - -f
       - /migrations/044_billing_reads.sql
+      - -f
+      - /migrations/045_archive_component_check.sql
     depends_on:
       postgres-business:
         condition: service_healthy

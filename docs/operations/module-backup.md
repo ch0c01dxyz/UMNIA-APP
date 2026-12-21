@@ -10,6 +10,8 @@ In **Fitur → Cadangkan atau pulihkan data**, select **Semua data usaha**. Ente
 
 To review a checkpoint, select the same business and **Semua data usaha**, choose the original JSON file and click **Periksa isi cadangan**. Check the scope and WIB creation time displayed after server validation. Do not rely on a filename for either. Resolve any conflicts before proceeding. Only missing records can be restored after explicit confirmation.
 
+A rental-only archive omits payment history. Once a payment has been proposed for a rental, even if it is pending or was later reversed, restoring a missing damage assessment or fixed late fee can change the bill. This also applies to set and receipt records used to calculate that fee. Use a matching **Semua data usaha** or **Keuangan sederhana** archive to review payments and fees together. A conflict blocks the entire restore. Component returns must agree with the rental status even when late fees are disabled.
+
 ## Optional payment correction evidence
 
 In **Pembayaran → Usulan pembalikan menunggu persetujuan → Bukti koreksi**, the proposer can preview a PNG or JPEG up to 4 MiB, enlarge it and save one image before approval. Remove unnecessary personal information first. The normalized PNG is at most 512 × 512 pixels and 128 KiB. It cannot be replaced. Only the proposer and owner with continuing business management and viewing rights can read the image in active Finance. Approval is independent. Evidence remains available under **Pembalikan yang sudah dicatat**.
@@ -22,7 +24,7 @@ After restoring the database or a signed archive, open each affected **Bukti kor
 
 ## Operator configuration
 
-Apply business migrations through 044. Use a dedicated PostgreSQL login named `umnia_workspace_archive` created by migration 030. Enable LOGIN and assign a unique random SCRAM credential using a trusted local PostgreSQL admin session. Require SCRAM in pg_hba.conf for this login on all allowed connections and restrict access to the business database. Keep its existing limited privileges. The Business API validates the effective database role.
+Apply business migrations through 045. Migration 045 lets the archive login run the existing component status check with its own owner-scoped permissions. Use a dedicated PostgreSQL login named `umnia_workspace_archive` created by migration 030. Enable LOGIN and assign a unique random SCRAM credential using a trusted local PostgreSQL admin session. Require SCRAM in pg_hba.conf for this login on all allowed connections and restrict access to the business database. Keep its existing limited privileges. The Business API validates the effective database role.
 
 Provide the following secrets to the Business API service through the deployment secret store.
 

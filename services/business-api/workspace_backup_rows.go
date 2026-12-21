@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -194,6 +195,59 @@ type archivePlanned struct {
 	status, reason string
 }
 
+// Rental-only archives omit payment history. Check all missing inputs to
+// damage and late charges in one query, including pending payment proposals.
+func checkArchiveFees(ctx context.Context, tx *sql.Tx, ws string, tables []string, planned []archivePlanned) error {
+	fixed := map[string]bool{}
+	for _, p := range planned {
+		if tables[p.table] == "rental_fixed_fee_snapshots" {
+			fixed[p.row.text("rental_contract_id")] = true
+		}
+	}
+	byContract := map[string][]int{}
+	for i, p := range planned {
+		if p.status != "missing" {
+			continue
+		}
+		switch tables[p.table] {
+		case "rental_custody_sets", "rental_component_receipts":
+			if !fixed[p.row.text("rental_contract_id")] {
+				continue
+			}
+			fallthrough
+		case "rental_damage_assessments", "rental_fixed_fee_snapshots":
+			id := p.row.text("rental_contract_id")
+			byContract[id] = append(byContract[id], i)
+		}
+	}
+	return archiveContractConflicts(ctx, tx, ws, planned, byContract,
+		`SELECT DISTINCT rental_contract_id FROM rental_payment_proposals
+        WHERE workspace_id=$1 AND rental_contract_id=ANY($2::uuid[])`,
+		"Ada pengajuan atau pembayaran untuk sewa ini. Periksa denda dan pembayaran dengan cadangan Semua data usaha.")
+}
+
+func archiveContractConflicts(ctx context.Context, tx *sql.Tx, ws string, planned []archivePlanned, byContract map[string][]int, query, reason string) error {
+	if len(byContract) == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, query, ws, slices.Collect(maps.Keys(byContract)))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		for _, i := range byContract[id] {
+			planned[i].status = "conflict"
+			planned[i].reason = reason
+		}
+	}
+	return rows.Err()
+}
+
 func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, blob []byte) (archiveReport, error) {
 	report := archiveReport{Details: []archiveDetail{}, Records: []archiveRecord{}}
 	var archived []archiveTable
@@ -320,6 +374,12 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			touched[id] = true
 		}
 	}
+	rentalOnly := !slices.Contains(tables, "rental_payment_proposals")
+	if rentalOnly {
+		if err := checkArchiveFees(ctx, tx, ws, tables, planned); err != nil {
+			return report, err
+		}
+	}
 	conflict := false
 	for i := range planned {
 		p := &planned[i]
@@ -337,7 +397,7 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 		}
 		// Rental backups omit the finance timeline. Existing customer payments or
 		// adjustments can depend on the exchange offset or the customer's deposit.
-		if p.status == "missing" && (name == "rental_exchanges" || name == "rental_loss_decisions" || name == "rental_bill_credits") && !slices.Contains(tables, "rental_payment_proposals") {
+		if p.status == "missing" && (name == "rental_exchanges" || name == "rental_loss_decisions" || name == "rental_bill_credits") && rentalOnly {
 			contract := p.row.text("rental_contract_id")
 			if name == "rental_exchanges" {
 				contract = p.row.text("replacement_draft")
@@ -364,6 +424,7 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			conflict = true
 		}
 	}
+	components := map[string][]int{}
 	if !conflict {
 		// Preview runs this identical append in its own transaction and rolls it back.
 		// A savepoint preserves precise row references on FK, key or business conflicts.
@@ -407,7 +468,18 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 			if _, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT archive_row"); err != nil {
 				return report, err
 			}
+			if p.status == "missing" && (name == "rental_component_receipts" || name == "rental_component_receipt_items" || name == "rental_custody_sets") {
+				id := p.row.text("rental_contract_id")
+				components[id] = append(components[id], i)
+			}
 		}
+	}
+	// The deferred receipt trigger runs only at commit and misses item-only repairs.
+	if err := archiveContractConflicts(ctx, tx, ws, planned, components,
+		`SELECT rental_contract_id FROM rental_custody WHERE workspace_id=$1 AND rental_contract_id=ANY($2::uuid[])
+          AND status IS DISTINCT FROM app.component_set_status(workspace_id,rental_contract_id)`,
+		"Pengembalian bagian barang tidak sesuai dengan status sewa"); err != nil {
+		return report, err
 	}
 	// Check the merged state, not intermediate rows restored in primary key order.
 	if !conflict && slices.Contains(tables, "finance_expenses") {

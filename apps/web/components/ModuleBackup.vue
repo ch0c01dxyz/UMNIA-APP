@@ -30,6 +30,7 @@ const scopeHints: Record<string, string> = {
   'core.data': 'Mencakup pelanggan, kontak, dan katalog barang.',
   'inventory.basic': 'Mencakup pergerakan stok serta data pelanggan dan barang yang terkait.',
   'rental.basic': 'Mencakup sewa, unit, tarif, serah terima, serta data pelanggan dan barang.',
+  'finance.advanced': 'Mencakup catatan Keuangan yang sama dengan Sederhana. Jurnal buku kas disusun kembali dari transaksi yang dipulihkan.',
   'finance.basic': 'Mencakup pembayaran, gambar bukti koreksi, pengeluaran, koreksi deposit, serta data sewa, pelanggan, dan barang yang terkait.',
   'all.data': 'Mencakup pelanggan, kontak, barang, gambar bukti koreksi, dan catatan lintas modul untuk usaha ini. Akun masuk, hak akses staf, dan pengaktifan modul dikelola terpisah.'
 }

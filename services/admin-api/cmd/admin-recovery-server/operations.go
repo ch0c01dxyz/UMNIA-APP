@@ -290,7 +290,7 @@ func (out managementReply) valid(action string) bool {
 		}
 		for _, rec := range out.Records {
 			for key, v := range rec {
-				if !strings.Contains(" id workspace kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback enabled updated used reference amount paid_at valid_from valid_until promo revision release ", " "+key+" ") || strings.Contains(key, " ") {
+				if !strings.Contains(" id workspace kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback enabled updated used reference amount paid_at valid_from valid_until promo revision release previous credit carried applied remaining quote_until ", " "+key+" ") || strings.Contains(key, " ") {
 					return false
 				}
 				switch v.(type) {

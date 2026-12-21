@@ -24,7 +24,7 @@ After restoring the database or a signed archive, open each affected **Bukti kor
 
 ## Operator configuration
 
-Apply business migrations through 045. Migration 045 lets the archive login run the existing component status check with its own owner-scoped permissions. Use a dedicated PostgreSQL login named `umnia_workspace_archive` created by migration 030. Enable LOGIN and assign a unique random SCRAM credential using a trusted local PostgreSQL admin session. Require SCRAM in pg_hba.conf for this login on all allowed connections and restrict access to the business database. Keep its existing limited privileges. The Business API validates the effective database role.
+Apply business migrations through 046. Both Finance editions use the same transaction data. Subscription receipts, edition changes and credit belong to the host database backup and are never rolled back by a module restore. Migration 045 lets the archive login run the existing component status check with its own owner-scoped permissions. Use a dedicated PostgreSQL login named `umnia_workspace_archive` created by migration 030. Enable LOGIN and assign a unique random SCRAM credential using a trusted local PostgreSQL admin session. Require SCRAM in pg_hba.conf for this login on all allowed connections and restrict access to the business database. Keep its existing limited privileges. The Business API validates the effective database role.
 
 Provide the following secrets to the Business API service through the deployment secret store.
 

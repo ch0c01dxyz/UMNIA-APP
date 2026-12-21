@@ -16,6 +16,12 @@ SELECT json_build_object(
  'payments',(SELECT count(*) FROM rental_payments WHERE workspace_id=$1),
  'deposits',(SELECT count(*) FROM customer_deposit_movements WHERE workspace_id=$1),
  'unassigned',(SELECT count(*) FROM active_entries WHERE kind NOT IN ('expense','capital') AND btrim(party)=''),
+ 'journal',CASE WHEN $2::boolean AND EXISTS (
+   SELECT FROM module_installations WHERE workspace_id=$1 AND module_id='finance.advanced' AND status='active'
+ ) THEN coalesce((SELECT json_agg(json_build_object('recorded_at',recorded_at,'kind',kind,'amount_minor',amount_minor::text)
+   ORDER BY recorded_at DESC,id DESC) FROM (
+    SELECT id,recorded_at,kind,amount_minor FROM active_entries ORDER BY recorded_at DESC,id DESC LIMIT 20
+   ) j),'[]') END,
  'entries',coalesce((SELECT json_agg(json_build_object('kind',kind,'records',records,'amount_minor',amount::text) ORDER BY kind) FROM entries),'[]'))
  FROM balances`
 
@@ -37,19 +43,7 @@ func (s *server) financeEditionPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !owner {
-		writeError(w, 403, "Pratinjau memerlukan akses Pemilik dan Keuangan Sederhana aktif.")
-		return
-	}
-	const target = "finance.advanced"
-	const version = "0.1.0"
-	candidate, found, err := loadManifest(tx, target, version)
-	if err != nil || !found {
-		fail()
-		return
-	}
-	entitled, err := hasEntitlement(tx, ws, target, version)
-	if err != nil {
-		fail()
+		writeError(w, 403, "Pratinjau memerlukan akses Pemilik dan Keuangan aktif.")
 		return
 	}
 	active, err := loadActiveModules(tx, ws)
@@ -57,16 +51,31 @@ func (s *server) financeEditionPreview(w http.ResponseWriter, r *http.Request) {
 		fail()
 		return
 	}
-	var basic moduleManifest
+	var source moduleManifest
 	var keep []activeModule
+	target := financeAdvancedID
 	for _, m := range active {
-		if m.ModuleID == "finance.basic" {
-			basic = m.Manifest
+		if m.ModuleID == financeModuleID || m.ModuleID == financeAdvancedID {
+			if source.ID != "" || !m.Entitled || m.Version != financeModuleVersion {
+				writeError(w, 409, "Periksa edisi Keuangan yang aktif.")
+				return
+			}
+			source = m.Manifest
+			if m.ModuleID == financeAdvancedID {
+				target = financeModuleID
+			}
 		} else {
 			keep = append(keep, m)
 		}
 	}
-	if basic.ID == "" {
+	const version = financeModuleVersion
+	candidate, found, err := loadManifest(tx, target, version)
+	if err != nil || !found || source.ID == "" {
+		fail()
+		return
+	}
+	entitled, err := hasEntitlement(tx, ws, target, version)
+	if err != nil {
 		fail()
 		return
 	}
@@ -78,11 +87,11 @@ func (s *server) financeEditionPreview(w http.ResponseWriter, r *http.Request) {
 	conflict := conflictingModule(candidate, keep) != "" || exclusiveConflict(candidate, keep) != ""
 	// Simulate a licensed replacement to distinguish technical dependencies from access.
 	proposed := append(keep, activeModule{ModuleID: target, Version: version, Manifest: candidate, Entitled: true})
-	stranded, _ := strandedRequirement(basic.ID, basic, proposed)
+	stranded, _ := strandedRequirement(source.ID, source, proposed)
 	var report json.RawMessage
-	if tx.QueryRowContext(r.Context(), editionPreviewSQL, ws).Scan(&report) != nil || tx.Commit() != nil {
+	if tx.QueryRowContext(r.Context(), editionPreviewSQL, ws, source.ID == financeAdvancedID).Scan(&report) != nil || tx.Commit() != nil {
 		fail()
 		return
 	}
-	writeJSON(w, 200, map[string]any{"target": target, "version": version, "entitled": entitled, "dependency_conflict": conflict || missing != "" || stranded != "", "report": report})
+	writeJSON(w, 200, map[string]any{"source": source.ID, "target": target, "version": version, "entitled": entitled, "dependency_conflict": conflict || missing != "" || stranded != "", "report": report})
 }

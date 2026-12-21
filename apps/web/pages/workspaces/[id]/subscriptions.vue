@@ -4,18 +4,18 @@ import { formatRateAmount } from '~/lib/billingPeriod'
 
 useHead({ title: 'Langganan modul — UMNIA' })
 type Plan = { id: string, label: string, module: string, price: number, duration: number, unit: string, tier: string }
-type Quote = { revision: string, amount: number, valid_from: string, valid_until: string, module: string, destination: string, code: string }
-type Receipt = Pick<Quote,'amount'|'valid_from'|'valid_until'|'module'|'destination'|'code'> & { reference: string, paid_at: string }
+type Quote = { previous?: string, credit?: number, carried?: number, applied?: number, remaining?: number, quote_until?: string, revision: string, amount: number, valid_from: string, valid_until: string, module: string, destination: string, code: string }
+type Receipt = Pick<Quote,'amount'|'valid_from'|'valid_until'|'module'|'destination'|'code'> & { reference: string, paid_at: string, replaced?: boolean, applied?: string, remaining?: string }
 type Catalog = {
-  plans: Plan[], more: boolean, vip: string,
+  finance_credit?: number, plans: Plan[], more: boolean, vip: string,
   channels: { id: string, label: string, kind: string }[],
   discounts: { id: string, label: string, percent: number, module: string }[],
-  receipts: Receipt[], pending: { id: string, module: string, amount: number, reference: string, created_at: string, status: string }[],
+  receipts: Receipt[], pending: { quote_until?: string, id: string, module: string, amount: number, reference: string, created_at: string, status: string }[],
   expiries: { module: string, valid_until: string }[]
 }
-const labels: Record<string,string> = { 'rental.basic':'Persewaan sederhana', 'finance.basic':'Keuangan sederhana', 'inventory.basic':'Stok sederhana' }
+const labels: Record<string,string> = { 'rental.basic':'Persewaan sederhana', 'finance.basic':'Keuangan sederhana', 'finance.advanced':'Keuangan Lengkap', 'inventory.basic':'Stok sederhana' }
 const units: Record<string,string> = { day:'hari', week:'minggu', month:'bulan', year:'tahun' }
-const states: Record<string,string> = { pending:'Menunggu pemeriksaan', approved:'Disetujui', rejected:'Ditolak' }
+const states: Record<string,string> = { pending:'Menunggu pemeriksaan', approved:'Disetujui', rejected:'Ditolak', cancelled:'Dibatalkan' }
 const money = (v: number) => formatRateAmount(String(v),'IDR')
 const wib = new Intl.DateTimeFormat('id-ID', { timeZone:'Asia/Jakarta', dateStyle:'long', timeStyle:'short' })
 const date = (v: string) => wib.format(new Date(v)) + ' WIB'
@@ -41,10 +41,13 @@ const promo = ref('')
 const voucher = ref('')
 const reference = ref('')
 const quote = ref<Quote>()
+const consent = ref(false)
+const covered = computed(() => quote.value?.amount === 0 && Boolean(quote.value.previous || quote.value.applied))
 const plan = computed(() => catalog.value?.plans.find(p => p.id === id.value))
 const discounts = computed(() => catalog.value?.discounts.filter(d => !d.module || d.module === plan.value?.module))
 let generation = 0
 function clearQuote() {
+  consent.value = false
   paper.value = undefined
   quote.value = undefined
   reference.value = error.value = success.value = ''
@@ -55,7 +58,7 @@ function handle(e: unknown) {
     catalog.value = undefined
     error.value = 'Hanya Pemilik Usaha yang dapat melihat langganan.'
   } else if (e instanceof ApiError && e.status === 409) {
-    error.value = 'Periksa riwayat. Jika bukti masih menunggu pemeriksaan, jangan bayar lagi. Jika tidak, periksa paket, promo, dan nomor bukti.'
+    error.value = 'Periksa riwayat. Jika bukti masih menunggu pemeriksaan, jangan bayar lagi. Jika tidak, periksa paket, promo, masa berlaku tagihan, dan nomor bukti.'
   } else error.value = 'Layanan langganan belum tersedia. Muat ulang dan periksa riwayat sebelum mengirim bukti lagi.'
 }
 async function load(target = 1, notice = '') {
@@ -86,6 +89,19 @@ onMounted(() => watch([base, () => session.token.value], () => {
 }, { immediate:true }))
 onBeforeUnmount(() => { generation++ })
 
+async function cancel(orderId: string) {
+  if (busy.value || !window.confirm('Batalkan pengajuan ini? Jika sudah membayar, hubungi Admin terlebih dahulu. Pembatalan tidak mengembalikan uang secara otomatis.')) return
+  const current = generation
+  busy.value = true
+  clearQuote()
+  try {
+    await apiFetch(session,api.value+'/cancel',{method:'POST',body:{id:orderId}})
+    if (current === generation) await load(1,'Pengajuan dibatalkan. Edisi dan kredit tetap sama.')
+  } catch (e) {
+    if (current === generation) handle(e)
+  } finally { if (current === generation) busy.value = false }
+}
+
 async function submit() {
   if (busy.value || !plan.value || !channel.value) return
   const current = generation
@@ -97,12 +113,17 @@ async function submit() {
   try {
     if (!quote.value) {
       const { data } = await apiFetch<Quote>(session,api.value+'/quote',{method:'POST', body})
-      if (current === generation) quote.value = data
+      if (current === generation) {
+        quote.value = data
+        if (covered.value) reference.value = 'KREDIT-' + crypto.randomUUID()
+      }
       return
     }
+    if (quote.value.previous && !consent.value) return
+    const change = Boolean(quote.value.previous)
     const { data } = await apiFetch<{status:string}>(session,api.value+'/checkout',{method:'POST',
       body:{...body,revision:quote.value.revision, amount:String(quote.value.amount), reference:reference.value.trim().toUpperCase()}})
-    if (current === generation) await load(1,'Bukti diterima. ' + (states[data.status] || 'Periksa status di riwayat') + '.')
+    if (current === generation) await load(1,(change ? 'Perubahan edisi diajukan. ' : 'Bukti diterima. ') + (states[data.status] || 'Periksa status di riwayat') + '.')
   } catch (e) {
     if (current === generation) { clearQuote(); handle(e) }
   } finally { if (current === generation) busy.value = false }
@@ -127,6 +148,7 @@ async function printDocument(receipt?: Receipt) {
     <p v-if="busy" role="status">Memproses langganan…</p>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
     <template v-if="catalog">
+      <p v-if="catalog.finance_credit" class="bill">Kredit langganan Keuangan <strong>{{ money(catalog.finance_credit) }}</strong>. Saldo ini otomatis mengurangi tagihan Keuangan berikutnya.</p>
       <section v-if="catalog.expiries.length" class="card">
         <h2>Masa aktif</h2>
         <p v-for="x in catalog.expiries" :key="x.module"><b>{{ labels[x.module] || x.module }}</b> · {{ expiry(x.valid_until) }} {{ date(x.valid_until) }}</p>
@@ -170,19 +192,32 @@ async function printDocument(receipt?: Receipt) {
             <article class="bill" :class="{ printable: !paper }">
               <h3>Tagihan UMNIA · {{ name }}</h3>
               <p>{{ labels[quote.module] || quote.module }} · {{ quote.code }} · {{ plan.duration }} {{ units[plan.unit] }}</p>
-              <p>Harga {{ plan.tier ? "VIP " + plan.tier : "normal" }} {{ money(plan.price) }} · Potongan {{ money(plan.price - quote.amount) }}</p>
+              <p>Harga {{ plan.tier ? "VIP " + plan.tier : "normal" }} {{ money(plan.price) }} · Potongan {{ money(plan.price - quote.amount - (quote.applied || 0)) }}</p>
+              <template v-if="quote.previous || quote.applied">
+                <p v-if="quote.previous">Dari {{ labels[quote.previous] }} ke {{ labels[quote.module] }}. Edisi berubah segera setelah Admin menyetujui.</p>
+                <p v-if="quote.previous === 'finance.advanced'">Rincian jurnal disembunyikan sampai Keuangan Lengkap aktif lagi. Catatan buku kas tetap tersedia.</p>
+                <dl>
+                  <div v-if="quote.previous"><dt>Nilai sisa masa aktif</dt><dd>{{ money(quote.credit || 0) }}</dd></div>
+                  <div><dt>Kredit sebelumnya</dt><dd>{{ money(quote.carried || 0) }}</dd></div>
+                  <div><dt>Kredit yang dipakai</dt><dd>{{ money(quote.applied || 0) }}</dd></div>
+                  <div><dt>Kredit untuk periode berikutnya</dt><dd>{{ money(quote.remaining || 0) }}</dd></div>
+                </dl>
+                <p v-if="quote.quote_until">Admin perlu menyetujui sebelum {{ date(quote.quote_until) }}. Jika waktu habis, hubungi Admin sebelum membayar lagi.</p>
+              </template>
               <strong>Total tagihan {{ money(quote.amount) }}</strong>
               <p>Perkiraan masa aktif {{ date(quote.valid_from) }} hingga {{ date(quote.valid_until) }}.</p>
               <p v-if="quote.amount">Tujuan pembayaran <b>{{ quote.destination }}</b></p>
               <p>Menunggu verifikasi Admin. UMNIA tidak memotong saldo secara otomatis.</p>
             </article>
             <button class="btn btn-secondary" type="button" @click="printDocument()">Cetak tagihan</button>
-            <div class="field">
+            <p v-if="covered">Tidak perlu transfer. Nomor pengajuan dibuat otomatis.</p>
+            <div v-else class="field">
               <label for="proof">Nomor bukti pembayaran</label>
               <input id="proof" v-model="reference" required minlength="3" maxlength="80" pattern="[a-zA-Z0-9._\x2f\x2d]{3,80}" aria-describedby="proof-hint">
               <p id="proof-hint" class="hint">{{ quote.amount ? 'Setelah membayar, salin nomor referensi dari bank atau QRIS.' : 'Tidak perlu transfer. Minta nomor referensi paket gratis kepada Admin.' }} Gunakan 3–80 huruf, angka, titik, garis bawah, garis miring atau tanda hubung.</p>
             </div>
-            <button class="btn" type="submit">Kirim bukti ke Admin</button>
+            <label v-if="quote.previous"><input v-model="consent" type="checkbox" required> Saya setuju mengakhiri edisi lama dan memakai nilai sisanya sesuai rincian di atas.</label>
+            <button class="btn" type="submit" :disabled="!!quote.previous && !consent">{{ quote.previous ? 'Ajukan perubahan edisi' : covered ? 'Gunakan kredit' : 'Kirim bukti ke Admin' }}</button>
           </template>
         </fieldset>
       </form>
@@ -196,10 +231,15 @@ async function printDocument(receipt?: Receipt) {
             <td data-label="Diajukan">{{ date(order.created_at) }}</td>
             <td data-label="Nomor bukti">{{ order.reference }}</td>
             <td data-label="Jumlah">{{ money(order.amount) }}</td>
-            <td data-label="Status"><strong>{{ states[order.status] || 'Periksa dengan Admin' }}</strong></td>
+            <td data-label="Status"><strong>{{ states[order.status] || 'Periksa dengan Admin' }}</strong>
+              <template v-if="order.status === 'pending' && order.module.startsWith('finance.')">
+                <p v-if="order.quote_until">Batas persetujuan {{ date(order.quote_until) }}</p>
+                <button class="btn btn-secondary" type="button" :disabled="busy" @click="cancel(order.id)">Batalkan pengajuan</button>
+              </template>
+            </td>
           </tr></tbody>
         </table>
-        <p>Jika disetujui, <NuxtLink :to="base + '/modules'">buka Fitur untuk mengaktifkan modul baru</NuxtLink>. Jika ditolak, hubungi Admin sebelum membayar lagi.</p>
+        <p>Perubahan edisi langsung berlaku setelah disetujui. Untuk pembelian pertama, <NuxtLink :to="base + '/modules'">buka Fitur untuk mengaktifkan modul baru</NuxtLink>. Jika ditolak, hubungi Admin sebelum membayar lagi.</p>
       </section>
       <section class="card">
         <h2>Bukti pembayaran</h2>
@@ -208,7 +248,9 @@ async function printDocument(receipt?: Receipt) {
           <h3>UMNIA · {{ name }} · {{ r.reference }}</h3>
           <p>{{ labels[r.module] || r.module }} · {{ r.code }} · {{ r.destination }}</p>
           <strong>Lunas {{ money(r.amount) }}</strong> · {{ date(r.paid_at) }}
-          <p>Berlaku {{ date(r.valid_from) }} hingga {{ date(r.valid_until) }}.</p>
+          <p v-if="r.applied">Kredit terpakai {{ money(Number(r.applied)) }} · Sisa saat itu {{ money(Number(r.remaining)) }}</p>
+          <p v-if="r.replaced">Masa aktif sudah dialihkan ke edisi lain.</p>
+          <p v-else>Berlaku {{ date(r.valid_from) }} hingga {{ date(r.valid_until) }}.</p>
           <button type="button" class="btn btn-secondary" @click="printDocument(r)">Cetak bukti</button>
         </article>
       </section>
@@ -231,6 +273,8 @@ fieldset { border:0; min-width:0; padding:0; margin:0; }
 .field select { min-width:0; text-overflow:ellipsis; }
 .btn { margin-block-start:1rem; white-space:normal; }
 .bill { padding:1rem; margin-top:1rem; border-radius:1rem; background:var(--warm); border-inline-start:4px solid var(--accent); }
+.bill dl div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.25rem; padding-block:.4rem; border-bottom:1px solid var(--line); }
+.bill dd { margin:0; font-variant-numeric:tabular-nums; }
 .bill strong { font-size:1.25rem; }
 table { width:100%; border-collapse:collapse; table-layout:fixed; }
 th,td { padding:.75rem; text-align:left; border-bottom:1px solid var(--line); }

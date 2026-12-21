@@ -1,10 +1,11 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-21. Published history through PR #129. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-21. Published history through PR #130. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
+- [PR #130](https://github.com/ch0c01dxyz/UMNIA-APP/pull/130) at [436ed34](https://github.com/ch0c01dxyz/UMNIA-APP/commit/436ed34236b8eb6df921ac6957187290b8adf01f) protected paid rentals and validated component returns during checkpoint recovery. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50779155850) and [Admin CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50779155907) passed.
 - [PR #129](https://github.com/ch0c01dxyz/UMNIA-APP/pull/129) at [818fa07](https://github.com/ch0c01dxyz/UMNIA-APP/commit/818fa07b0d39d393f5f2291f17dee5a14a80731b) paginated Excel previews and retained the original row numbers for import errors. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50741368529) passed.
 - [PR #128](https://github.com/ch0c01dxyz/UMNIA-APP/pull/128) at [23a753b](https://github.com/ch0c01dxyz/UMNIA-APP/commit/23a753bb524894fa7e92b9115be6da5c571c4066) organized project documentation and excluded local build artifacts. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50700293792) passed.
 - [PR #127](https://github.com/ch0c01dxyz/UMNIA-APP/pull/127) at [93ff943](https://github.com/ch0c01dxyz/UMNIA-APP/commit/93ff94347bd7935d7f7b23407fa2bff7ee9c18d3) added [unit and rate import](../reviews/pilot-tools.md#unit-and-rate-import). Both [push CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50684023022) and [PR checks](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50684028785) passed, including Playwright. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50691734169) passed.

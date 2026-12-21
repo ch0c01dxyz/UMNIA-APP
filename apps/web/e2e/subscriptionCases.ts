@@ -78,3 +78,61 @@ test('Owner subscription reviews a quote before submitting proof and respects ac
   await expect(page.getByText('Hanya Pemilik Usaha yang dapat melihat langganan.')).toBeVisible()
   await expect(page.getByText('QA/001-1')).toHaveCount(0)
 })
+
+test('Owner confirms an immediate Finance downgrade with credit, then cancels the pending request', async ({ page }) => {
+  const ws = randomUUID(), id = randomUUID(), channel = randomUUID(), order = randomUUID()
+  const base = '/api/workspaces/' + ws
+  const module = 'finance.basic', previous = 'finance.advanced'
+  const valid_from = '2026-01-01T00:00:00Z', valid_until = '2026-02-01T00:00:00Z', quote_until = '2026-01-01T00:15:00Z'
+  let pending = false
+  await page.route('**/api/**', route => {
+    const request = route.request()
+    const { pathname } = new URL(request.url())
+    if (pathname === '/api/auth/login') return route.fulfill({ json: { token: 'qa-session', subject_id: 'owner' } })
+    if (pathname === base) return route.fulfill({ json: { id: ws, name: 'Usaha uji', owner_subject_id: 'owner' } })
+    if (pathname === base + '/subscriptions') return route.fulfill({ json: {
+      plans: [{ id, module, label:'Bulanan', tier:'', price:20000, duration:1, unit:'month' }],
+      channels: [{ id:channel, kind:'bank', label:'Bank uji' }], discounts:[], receipts:[],
+      expiries:[{ module:previous, valid_until }],
+      pending:pending ? [{ id:order, module, amount:0, reference:'KREDIT-QA', status:'pending', created_at:valid_from, quote_until }] : []
+    } })
+    if (pathname === base + '/subscriptions/quote') return route.fulfill({ json: {
+      module, previous, valid_from, valid_until, quote_until, code:'BULAN', revision:'v1',
+      amount:0, credit:100000, carried:0, applied:20000, remaining:80000
+    } })
+    if (pathname === base + '/subscriptions/checkout') {
+      expect(request.postDataJSON()).toEqual({ id, channel, reference:expect.stringMatching(/^KREDIT-/), revision:'v1', amount:'0' })
+      pending = true
+      return route.fulfill({ json:{ id:order, status:'pending' } })
+    }
+    if (pathname === base + '/subscriptions/cancel') {
+      expect(request.postDataJSON()).toEqual({ id:order })
+      pending = false
+      return route.fulfill({ json:{ status:'cancelled' } })
+    }
+    return route.fulfill({ status:404, json:{} })
+  })
+  await page.goto('/login?next=' + encodeURIComponent('/workspaces/' + ws + '/subscriptions'))
+  await page.getByLabel('Email', { exact: true }).fill('qa@example.test')
+  await page.getByLabel('Kata sandi', { exact: true }).fill('dummy-password')
+  await page.locator('form button[type="submit"]').click()
+  await page.locator('#plan').selectOption(id)
+  await page.locator('#method').selectOption(channel)
+  await page.getByRole('button', { name:'Periksa tagihan' }).click()
+  const send = page.getByRole('button', { name:'Ajukan perubahan edisi' })
+  await expect(send).toBeDisabled()
+  await expect(page.locator('#proof')).toHaveCount(0)
+  await expect(page.getByText(/Rincian jurnal disembunyikan/)).toBeVisible()
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height:900 })
+    await expect(page.getByText('Rp 80.000,00', { exact:true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await page.getByLabel(/Saya setuju mengakhiri/).check()
+  await send.click()
+  await expect(page.getByText('KREDIT-QA')).toBeVisible()
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name:'Batalkan pengajuan' }).click()
+  await expect(page.getByText(/Pengajuan dibatalkan/)).toBeVisible()
+  expect(pending).toBe(false)
+})

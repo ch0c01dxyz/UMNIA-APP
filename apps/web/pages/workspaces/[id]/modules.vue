@@ -352,6 +352,7 @@ async function activate(id: ActivationModule) {
 .module-card { padding: 1.1rem; margin: 0; border-radius: .75rem; border-color: var(--line); }
 .module-card h3 { margin: 0; font-size: 1.08rem; }
 .module-card p, .settings-link { font-size: .94rem; }
+.module-card .settings-link { display: flex; width: fit-content; max-width: 100%; }
 .module-card .small { font-size: .8rem; }
 .module-card .ok { width: fit-content; border-radius: .375rem; padding: .2rem .55rem; background: var(--ok-bg); font-weight: 650; }
 .module-card .btn { margin: .5rem .2rem .25rem 0; padding: .55rem .75rem; }

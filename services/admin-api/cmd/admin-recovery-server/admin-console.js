@@ -1345,7 +1345,7 @@ async function memberPanel(item,mode,page=1){
         const change=r.previous?" · Beralih dari "+moduleLabels[r.previous]+" · Nilai sisa "+rupiah(r.credit)+" · Setujui sebelum "+date(r.quote_until):"";
         const summary=r.label+" · "+(moduleLabels[r.module]||r.module)+" · "+r.code+" · "+r.destination+" · "+r.reference+" · "+rupiah(r.amount)+creditInfo+change;
         status.textContent=summary+(Number(r.amount)?". Cocokkan dengan uang masuk sebelum menyetujui.":". Tidak perlu transfer.");
-        const decision=field(form,"decision","Keputusan",{"":"Pilih keputusan",approve:"Setujui pembayaran",reject:"Tolak bukti"});
+        const decision=field(form,"decision","Keputusan",{"":"Pilih keputusan",approve:r.previous?"Setujui perubahan edisi":"Setujui pembayaran",reject:"Tolak pengajuan"});
         const reason=field(form,"reason","Catatan pemeriksaan");
         reason.minLength=3;
         const submit=control("Periksa keputusan");
@@ -1358,14 +1358,15 @@ async function memberPanel(item,mode,page=1){
           const approve=decision.value==="approve";
           if(!confirmed){
             confirmed=true;
-            submit.textContent=approve?"Konfirmasi uang diterima":"Konfirmasi penolakan";
+            submit.textContent=approve?(Number(r.amount)?"Konfirmasi uang diterima":"Konfirmasi tanpa transfer"):"Konfirmasi penolakan";
             return;
           }
           for(const el of box.querySelectorAll("button,input,select"))el.disabled=true;
           try{
             const result=await shop("review_order",{id:r.id,revision:r.revision,decision:decision.value},item.id,reason.value.trim());
             if(epoch!==memberEpoch)return;
-            status.textContent=result.ok?(approve?"Pembayaran tercatat. Hak langganan sudah diberikan.":"Bukti ditolak. Pembayaran tidak dicatat."):"Belum diproses. Periksa kembali paket, masa promo, dan riwayat pembayaran.";
+            const approved=r.previous?"Edisi telah berubah. Periksa sisa kredit di Langganan modul.":"Hak langganan sudah diberikan.";
+            status.textContent=result.ok?(approve?approved:"Pengajuan ditolak. Pembayaran tidak dicatat."):"Belum diproses. Periksa batas persetujuan, paket, masa promo, dan riwayat pembayaran.";
             $("users-search").requestSubmit();
           }catch{
             if(epoch===memberEpoch)status.textContent="Hasil belum diketahui. Periksa Pesanan dan Riwayat sebelum mengulang.";
@@ -1457,7 +1458,8 @@ async function memberPanel(item,mode,page=1){
             amount=String(detail.amount);
             version=detail.revision;
             if(detail.previous){review.textContent="Minta Pemilik mengajukan perubahan edisi dari Langganan modul, lalu periksa pengajuannya.";return;}
-            review.textContent=(detail.applied?"Kredit terpakai "+rupiah(detail.applied)+". ":"")+"Pastikan "+rupiah(amount)+" sudah diterima untuk "+moduleLabels[detail.module]+". Perkiraan masa sewa sampai "+date(detail.valid_until)+". Catatan ini permanen.";
+            const payment=Number(amount)?"Pastikan "+rupiah(amount)+" sudah diterima untuk ":"Tanpa transfer untuk ";
+            review.textContent=(detail.applied?"Kredit terpakai "+rupiah(detail.applied)+". ":"")+payment+moduleLabels[detail.module]+". Perkiraan masa sewa sampai "+date(detail.valid_until)+". Catatan ini permanen.";
           }
           confirmation={snapshot,amount,version};
           submit.textContent=vip?"Simpan level":"Konfirmasi pembayaran";

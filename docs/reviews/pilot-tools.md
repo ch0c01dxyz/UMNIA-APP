@@ -6,6 +6,16 @@ Windows Compose, PostgreSQL 16, a disposable database through migration 042 and 
 - The edition API test covers limited roles, a different business, entitlement, negative cash, reversal, omission of a private reason and unchanged installation. Independent source review found no blocking issue. This is a read-only comparison. It does not migrate or post entries, determine prices or activate the advanced edition.
 - The [mobile check](pilot-mobile.md) covers Chromium installability and offline guidance. The [manual health check](../operations/local-health.md) is separate from starting services. Neither verifies a physical phone or production readiness.
 
+## Rental corrections and owner checkpoints
+
+Windows Compose QA used synthetic PostgreSQL 16 data. The Windows migration command applied all 45 files twice on an isolated database. Migration 045 grants the dedicated archive role execution of the existing invoker function that checks component status. Before this grant, preview could succeed and commit would fail on receipt validation.
+
+- A rental-only preview used to allow a missing IDR 5,000 damage charge to reappear after settlement. Pending and approved payments now block that repair. The paid amount remains IDR 150,000 and customer credit IDR 20,000. A Finance or full archive from before the payment also reports a conflict.
+- A checkpoint after a correction restored the missing reversal and damage assessment once, retained another customer's newer payment and left IDR 175,000 in cash and IDR 10,000 in credit. The manager and cashier were denied. Reopening the older checkpoint did not undo the correction.
+- Complete history restored an IDR 15,000 late fee using the handover rate. Without fixed fees, a rental archive restored the set and receipts despite a payment. An incomplete item-only repair was rejected during preview.
+
+These are API checks on disposable data. They do not certify an operator restore on a live business.
+
 ## RustFS storage service
 
 The Windows Compose image 1.0.4 passed readiness, signed S3 write/read, anonymous denial (403), deletion (404 on subsequent signed read), recovery from a downloaded copy and byte comparison with 64 KiB of synthetic binary data. This tests the storage service through its network alias. Business attachment permissions, retention and coordinated database and object recovery remain open.

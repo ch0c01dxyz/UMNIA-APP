@@ -50,6 +50,18 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
         working-directory: services/business-api
+      - name: Verify the Windows migration command
+        run: |
+          docker compose -f deploy/windows/compose.yml config --format json | python3 -c '
+          import json, sys
+          from pathlib import Path
+          cmd = json.load(sys.stdin)["services"]["migrate"]["command"]
+          expected = ["psql", "-v", "ON_ERROR_STOP=1", "-1"]
+          for path in sorted(Path("services/business-api/migrations").glob("*.sql")):
+              expected.extend(["-f", "/migrations/" + path.name])
+          if cmd != expected:
+              sys.exit("Windows Compose must apply each business migration once in order with -f")
+          '
       # Validasi manifest modul terhadap skema kanonis (F1-04A): memakai
       # helper validate() dari scripts/validate_blueprint.py saja, tanpa
       # menjalankan main() (yang juga memeriksa tugas + dokumen wajib).
@@ -191,7 +203,8 @@ jobs:
             -f services/business-api/migrations/041_customer_contacts.sql \
             -f services/business-api/migrations/042_directory_reads.sql \
             -f services/business-api/migrations/043_correction_evidence.sql \
-            -f services/business-api/migrations/044_billing_reads.sql
+            -f services/business-api/migrations/044_billing_reads.sql \
+            -f services/business-api/migrations/045_archive_component_check.sql
           # Fixture DB bisnis (F1-OPERATOR-ENTITLEMENT-CI-FIX): skema
           # penuh 001-019, seperti deployment (configure-postgres.sh
           # selalu menerapkan 001-019 ke umnia_business). Preflight
@@ -244,7 +257,8 @@ jobs:
             -f services/business-api/migrations/041_customer_contacts.sql \
             -f services/business-api/migrations/042_directory_reads.sql \
             -f services/business-api/migrations/043_correction_evidence.sql \
-            -f services/business-api/migrations/044_billing_reads.sql
+            -f services/business-api/migrations/044_billing_reads.sql \
+            -f services/business-api/migrations/045_archive_component_check.sql
           # Fixture negatif readiness: database yang berhenti di 002
           # (tanpa registry 003) harus dilaporkan belum siap.
           PGPASSWORD=ci-bootstrap-only psql -h localhost -U postgres -d umnia_partial \
@@ -369,6 +383,7 @@ jobs:
             -f services/business-api/migrations/042_directory_reads.sql \
             -f services/business-api/migrations/043_correction_evidence.sql \
             -f services/business-api/migrations/044_billing_reads.sql \
+            -f services/business-api/migrations/045_archive_component_check.sql \
             -c "INSERT INTO schema_migrations (version) VALUES ('999_future') ON CONFLICT (version) DO NOTHING;"
       # Bukti klaster tunggal: jalur TCP (yang dipakai tes/snapshot) dan
       # jalur peer lokal (yang dipakai configure-postgres.sh via
@@ -538,7 +553,8 @@ jobs:
             -f services/business-api/migrations/041_customer_contacts.sql \
             -f services/business-api/migrations/042_directory_reads.sql \
             -f services/business-api/migrations/043_correction_evidence.sql \
-            -f services/business-api/migrations/044_billing_reads.sql
+            -f services/business-api/migrations/044_billing_reads.sql \
+            -f services/business-api/migrations/045_archive_component_check.sql
       - name: Exercise optional local Admin controls on the disposable business database
         run: |
           python3 -B scripts/test_umnia_management_broker.py

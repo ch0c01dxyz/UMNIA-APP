@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -36,7 +37,7 @@ func TestFinanceEditionPreview(t *testing.T) {
 		key, _ := uuidNew()
 		body := map[string]string{"amount_minor": amount, "reason": "Confidential", "reverses_id": reverse}
 		if reverse == "" {
-			body["approved_balance"] = "-7000"
+			body["approved_balance"] = "-" + amount
 		}
 		c, v := doDraftReq(t, env.srv, "POST", path+"expenses", owner, []string{key}, body)
 		if c != 201 {
@@ -50,7 +51,7 @@ func TestFinanceEditionPreview(t *testing.T) {
 	id := add("7000", "")
 	v := read(owner, 200)
 	report := v["report"].(map[string]any)
-	if v["entitled"] != true || report["cash_minor"] != "-7000" || report["entries"].([]any)[0].(map[string]any)["amount_minor"] != "7000" {
+	if report["journal"] != nil || v["entitled"] != true || report["cash_minor"] != "-7000" || report["entries"].([]any)[0].(map[string]any)["amount_minor"] != "7000" {
 		t.Fatal(v)
 	}
 	add("", id)
@@ -64,4 +65,38 @@ func TestFinanceEditionPreview(t *testing.T) {
 	}
 	revokeEntitlement(t, env.boot, ws, "finance.basic")
 	read(owner, 403)
+	if c, v := deactivateModule(t, env.srv, ws, financeModuleID, owner); c != 200 {
+		t.Fatal(c, v)
+	}
+	if c, v := activateModule(t, env.srv, ws, financeAdvancedID, owner, financeModuleVersion); c != 200 {
+		t.Fatal(c, v)
+	}
+	if v := read(owner, 200); v["target"] != financeModuleID || v["source"] != financeAdvancedID || v["report"].(map[string]any)["cash_minor"] != "0" {
+		t.Fatal(v)
+	}
+	add("4300", "")
+	journal := read(owner, 200)["report"].(map[string]any)["journal"].([]any)
+	if len(journal) != 1 || journal[0].(map[string]any)["amount_minor"] != "4300" {
+		t.Fatal(journal)
+	}
+	read(env.mgrToken, 403)
+	if c, v := getFinanceSummary(t, env.srv, ws, owner); c != 200 {
+		t.Fatal(c, v)
+	}
+	if !slices.Equal(archiveScope(financeModuleID), archiveScope(financeAdvancedID)) {
+		t.Fatal("missing shared archive")
+	}
+	revokeEntitlement(t, env.boot, ws, financeAdvancedID)
+	read(owner, 403)
+	if c, v := deactivateModule(t, env.srv, ws, financeAdvancedID, owner); c != 200 {
+		t.Fatal(c, v)
+	}
+	grantEntitlement(t, env.boot, ws, financeModuleID, financeModuleVersion)
+	if c, v := activateModule(t, env.srv, ws, financeModuleID, owner, financeModuleVersion); c != 200 {
+		t.Fatal(c, v)
+	}
+	report = read(owner, 200)["report"].(map[string]any)
+	if report["journal"] != nil || report["cash_minor"] != "-4300" {
+		t.Fatal(report)
+	}
 }

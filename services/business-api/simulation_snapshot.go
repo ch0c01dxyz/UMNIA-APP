@@ -12,7 +12,7 @@ var simulationSamples = map[string]string{
 	"inventory.basic": `SELECT 'Barang ' || row_number() OVER (ORDER BY i.catalog_item_id),COALESCE(SUM(m.delta),0),0 FROM inventory_items i LEFT JOIN inventory_movements m USING(workspace_id,catalog_item_id) WHERE i.workspace_id=$1 GROUP BY i.catalog_item_id ORDER BY i.catalog_item_id LIMIT 20`,
 }
 
-const simulationModulesSQL = `SELECT i.module_id FROM workspaces w
+const simulationModulesSQL = `SELECT CASE WHEN i.module_id='finance.advanced' THEN 'finance.basic' ELSE i.module_id END FROM workspaces w
 	JOIN module_installations i ON i.workspace_id=w.id
 	JOIN module_registry r USING(module_id, version)
 	JOIN module_entitlements e USING(workspace_id,module_id,version)
@@ -41,7 +41,7 @@ func availableSimulationModules(ctx context.Context, tx *sql.Tx, workspace, subj
 // Permission and data are read in the same tenant snapshot.
 func canReadSimulation(ctx context.Context, tx *sql.Tx, workspace, subject, module string) (bool, error) {
 	var allowed bool
-	err := tx.QueryRowContext(ctx, "SELECT EXISTS ("+simulationModulesSQL+" AND w.owner_subject_id=$2 AND i.module_id=$3)", workspace, subject, module).Scan(&allowed)
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS ("+simulationModulesSQL+" AND w.owner_subject_id=$2 AND (i.module_id=$3 OR ($3='finance.basic' AND i.module_id='finance.advanced')))", workspace, subject, module).Scan(&allowed)
 	return allowed, err
 }
 

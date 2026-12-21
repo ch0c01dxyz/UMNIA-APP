@@ -4,7 +4,7 @@ package main
 // penuh dengan persetujuan pemilik workspace (migrasi 021).
 // Urutan beku semua tulis: auth -> transaksi tenant -> hak
 // manage_business_data + view_workspace -> lock baris workspace ->
-// finance.basic 0.1.0 AKTIF + entitlement versi eksak + manifest
+// finance.basic/advanced 0.1.0 AKTIF + entitlement versi eksak + manifest
 // dikenal (dicek ulang sesudah lock) -> satu cutoff DB sesudah lock
 // -> replay kunci operasi -> target/kelayakan/pemeriksa/plafon baru
 // -> INSERT immutable + audit -> COMMIT. TIDAK ADA kapabilitas
@@ -33,6 +33,7 @@ import (
 )
 
 const financeModuleID = "finance.basic"
+const financeAdvancedID = "finance.advanced"
 const financeModuleVersion = "0.1.0"
 
 var errTotalsCorrupt = errors.New("total tidak konsisten")
@@ -58,26 +59,31 @@ func beginTenantSnapshot(ctx context.Context, db *sql.DB, subject, workspace str
 	return tx, nil
 }
 
-// financeGuard memeriksa gerbang finance.basic 0.1.0 SESUDAH lock:
+// financeGuard memeriksa gerbang finance.basic/advanced 0.1.0 SESUDAH lock:
 // instalasi aktif versi eksak 0.1.0 + entitlement versi eksak +
 // manifest dikenal di registry. Mengembalikan "" bila lolos, pesan
 // 403 bila tidak, atau galat bila query gagal.
 func financeGuard(tx *sql.Tx, wsID string) (string, error) {
-	inst, err := loadInstallation(tx, wsID, financeModuleID)
+	module := financeModuleID
+	inst, err := loadInstallation(tx, wsID, module)
+	if err == nil && (inst == nil || inst.Status != "active") {
+		module = financeAdvancedID
+		inst, err = loadInstallation(tx, wsID, module)
+	}
 	if err != nil {
 		return "", err
 	}
 	if inst == nil || inst.Status != "active" || inst.Version != financeModuleVersion {
 		return "finance belum aktif di workspace ini", nil
 	}
-	entitled, err := hasEntitlement(tx, wsID, financeModuleID, financeModuleVersion)
+	entitled, err := hasEntitlement(tx, wsID, module, financeModuleVersion)
 	if err != nil {
 		return "", err
 	}
 	if !entitled {
 		return "finance belum menjadi hak workspace ini", nil
 	}
-	_, found, err := loadManifest(tx, financeModuleID, financeModuleVersion)
+	_, found, err := loadManifest(tx, module, financeModuleVersion)
 	if err != nil {
 		return "", err
 	}

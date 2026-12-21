@@ -7,7 +7,7 @@ interface Manifest { id: string, version: string, display: { name_id: string, de
 interface ModuleState { module_id: string, version: string | null, status: 'active' | 'inactive' }
 interface CardState { installation: ModuleState | null, loading: boolean, readError: string | null, activationError: string | null }
 
-const activationModules = ['rental.basic', 'finance.basic', 'inventory.basic'] as const
+const activationModules = ['rental.basic', 'finance.basic', 'finance.advanced', 'inventory.basic'] as const
 type ActivationModule = typeof activationModules[number]
 const emptyCard = (): CardState => ({ installation: null, loading: false, readError: null, activationError: null })
 
@@ -22,7 +22,8 @@ const loading = ref(false)
 const pageError = ref<string | null>(null)
 const noPermission = ref(false)
 const catalog = ref<Manifest[]>([])
-const cards = reactive<Record<ActivationModule, CardState>>({ 'rental.basic': emptyCard(), 'finance.basic': emptyCard(), 'inventory.basic': emptyCard() })
+const cards = reactive<Record<ActivationModule, CardState>>({ 'rental.basic': emptyCard(), 'finance.basic': emptyCard(), 'finance.advanced': emptyCard(), 'inventory.basic': emptyCard() })
+const financeEdition = computed(() => activationModules.find(id => id.startsWith('finance.') && cards[id].installation?.status === 'active'))
 const availableCards = computed(() => activationModules.flatMap(id => {
   const manifest = catalog.value.find(item => item.id === id)
   return manifest ? [{ id, manifest, card: cards[id] }] : []
@@ -240,7 +241,8 @@ async function activate(id: ActivationModule) {
             <div class="module-grid">
               <section v-for="{ id, manifest, card } in availableCards" :key="id" class="card module-card" :aria-labelledby="`heading-${id}`">
                 <h3 :id="`heading-${id}`">{{ manifest.display.name_id }}</h3>
-                <p>{{ manifest.display.description_id }}</p>
+                <p v-if="id === 'finance.advanced'">Semua fitur Keuangan Sederhana dan rincian debit serta kredit untuk 20 transaksi buku kas terbaru.</p>
+                <p v-else>{{ manifest.display.description_id }}</p>
                 <p class="small muted">Versi katalog: {{ manifest.version }}</p>
                 <p v-if="card.activationError" :id="`status-${id}`" tabindex="-1" class="alert" role="alert">{{ card.activationError }}</p>
                 <p v-if="card.loading" role="status">Memuat status fitur…</p>
@@ -256,14 +258,15 @@ async function activate(id: ActivationModule) {
                   </p>
                   <NuxtLink v-if="card.installation.status === 'active' && id === 'rental.basic' && owner" class="settings-link" :to="`/workspaces/${wsId}/rental-settings`">Atur denda persewaan</NuxtLink>
                   <NuxtLink v-if="card.installation.status === 'active' && id === 'rental.basic' && owner" class="settings-link" :to="`/workspaces/${wsId}/document-profile`">Profil dokumen sewa</NuxtLink>
-                  <NuxtLink v-if="card.installation.status === 'active' && id === 'finance.basic'" class="settings-link" :to="`/workspaces/${wsId}/payment-summary`">Lihat catatan pembayaran</NuxtLink>
-                  <NuxtLink v-if="owner && card.installation.status === 'active' && id === 'finance.basic'" class="settings-link" :to="`/workspaces/${wsId}/finance`">Laba rugi &amp; pengeluaran</NuxtLink>
+                  <NuxtLink v-if="card.installation.status === 'active' && id.startsWith('finance.')" class="settings-link" :to="`/workspaces/${wsId}/payment-summary`">Lihat catatan pembayaran</NuxtLink>
+                  <NuxtLink v-if="owner && card.installation.status === 'active' && id.startsWith('finance.')" class="settings-link" :to="`/workspaces/${wsId}/finance`">Laba rugi &amp; pengeluaran</NuxtLink>
                   <NuxtLink v-if="card.installation.status === 'active' && id === 'inventory.basic'" class="settings-link" :to="`/workspaces/${wsId}/inventory`">Kelola stok barang</NuxtLink>
                   <template v-if="card.installation.status === 'inactive'">
                     <p :id="card.activationError ? undefined : `status-${id}`" tabindex="-1" role="status">
                       {{ id === 'rental.basic' ? 'Belum aktif.' : `${manifest.display.name_id} belum diaktifkan.` }}
                     </p>
-                    <template v-if="confirming !== id">
+                    <NuxtLink v-if="owner && id.startsWith('finance.') && financeEdition" class="settings-link" :to="`/workspaces/${wsId}/subscriptions`">Beralih ke {{ manifest.display.name_id }}</NuxtLink>
+                    <template v-else-if="confirming !== id">
                       <button :id="`activate-${id}`" type="button" class="btn" :disabled="activating !== null" @click="changeConfirmation(id, true)">
                         Aktifkan {{ manifest.display.name_id }}
                       </button>
@@ -274,7 +277,7 @@ async function activate(id: ActivationModule) {
                         Mengaktifkan <strong>{{ manifest.display.name_id }}</strong>
                         versi {{ manifest.version }} untuk usaha ini.
                       </p>
-                      <p v-if="id === 'finance.basic'">Staf yang berwenang dapat mengusulkan pembayaran untuk disetujui pemilik.</p>
+                      <p v-if="id.startsWith('finance.')">Staf yang berwenang dapat mengusulkan pembayaran untuk disetujui pemilik.</p>
                       <p>
                         <button type="button" class="btn" :disabled="activating !== null" @click="activate(id)">
                           {{ activating === id ? 'Memproses…' : 'Ya, aktifkan' }}
@@ -288,7 +291,7 @@ async function activate(id: ActivationModule) {
                 </template>
               </section>
             </div>
-            <FinanceEditionPreview v-if="owner && cards['finance.basic'].installation?.status === 'active'" :key="'preview-' + wsId" :workspace="wsId" />
+            <FinanceEditionPreview v-if="owner && financeEdition" :key="'preview-' + wsId + financeEdition" :advanced="financeEdition === 'finance.advanced'" :workspace="wsId" />
             <ModuleBackup v-if="owner" :key="wsId" :workspace="wsId" />
             <details v-if="otherModules.length" class="other-modules">
               <summary>Fitur lain</summary>

@@ -82,8 +82,8 @@ func checkDatabase(db *sql.DB) string {
 	var count int
 	// Operator-only markers are checked by their grant routines.
 	err := db.QueryRowContext(ctx,
-		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory', '019_billing_periods', '020_current_quote_basis', '021_owner_payment_approval', '022_payment_overpayment', '023_damage_assessments', '024_rental_exchanges', '025_rental_late_charges', '026_customer_deposit_adjustments', '027_master_data_maintenance', '028_price_retirement', '029_workspace_staff', '030_workspace_backup', '031_ai_settings', '032_finance_expenses','033_finance_parties','034_finance_due_dates','035_finance_budgets','036_asset_recoveries','037_rental_settlements','038_deposit_payments','039_rental_document_profiles','040_rental_collections','041_customer_contacts','042_directory_reads','043_correction_evidence','044_billing_reads','045_archive_component_check')`).Scan(&count)
-	if err != nil || count != 43 {
+		`SELECT count(*) FROM schema_migrations WHERE version IN ('001_init', '002_identity', '003_modules', '004_module_installations', '005_core_master_data', '006_rental_contracts', '007_asset_availability', '008_price_versions', '009_rental_agreed_prices', '010_rental_custody', '012_rental_damaged_lost_return', '013_rental_payments', '015_inventory_basic', '016_rental_late_fee_settings', '017_rental_component_returns', '018_workspace_directory', '019_billing_periods', '020_current_quote_basis', '021_owner_payment_approval', '022_payment_overpayment', '023_damage_assessments', '024_rental_exchanges', '025_rental_late_charges', '026_customer_deposit_adjustments', '027_master_data_maintenance', '028_price_retirement', '029_workspace_staff', '030_workspace_backup', '031_ai_settings', '032_finance_expenses','033_finance_parties','034_finance_due_dates','035_finance_budgets','036_asset_recoveries','037_rental_settlements','038_deposit_payments','039_rental_document_profiles','040_rental_collections','041_customer_contacts','042_directory_reads','043_correction_evidence','044_billing_reads','045_archive_component_check','046_finance_editions')`).Scan(&count)
+	if err != nil || count != 44 {
 		return "error"
 	}
 	return "ok"
@@ -127,6 +127,7 @@ func newMux(db *sql.DB) *http.ServeMux {
 	mux.HandleFunc("GET /workspaces/{id}", srv.authMiddleware(srv.handleGetWorkspace))
 	mux.HandleFunc("GET /workspaces/{id}/subscriptions", srv.authMiddleware(srv.handleSubscription))
 	mux.HandleFunc("POST /workspaces/{id}/subscriptions/quote", srv.authMiddleware(srv.handleSubscription))
+	mux.HandleFunc("POST /workspaces/{id}/subscriptions/cancel", srv.authMiddleware(srv.handleSubscription))
 	mux.HandleFunc("POST /workspaces/{id}/subscriptions/checkout", srv.authMiddleware(srv.handleSubscription))
 	mux.HandleFunc("GET /workspaces/{id}/ai-settings", srv.authMiddleware(srv.handleAISettings))
 	mux.HandleFunc("PUT /workspaces/{id}/ai-settings", srv.authMiddleware(srv.handleAISettings))

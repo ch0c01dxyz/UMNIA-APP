@@ -60,9 +60,10 @@ export const guides: Guide[] = [
     endpoints: [
       ['GET subscriptions?page=1','Khusus Pemilik. Baca paket, level VIP, metode, diskon, pesanan, bukti dan masa aktif. Jika more benar, lanjutkan ke halaman berikutnya.'],
       ['POST subscriptions/quote','Kirim id paket dan channel. Sertakan salah satu dari discount (ID diskon) atau voucher (kode) jika ada. Periksa amount, destination dan perkiraan masa aktif.'],
-      ['POST subscriptions/checkout','Kirim pilihan yang sama beserta revision, amount sebagai teks rupiah bulat dan reference sesuai bukti. Status pending berarti menunggu Admin. Jika terjadi gangguan, periksa riwayat sebelum mencoba lagi.'],
+      ['POST subscriptions/cancel','Kirim id pengajuan Keuangan yang masih menunggu. Hubungi Admin lebih dahulu jika sudah membayar.'],
+      ['POST subscriptions/checkout','Kirim pilihan yang sama beserta revision, amount sebagai teks rupiah bulat dan reference sesuai bukti. Status pending berarti menunggu Admin. Untuk perubahan edisi, periksa credit (nilai sisa), carried (saldo lama), applied (kredit terpakai), remaining (saldo berikutnya) dan batas persetujuan quote_until. Kedua arah langsung berlaku setelah disetujui. Jika terjadi gangguan, periksa riwayat sebelum mencoba lagi.'],
       ['GET modules','Baca katalog dan versi modul.'],
-      ['GET finance/edition-preview','Di Fitur, pilih Bandingkan dengan Keuangan Lengkap lalu Lihat pratinjau keuangan. Pemilik dengan Keuangan Sederhana aktif dapat memeriksa saldo rupiah, contoh debit dan kredit, hak akses serta ketergantungan fitur. Contoh mengecualikan transaksi yang dibatalkan. Tidak ada perubahan edisi atau posting jurnal.'],
+      ['GET finance/edition-preview','Di Fitur, pilih Bandingkan dengan Keuangan Lengkap lalu Lihat pratinjau keuangan. Pemilik dengan Keuangan Sederhana aktif dapat memeriksa saldo rupiah, contoh debit dan kredit, hak akses serta ketergantungan fitur. Untuk Lengkap pilih Jurnal buku kas. report.journal hanya memuat 20 catatan terbaru saat Lengkap aktif. Contoh mengecualikan transaksi yang dibatalkan. Tidak ada perubahan edisi atau posting jurnal.'],
       ['GET modules/{module_id}','Baca status pemasangan modul tertentu.'],
       ['POST modules/{module_id}/activate','Kirim version yang sesuai dengan katalog dan hak Usaha.']
     ],

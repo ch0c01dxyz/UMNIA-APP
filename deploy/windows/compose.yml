@@ -227,6 +227,8 @@ services:
       - /migrations/044_billing_reads.sql
       - -f
       - /migrations/045_archive_component_check.sql
+      - -f
+      - /migrations/046_finance_editions.sql
     depends_on:
       postgres-business:
         condition: service_healthy

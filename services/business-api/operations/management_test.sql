@@ -316,4 +316,124 @@ BEGIN
  ASSERT report::text NOT LIKE '%private%' AND report::text NOT LIKE '%prompt%';
 END $$;
 RESET SESSION AUTHORIZATION;
+-- A half-used period plus a prepaid renewal. No changes until approval.
+INSERT INTO module_entitlements(workspace_id,module_id,version,granted_by,source)
+ VALUES(:'ws','finance.basic','0.1.0','qa','subscription');
+INSERT INTO module_installations(workspace_id,module_id,version,status)
+ VALUES(:'ws','finance.basic','0.1.0','active');
+INSERT INTO umnia_management.receipts(id,subject,workspace,module,reference,amount,valid_from,valid_until,plan,channel)
+ VALUES(gen_random_uuid(),:'subject',:'ws','finance.basic','OLD-PERIOD',60000,now()-interval '15 days',now()+interval '15 days','{}','{}'),
+       (gen_random_uuid(),:'subject',:'ws','finance.basic','RENEWAL',10000,now()+interval '15 days',now()+interval '20 days','{}','{}');
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE u uuid:=current_setting('app.current_subject_id')::uuid;
+BEGIN
+ ASSERT pg_temp.shop('create_offer','{"kind":"plan","code":"ADV","label":"Lengkap","module":"finance.advanced","price":"100000","unit":"month","duration":"1"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('create_offer','{"kind":"plan","code":"BASIC","label":"Sederhana","module":"finance.basic","price":"20000","unit":"month","duration":"1"}',u)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ c jsonb:=app.owner_subscription(w,'catalog','{}');
+ p jsonb; q jsonb; result jsonb;
+BEGIN
+ SELECT jsonb_build_object('id',v->>'id','channel',c#>>'{channels,0,id}') INTO p
+   FROM jsonb_array_elements(c->'plans') v WHERE v->>'module'='finance.advanced';
+ q:=app.owner_subscription(w,'quote',p);
+ ASSERT q @> '{"amount":60000,"credit":40000,"previous":"finance.basic"}',q;
+ p:=p||jsonb_build_object('revision',q->>'revision','amount','60000','reference','SWITCH-1');
+ ASSERT app.owner_subscription(w,'checkout',p||'{"amount":"1"}')='{"ok":false}';
+ result:=app.owner_subscription(w,'checkout',p);
+ ASSERT result->>'status'='pending' AND app.owner_subscription(w,'checkout',p)=result;
+ ASSERT EXISTS (SELECT FROM module_installations WHERE workspace_id=w AND module_id='finance.basic' AND status='active');
+ ASSERT app.owner_subscription(w,'cancel',jsonb_build_object('id',result->>'id')) @> '{"status":"cancelled"}';
+ ASSERT app.owner_subscription(w,'checkout',p||'{"reference":"SWITCH-2"}') @> '{"status":"pending"}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders"}',u)#>'{records,0}';
+ p jsonb:=jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve');
+BEGIN
+ ASSERT r->>'reference'='SWITCH-2' AND r->>'amount'='60000',r;
+ ASSERT pg_temp.shop('review_order',p,u)='{"ok":true}';
+ ASSERT pg_temp.shop('review_order',p,u)='{"ok":false}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE w uuid:=current_setting('app.current_workspace_id')::uuid;
+BEGIN
+ ASSERT app.can_adjust_deposit(w);
+ ASSERT EXISTS (SELECT FROM module_installations WHERE workspace_id=w AND module_id='finance.advanced' AND status='active');
+ ASSERT NOT EXISTS (SELECT FROM module_installations WHERE workspace_id=w AND module_id='finance.basic' AND status='active');
+END $$;
+DO $$ DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ c jsonb:=app.owner_subscription(w,'catalog','{}');
+ p jsonb; q jsonb;
+BEGIN
+ ASSERT c->>'finance_credit'='0';
+ SELECT jsonb_build_object('id',v->>'id','channel',c#>>'{channels,0,id}') INTO p
+   FROM jsonb_array_elements(c->'plans') v WHERE v->>'module'='finance.basic';
+ q:=app.owner_subscription(w,'quote',p);
+ -- The original payment plus applied credit funded this period. Reuse neither old receipt.
+ ASSERT q @> '{"previous":"finance.advanced","amount":0,"credit":100000,"applied":20000,"remaining":80000}',q;
+ p:=p||jsonb_build_object('revision',q->>'revision','amount','0','reference','SWITCH-3');
+ ASSERT app.owner_subscription(w,'checkout',p) @> '{"status":"pending"}';
+END $$;
+RESET SESSION AUTHORIZATION;
+-- Simulate an expired order. The old period can no longer be credited.
+SAVEPOINT expired;
+UPDATE umnia_management.receipts SET valid_from=now()-interval '1 month',valid_until=now()-interval '1 second'
+ WHERE reference='SWITCH-2';
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders"}',u)#>'{records,0}';
+BEGIN
+ ASSERT pg_temp.shop('review_order',jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve'),u)='{"ok":false}';
+END $$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO expired;
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders"}',u)#>'{records,0}';
+BEGIN
+ ASSERT pg_temp.shop('review_order',jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve'),u)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ c jsonb:=app.owner_subscription(w,'catalog','{}');
+ p jsonb; q jsonb;
+BEGIN
+ ASSERT c->>'finance_credit'='80000',c->>'finance_credit';
+ ASSERT app.can_adjust_deposit(w);
+ ASSERT EXISTS (SELECT FROM module_installations WHERE workspace_id=w AND module_id='finance.basic' AND status='active');
+ ASSERT NOT EXISTS (SELECT FROM module_installations WHERE workspace_id=w AND module_id='finance.advanced' AND status='active');
+ SELECT jsonb_build_object('id',v->>'id','channel',c#>>'{channels,0,id}') INTO p
+   FROM jsonb_array_elements(c->'plans') v WHERE v->>'module'='finance.basic';
+ q:=app.owner_subscription(w,'quote',p);
+ ASSERT q @> '{"amount":0,"credit":0,"carried":80000,"applied":20000,"remaining":60000}',q;
+ p:=p||jsonb_build_object('revision',q->>'revision','amount','0','reference','SWITCH-4');
+ ASSERT app.owner_subscription(w,'checkout',p) @> '{"status":"pending"}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders"}',u)#>'{records,0}';
+BEGIN
+ ASSERT pg_temp.shop('review_order',jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve'),u)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ DECLARE w uuid:=current_setting('app.current_workspace_id')::uuid;
+BEGIN
+ ASSERT umnia_management.finance_credit(w)=60000;
+ ASSERT umnia_management.finance_credit(gen_random_uuid())=0;
+ ASSERT (SELECT sum(amount) FROM umnia_management.receipts WHERE reference LIKE 'SWITCH-%')=60000;
+ ASSERT (SELECT count(*) FROM module_installations WHERE workspace_id=w AND module_id LIKE 'finance.%' AND status='active')=1;
+ ASSERT (SELECT array_agg(r.reference::text ORDER BY r.reference) FROM umnia_management.edition_credits x
+         JOIN umnia_management.receipts r ON r.id=x.original WHERE r.workspace=w)=ARRAY['OLD-PERIOD','RENEWAL','SWITCH-2'];
+ ASSERT (SELECT count(*) FROM umnia_management.open_periods WHERE workspace=w AND module='finance.basic' AND valid_until>now())=2;
+END $$;
 ROLLBACK;

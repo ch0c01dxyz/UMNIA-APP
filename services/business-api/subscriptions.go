@@ -68,6 +68,16 @@ func (s *server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payload, _ = json.Marshal(map[string]int{"page": page})
+	} else if r.Pattern == "POST /workspaces/{id}/subscriptions/cancel" {
+		var input struct {
+			ID string `json:"id"`
+		}
+		if r.URL.RawQuery != "" || decodeStrictJSON(w, r, &input) != nil || !isValidUUID(input.ID) {
+			invalid()
+			return
+		}
+		op = "cancel"
+		payload, _ = json.Marshal(input)
 	} else {
 		op = "quote"
 		if r.Pattern == "POST /workspaces/{id}/subscriptions/checkout" {

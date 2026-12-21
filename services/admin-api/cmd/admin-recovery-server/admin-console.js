@@ -708,6 +708,7 @@ const moduleLabels = {
   "rental.basic": "Persewaan Sederhana",
   "inventory.basic": "Stok Sederhana",
   "finance.basic": "Keuangan Sederhana",
+  "finance.advanced": "Keuangan Lengkap",
 };
 function analytics() {
   const categories = { ...moduleLabels, core: "Pengelolaan Usaha", ai: "AI", customer: "Pelanggan", catalog: "Barang dan unit" };
@@ -1340,8 +1341,10 @@ async function memberPanel(item,mode,page=1){
       if(epoch!==memberEpoch)return;
       const pick=r=>{
         form.replaceChildren();
-        const summary=r.label+" · "+(moduleLabels[r.module]||r.module)+" · "+r.code+" · "+r.destination+" · "+r.reference+" · "+rupiah(r.amount);
-        status.textContent=summary+". Cocokkan dengan uang masuk sebelum menyetujui.";
+        const creditInfo=r.applied==null?"":" · Kredit dipakai "+rupiah(r.applied)+" · Sisa kredit "+rupiah(r.remaining);
+        const change=r.previous?" · Beralih dari "+moduleLabels[r.previous]+" · Nilai sisa "+rupiah(r.credit)+" · Setujui sebelum "+date(r.quote_until):"";
+        const summary=r.label+" · "+(moduleLabels[r.module]||r.module)+" · "+r.code+" · "+r.destination+" · "+r.reference+" · "+rupiah(r.amount)+creditInfo+change;
+        status.textContent=summary+(Number(r.amount)?". Cocokkan dengan uang masuk sebelum menyetujui.":". Tidak perlu transfer.");
         const decision=field(form,"decision","Keputusan",{"":"Pilih keputusan",approve:"Setujui pembayaran",reject:"Tolak bukti"});
         const reason=field(form,"reason","Catatan pemeriksaan");
         reason.minLength=3;
@@ -1453,7 +1456,8 @@ async function memberPanel(item,mode,page=1){
             if(!detail){review.textContent="Periksa VIP, masa promo dan kuota. Akses lama tanpa batas tidak dapat ditimpa.";return;}
             amount=String(detail.amount);
             version=detail.revision;
-            review.textContent="Pastikan "+rupiah(amount)+" sudah diterima untuk "+moduleLabels[detail.module]+". Perkiraan masa sewa sampai "+date(detail.valid_until)+". Catatan ini permanen.";
+            if(detail.previous){review.textContent="Minta Pemilik mengajukan perubahan edisi dari Langganan modul, lalu periksa pengajuannya.";return;}
+            review.textContent=(detail.applied?"Kredit terpakai "+rupiah(detail.applied)+". ":"")+"Pastikan "+rupiah(amount)+" sudah diterima untuk "+moduleLabels[detail.module]+". Perkiraan masa sewa sampai "+date(detail.valid_until)+". Catatan ini permanen.";
           }
           confirmation={snapshot,amount,version};
           submit.textContent=vip?"Simpan level":"Konfirmasi pembayaran";

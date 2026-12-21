@@ -55,7 +55,7 @@ func (s *server) chatSources(ctx context.Context, tx *sql.Tx, ws, subject string
 			if feeAccess {
 				sources = append(sources, chatFees)
 			}
-		case "finance.basic":
+		case financeModuleID, financeAdvancedID:
 			sources = append(sources, chatFinance)
 			// Use the same owner, permissions and entitlement predicate as expense RLS.
 			var canReadProfit bool

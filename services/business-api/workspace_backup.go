@@ -35,7 +35,7 @@ var archiveGroups = map[string][]string{
 }
 var archiveOrder = []string{"core.data", "rental.basic", "inventory.basic", "finance.basic"}
 var archiveProtected = map[string]bool{"workspace_ai_settings": true, "module_entitlements": true, "module_installations": true, "staff_invites": true, "workspace_memberships": true, "membership_roles": true, "audit_events": true, "operator_audit_events": true}
-var archiveLabels = map[string]string{"all.data": "Semua data usaha", "core.data": "Pelanggan dan barang", "rental.basic": "Persewaan sederhana", "inventory.basic": "Stok sederhana", "finance.basic": "Keuangan sederhana", "finance.advanced": "Keuangan lanjutan", "spa.standard": "Spa"}
+var archiveLabels = map[string]string{"all.data": "Semua data usaha", "core.data": "Pelanggan dan barang", "rental.basic": "Persewaan sederhana", "inventory.basic": "Stok sederhana", "finance.basic": "Keuangan sederhana", "finance.advanced": "Keuangan Lengkap", "spa.standard": "Spa"}
 
 type archiveEnvelope struct {
 	Format    string `json:"format"`
@@ -138,6 +138,9 @@ func archiveRegistry(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
 	return scopes, rows.Err()
 }
 func archiveScope(scope string) []string {
+	if scope == financeAdvancedID {
+		scope = financeModuleID
+	}
 	var tables []string
 	for _, group := range archiveOrder {
 		include := scope == "all.data" || scope == group || group == "core.data" && (scope == "rental.basic" || scope == "finance.basic" || scope == "inventory.basic") || group == "rental.basic" && scope == "finance.basic"

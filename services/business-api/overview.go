@@ -69,7 +69,7 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		result["stock"] = stock
 	}
-	if active[financeModuleID] {
+	if active[financeModuleID] || active[financeAdvancedID] {
 		var allowed bool
 		err = tx.QueryRowContext(ctx, `SELECT app.can_adjust_deposit($1)`, ws).Scan(&allowed)
 		if err != nil {

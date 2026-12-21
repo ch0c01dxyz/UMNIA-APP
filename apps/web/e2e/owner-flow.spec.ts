@@ -8177,6 +8177,74 @@ test('impor unit dan tarif dari contoh Excel memerlukan konfirmasi dan melindung
   }
 })
 
+test('pratinjau unit memeriksa semua halaman dan mempertahankan nomor baris Excel', async ({ page }) => {
+  const email = `unit-pages-${RUN}@e2e.umnia.local`
+  await uiRegister(page, email)
+  const headers = { Authorization: `Bearer ${await apiToken(page.request, email)}` }
+  async function business(name: string) {
+    const res = await page.request.post('/api/workspaces', { headers, data: { name } })
+    expect(res.status()).toBe(201)
+    const base = '/workspaces/' + (await res.json()).id
+    const item = await page.request.post('/api' + base + '/catalog/items', { headers, data: { sku: '001', name: 'Kamera', unit: 'unit' } })
+    expect(item.status()).toBe(201)
+    return base + '/assets'
+  }
+  const source = await business('Gudang Utara')
+  const target = await business('Gudang Barat')
+  const rows = Array.from({ length: 200 }, (_, i) => ({ sku: '001', serial: 'K-' + i }))
+  const preview = await page.request.post('/api' + source + '/import', { headers, data: { rows, confirm: false } })
+  expect(preview.status()).toBe(200)
+  const seed = await page.request.post('/api' + source + '/import', { headers, data: { rows, confirm: true, targets: (await preview.json()).targets } })
+  expect(seed.status()).toBe(201)
+  await gotoAuthed(page, source, email)
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Ekspor Excel', exact: true }).click()
+  const exported = await downloading
+  const file = {
+    name: exported.suggestedFilename(), mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: readFileSync((await exported.path())!)
+  }
+  await gotoAuthed(page, target, email)
+  const importer = page.locator('details').filter({ hasText: 'Impor unit dari Excel' })
+  await importer.locator('summary').click()
+  await importer.locator('input[type=file]').setInputFiles(file)
+  const lines = importer.locator('tbody tr td:first-child')
+  await expect(lines).toHaveCount(10)
+  const check = importer.getByRole('button', { name: 'Periksa 200 unit' })
+  await check.click()
+  const save = importer.getByRole('button', { name: 'Simpan 200 unit' })
+  await expect(save).toBeVisible()
+  await importer.getByRole('button', { name: 'Berikutnya' }).press('Enter')
+  await expect(importer.getByRole('heading')).toBeFocused()
+  await expect(lines.first()).toHaveText('12')
+  await save.click()
+  await expect(page.getByText('200 unit berhasil diimpor.')).toBeVisible()
+  const last = await page.request.get('/api' + target + '?limit=100&offset=100', { headers })
+  expect((await last.json()).items).toHaveLength(100)
+
+  // Only the second page has a conflict in a third business.
+  const other = await business('Gudang Timur')
+  const ordered = await page.request.get('/api' + source + '?limit=1&offset=10', { headers })
+  const conflict = [{ sku: '001', serial: (await ordered.json()).items[0].serial }]
+  const verify = await page.request.post('/api' + other + '/import', { headers, data: { rows: conflict, confirm: false } })
+  const inserted = await page.request.post('/api' + other + '/import', { headers, data: { rows: conflict, confirm: true, targets: (await verify.json()).targets } })
+  expect(inserted.status()).toBe(201)
+  await gotoAuthed(page, other, email)
+  await importer.locator('summary').click()
+  await importer.locator('input[type=file]').setInputFiles(file)
+  await check.click()
+  await expect(importer.getByRole('alert')).toBeFocused()
+  await expect(lines).toHaveText(['12'])
+  await expect(save).toHaveCount(0)
+  await importer.getByRole('button', { name: 'Lihat semua baris' }).click()
+  await expect(lines).toHaveCount(10)
+  await importer.getByRole('button', { name: 'Lihat 1 baris bermasalah' }).click()
+  await expect(lines).toHaveText(['12'])
+  await importer.getByLabel('Nomor unit').selectOption('0')
+  await expect(lines.first()).toHaveText('2')
+  await expect(importer.getByRole('alert')).toHaveCount(0)
+})
+
 test('komponen set: daftar unit, pengembalian sebagian dan sisa set', async ({ page, context }) => {
   const { ws, email, token, asset, draft } = await seedCustodyReady(page, 'components')
   const headers = { Authorization: `Bearer ${token}` }

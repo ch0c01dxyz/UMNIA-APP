@@ -36,6 +36,7 @@ try {
   let requests = [];
   let role="PLATFORM_OWNER";
   const actions = [];
+  let creditOrder = false;
   const errors = [],
     changes = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -71,7 +72,9 @@ try {
             const kind=payload.payload.kind;
             if(kind==="orders")return route.fulfill({json:{records:[{
               id:colleague.id,revision:"a".repeat(32),reference:"QA-ORDER",module:"rental.basic",label:"Contoh Usaha",
-              code:"QA",amount:15000,destination:"QRIS",updated:"2026-12-15T19:00:05Z"
+              code:"QA",amount:15000,destination:"QRIS",updated:"2026-12-15T19:00:05Z",
+              ...(creditOrder ? {module:"finance.basic",previous:"finance.advanced",credit:"100000",applied:"20000",
+                remaining:"80000",amount:0,quote_until:"2026-12-15T19:15:05Z"} : {})
             }]}});
             if(kind==="subscriptions"){
               assert.equal(payload.payload.as_of,"2026-12-16T01:00:00Z");
@@ -639,17 +642,26 @@ try {
   await page.getByRole("button",{name:"Simpan level"}).click();
   await page.getByText("Level tersimpan.", {exact:true}).waitFor();
   assert.equal(actions.at(-1).payload.revision,"initial");
-  for(const decision of ["reject","approve"]){
+  for(const [decision,confirmation,expected] of [
+    ["reject","Konfirmasi penolakan","Pengajuan ditolak"],
+    ["approve","Konfirmasi uang diterima","Hak langganan"],
+    ["approve","Konfirmasi tanpa transfer","Edisi telah berubah"]
+  ]){
+    creditOrder = confirmation === "Konfirmasi tanpa transfer";
     const before=actions.length;
     await page.getByRole("button",{name:"Pesanan (1)",exact:true}).click();
     await page.locator("#order-body button").click();
-    assert.match(await page.innerText("#member-note"),/QA-ORDER.*15\.000,00/);
+    const summary=await page.innerText("#member-note");
+    if(creditOrder){
+      assert.match(summary,/Kredit dipakai.*20\.000,00.*Sisa kredit.*80\.000,00/);
+      assert.match(summary,/Beralih dari Keuangan Lengkap.*100\.000,00.*Setujui sebelum.*Tidak perlu transfer/);
+    } else assert.match(summary,/QA-ORDER.*15\.000,00/);
     await page.selectOption("#member-form [name=decision]",decision);
     await page.fill("#member-form [name=reason]","Pemeriksaan QA");
     await page.getByRole("button",{name:"Periksa keputusan"}).click();
     assert.equal(actions.length,before);
-    await page.getByRole("button",{name:decision==="approve"?"Konfirmasi uang diterima":"Konfirmasi penolakan"}).click();
-    await page.locator("#member-note").filter({hasText:decision==="approve"?"Hak langganan":"Bukti ditolak"}).waitFor();
+    await page.getByRole("button",{name:confirmation}).click();
+    await page.locator("#member-note").filter({hasText:expected}).waitFor();
     assert.equal(actions.at(-1).action,"review_order");
     assert.deepEqual(actions.at(-1).payload,{id:colleague.id,revision:"a".repeat(32),decision});
   }

@@ -34,6 +34,9 @@ jobs:
       OPERATOR_TEST_DATABASE_URL: postgres://umnia_op_test:ci-operator-only@localhost:5432/umnia_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
+      - name: Test offline pilot readiness checks
+        shell: pwsh
+        run: ./scripts/test-pilot-readiness.ps1
       - uses: actions/setup-go@v5
         with:
           # go.mod membutuhkan go >= 1.26: x/crypto v0.58.0, x/sync v0.24.0

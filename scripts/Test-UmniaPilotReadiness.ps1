@@ -5,12 +5,17 @@ param(
     [switch]$RequireBroker
 )
 
+function Get-PilotDiskShortfall([long]$TotalBytes, [long]$FreeBytes) {
+    $target = [long][Math]::Ceiling($TotalBytes / 10.0)
+    return [Math]::Max(0L, $target - $FreeBytes)
+}
+
 function Get-PilotChecks($Health, $Report, $Tasks, $Workers, [bool]$NeedBroker, [DateTimeOffset]$Now) {
     $checks = [ordered]@{}
-    foreach ($name in 'web','api','business_db','admin_db') {
+    foreach ($name in 'web','api','business_db','admin_db','evidence_store') {
         $checks[$name] = $Health[$name] -is [bool] -and $Health[$name]
     }
-    $checks.disk = $Health.disk_total -gt 0 -and $Health.disk_free -ge ($Health.disk_total / 10)
+    $checks.disk = $Health.disk_total -gt 0 -and (Get-PilotDiskShortfall $Health.disk_total $Health.disk_free) -eq 0
     $checks.ai_policy = ![string]::IsNullOrEmpty($Health.model)
     if ($Health.ai_enabled) { $checks.ai_catalog = $Health.router -and $Health.model_available }
 
@@ -54,6 +59,7 @@ try {
     [ordered]@{
         at = $health.at
         disk_free_bytes = $health.disk_free
+        disk_shortfall_bytes = Get-PilotDiskShortfall $health.disk_total $health.disk_free
         disk_free_percent = [Math]::Round(100 * $health.disk_free / $health.disk_total, 2)
         broker_processes = $workers
         checks = $checks

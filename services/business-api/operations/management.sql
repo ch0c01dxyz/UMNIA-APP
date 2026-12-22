@@ -200,7 +200,8 @@ CREATE POLICY edition_update ON public.module_installations FOR UPDATE TO umnia_
 CREATE OR REPLACE FUNCTION umnia_management.current_access(ws uuid, app_id text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $access$
     SELECT NOT EXISTS(SELECT FROM public.module_entitlements WHERE workspace_id=ws AND module_id=app_id AND source='subscription')
-        OR EXISTS(SELECT FROM umnia_management.open_periods WHERE workspace=ws AND module=app_id AND valid_until>statement_timestamp())
+        OR EXISTS(SELECT FROM umnia_management.open_periods WHERE workspace=ws AND module=app_id
+                  AND valid_from<=statement_timestamp() AND valid_until>statement_timestamp())
 $access$;
 ALTER FUNCTION umnia_management.current_access(uuid,text) OWNER TO umnia_management_exec;
 REVOKE ALL ON FUNCTION umnia_management.current_access(uuid,text) FROM PUBLIC;

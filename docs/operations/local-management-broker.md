@@ -90,8 +90,11 @@ Prices and promotions are immutable apart from availability. Retire an old code
 before replacing it. VIP is personal to the business owner, verified at purchase.
 One percentage promotion applies per transaction, rounded to whole rupiah.
 Voucher quota is global. Dates are inclusive in Asia/Jakarta. Subscription access
-ends at the exact timestamp. An extension begins at the later of payment time
-or current expiry. Existing non-subscription grants cannot be overwritten.
+requires a paid period that has started and has not reached its end timestamp.
+A prepaid renewal keeps access continuous when it starts at the current expiry.
+If there is a gap, access resumes at the next start time. An extension begins
+at the later of payment time or current expiry. Existing non-subscription grants
+cannot be overwritten.
 Never retry a timed-out payment without reviewing its reference in receipts.
 Audit the actor via request_id on vip_changes or id on receipts and audit.
 Restore the full management schema, including payment and VIP history.

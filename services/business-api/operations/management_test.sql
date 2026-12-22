@@ -293,6 +293,18 @@ DO $$ BEGIN
  ASSERT EXISTS(SELECT FROM module_entitlements WHERE module_id='rental.basic');
 END $$;
 RESET SESSION AUTHORIZATION;
+-- A paid renewal must not unlock an expired module during a gap.
+SAVEPOINT future_period;
+INSERT INTO umnia_management.receipts(id,subject,workspace,module,reference,amount,valid_from,valid_until,plan,channel)
+ VALUES (gen_random_uuid(),:'subject',:'ws','inventory.basic','NEXT-PERIOD',12000,
+         now()+interval '1 day',now()+interval '2 days','{}','{}');
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ BEGIN
+ ASSERT NOT EXISTS(SELECT FROM module_entitlements WHERE module_id='inventory.basic'), 'future renewal granted early';
+ ASSERT EXISTS(SELECT FROM module_entitlements WHERE module_id='rental.basic');
+END $$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO future_period;
 INSERT INTO audit_events(id,workspace_id,actor_subject_id,action,details)
  VALUES (gen_random_uuid(),:'ws',:'subject','ai_chat_requested','{"model":12345}'),
         (:'item',:'ws',:'subject','ai_chat_requested','{"model":"model:free","service":"managed","prompt":"private"}'),

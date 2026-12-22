@@ -25,6 +25,35 @@ SET LOCAL app.current_subject_id=:'subject';
 SET LOCAL app.current_workspace_id=:'ws';
 SET LOCAL qa.actor=:'actor';
 SET LOCAL qa.item=:'item';
+-- This session predates the optional management controls.
+DELETE FROM umnia_management.controls WHERE target=:'subject' AND module='';
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ d text:=repeat('a',64);
+ r uuid;
+BEGIN
+ ASSERT NOT has_any_column_privilege('umnia_business','umnia_management.module_keys','SELECT');
+ ASSERT NOT has_any_column_privilege('umnia_management','umnia_management.module_keys','SELECT');
+ ASSERT app.owner_module_key(w,'issue',NULL,d,365) IS NULL;
+ ASSERT app.owner_module_key(gen_random_uuid(),'issue',NULL,d,30) IS NULL;
+ r:=(app.owner_module_key(w,'issue',NULL,d,30)->>'revision')::uuid;
+ ASSERT r IS NOT NULL;
+ ASSERT app.owner_module_key(w,'issue',NULL,d,30) IS NULL;
+ ASSERT app.owner_module_key(w,'rotate',gen_random_uuid(),d,30) IS NULL;
+ ASSERT app.external_modules(w,repeat('b',64)) IS NULL;
+ ASSERT app.external_modules(gen_random_uuid(),d) IS NULL;
+ ASSERT app.external_modules(w,d)='{"modules":[{"module_id":"rental.basic","status":"active"}]}'::jsonb;
+ -- Even across a minute boundary a burst of 121 cannot all succeed.
+ FOR i IN 1..121 LOOP
+    EXIT WHEN app.external_modules(w,d)='{"limited":true}'::jsonb;
+    ASSERT i<121;
+ END LOOP;
+ ASSERT app.owner_module_key(w,'revoke',r,NULL,0)='{}'::jsonb;
+ ASSERT app.external_modules(w,d) IS NULL;
+ ASSERT app.owner_module_key(w,'issue',NULL,d,30)->>'active'='true';
+END $$;
+RESET SESSION AUTHORIZATION;
 SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
 DO $test$
 DECLARE
@@ -80,6 +109,8 @@ DECLARE
     uid uuid := current_setting('app.current_subject_id');
     ws uuid := current_setting('app.current_workspace_id');
 BEGIN
+    ASSERT app.external_modules(ws,repeat('a',64)) IS NULL;
+    ASSERT app.owner_module_key(ws,'issue',NULL,repeat('a',64),30) IS NULL;
     ASSERT NOT EXISTS (SELECT FROM module_entitlements WHERE workspace_id=ws);
     ASSERT NOT EXISTS (SELECT FROM module_installations WHERE workspace_id=ws);
     ASSERT NOT EXISTS (SELECT FROM sessions WHERE subject_id=uid);
@@ -117,6 +148,9 @@ END
 $resume$;
 RESET SESSION AUTHORIZATION;
 SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ BEGIN
+ ASSERT app.external_modules(current_setting('app.current_workspace_id')::uuid,repeat('a',64)) IS NULL;
+END $$;
 INSERT INTO sessions(subject_id,token_hash,expires_at) VALUES(:'subject','next',now()+interval '1 hour');
 INSERT INTO physical_assets(workspace_id,catalog_item_id,serial) VALUES(:'ws',:'item','allowed');
 RESET SESSION AUTHORIZATION;
@@ -176,10 +210,21 @@ DO $$ BEGIN
  ASSERT NOT EXISTS(SELECT FROM umnia_management.receipts);
  ASSERT NOT has_table_privilege('umnia_business','umnia_management.trials','INSERT');
 END $$;
+INSERT INTO module_installations(workspace_id,module_id,version,status)
+ VALUES(:'ws','inventory.basic','0.1.0','active');
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE w uuid:=current_setting('app.current_workspace_id')::uuid;
+BEGIN
+ ASSERT app.owner_module_key(w,'issue',NULL,repeat('a',64),7)->>'active'='true';
+ ASSERT jsonb_array_length(app.external_modules(w,repeat('a',64))->'modules')=2;
+END $$;
+RESET SESSION AUTHORIZATION;
+UPDATE umnia_management.controls SET blocked=true WHERE target=:'ws' AND module='rental.basic';
 UPDATE umnia_management.trials SET valid_from=now()-interval '8 days',valid_until=now()-interval '1 day';
 SET LOCAL SESSION AUTHORIZATION umnia_business;
 DO $$ BEGIN
  ASSERT NOT EXISTS(SELECT FROM module_entitlements WHERE module_id='inventory.basic');
+ ASSERT app.external_modules(current_setting('app.current_workspace_id')::uuid,repeat('a',64))='{"modules":[]}'::jsonb;
 END $$;
 RESET SESSION AUTHORIZATION;
 ROLLBACK TO trial;

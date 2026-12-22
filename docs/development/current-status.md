@@ -1,10 +1,13 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-22. Published history through PR #132. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-22. Published history through PR #135. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
+- [PR #135](https://github.com/ch0c01dxyz/UMNIA-APP/pull/135) at [15ea35f](https://github.com/ch0c01dxyz/UMNIA-APP/commit/15ea35fb67a62293fbffe6e53d3ea0f2719fea24) added one-time module trials and itemized bundle checkout. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51062642487) passed.
+- [PR #134](https://github.com/ch0c01dxyz/UMNIA-APP/pull/134) at [e52c290](https://github.com/ch0c01dxyz/UMNIA-APP/commit/e52c2906552c0ffc849e0c6c845ca1e93808b382) restricted paid access to current subscription periods. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51027887987) passed.
+- [PR #133](https://github.com/ch0c01dxyz/UMNIA-APP/pull/133) at [218c917](https://github.com/ch0c01dxyz/UMNIA-APP/commit/218c9174992673af97d8e6a3f5723a136d78b792) added pilot evidence storage and free capacity checks. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51012138775) passed.
 - [PR #132](https://github.com/ch0c01dxyz/UMNIA-APP/pull/132) at [494e63f](https://github.com/ch0c01dxyz/UMNIA-APP/commit/494e63fcc2bb0e76d076f781139b20dfc7bd256a) reserved separate space for payment correction evidence in Finance and whole-business backups. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50945409353) passed. The isolated recovery test restored 42 synthetic images.
 - [PR #131](https://github.com/ch0c01dxyz/UMNIA-APP/pull/131) at [4b52b40](https://github.com/ch0c01dxyz/UMNIA-APP/commit/4b52b406e5da5511613e8a9fc2b2500e334a20cd) enabled prorated Finance edition changes and subscription credit. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50818112533) and [Admin CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50818112037) passed.
 - [PR #130](https://github.com/ch0c01dxyz/UMNIA-APP/pull/130) at [436ed34](https://github.com/ch0c01dxyz/UMNIA-APP/commit/436ed34236b8eb6df921ac6957187290b8adf01f) protected paid rentals and validated component returns during checkpoint recovery. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50779155850) and [Admin CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/50779155907) passed.

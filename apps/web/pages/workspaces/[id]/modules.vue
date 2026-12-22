@@ -292,6 +292,7 @@ async function activate(id: ActivationModule) {
               </section>
             </div>
             <FinanceEditionPreview v-if="owner && financeEdition" :key="'preview-' + wsId + financeEdition" :advanced="financeEdition === 'finance.advanced'" :workspace="wsId" />
+            <ModuleKey v-if="owner" :key="'key-' + wsId" :workspace="wsId" />
             <ModuleBackup v-if="owner" :key="wsId" :workspace="wsId" />
             <details v-if="otherModules.length" class="other-modules">
               <summary>Fitur lain</summary>

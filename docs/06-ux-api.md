@@ -57,6 +57,26 @@ Illustrative error:
 
 API key scopes linked to workspace, grant & expiry, hashed tokens at rest, rotation and revocation. Webhook signed; retry, delivery attempt/idempotent consumers, no auto firing from simulation. API docs should include request/response, auth, pagination, rate limits, error semantics and example curl.
 
+### C17 — active module status
+
+Install `services/business-api/operations/management.sql` after business migrations, and deploy the updated [online backup runner](operations/business-online-recovery.md) before issuing a key. Use HTTPS outside loopback.
+
+In **Fitur → Hubungkan aplikasi lain dengan kunci API**, the current Owner can issue one read-only key per business. Copy it once to the receiving application's secret store. Replacing it invalidates the previous key immediately. Expiry, revocation and account suspension stop access. A new key is necessary after suspension. A session token cannot read the external endpoint.
+
+- Owner session, `GET /api/workspaces/{id}/module-key` returns `active` and, for an existing key, `revision` and `expires_at`.
+- Same path, `PUT` with `{"action":"issue","days":30}` returns those fields and a one-time `token`. Valid durations are 7, 30 and 90 days. For rotation send `{"action":"rotate","revision":"<current UUID>","days":7}`. Revoke with `{"action":"revoke","revision":"<current UUID>"}`. A 409 means refresh the status first. After an interrupted issuance check status and rotate if needed. The service stores a digest and audits each change without recording the token.
+- External application, `GET /api/external/v1/workspaces/{id}/modules`. Supply only an Authorization header for credentials. Set `UMNIA_MODULE_URL` to the exact address displayed by UMNIA and supply `UMNIA_MODULE_KEY` from your secret store. Example for a POSIX shell with tracing disabled
+
+```sh
+printf 'Authorization: Bearer %s\n' "$UMNIA_MODULE_KEY" | curl --fail --silent --show-error --header @- "$UMNIA_MODULE_URL"
+```
+
+```json
+{"modules":[{"module_id":"rental.basic","status":"active"}]}
+```
+
+One response contains the full list of active installations with current matching entitlements. Paused and expired modules are omitted. An empty list is valid. There are no query parameters, pagination or write operations. Invalid requests return 400, an invalid or mismatched key returns 401, and a valid key is limited to 60 successful requests per calendar minute (429, retry next minute). A missing management installation or database failure returns 503. Webhook delivery is pending.
+
 ## Mobile rollout
 
 - Initial: responsive Nuxt PWA that honors role and installed features; single installable UMNIA app.

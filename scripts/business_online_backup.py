@@ -226,7 +226,7 @@ def execute(args, parser, retention):
                 parser.error("Selected source does not have the UMNIA business schema")
             if not retention:
                 recipient = run("age-keygen", "-y", str(args.identity))
-            pipe(pg + ["pg_dump", *login, "-Fc", "-d", args.database],
+            pipe(pg + ["pg_dump", *login, "-Fc", "--exclude-table-data=umnia_management.module_keys", "-d", args.database],
                  ["age", "-r", recipient, "-o", str(archive)])
             receipt = vault / (tag + ".json")
             record = {"repository": repo, "sha256": digest(archive)}

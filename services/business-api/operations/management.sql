@@ -809,6 +809,86 @@ DROP POLICY IF EXISTS management_access ON public.module_installations;
 CREATE POLICY management_access ON public.module_installations AS RESTRICTIVE TO umnia_business,umnia_stock_writer
     USING (umnia_management.module_allowed(workspace_id,module_id));
 
+-- One owner-managed, read-only grant per business. Runtime callers can only
+-- use the narrow functions below. No login sessions or raw keys in this table.
+CREATE TABLE IF NOT EXISTS umnia_management.module_keys (
+    workspace uuid PRIMARY KEY REFERENCES public.workspaces(id),
+    issuer uuid NOT NULL REFERENCES public.identity_subjects(id),
+    revision uuid NOT NULL DEFAULT gen_random_uuid(),
+    digest text NOT NULL CHECK (digest ~ '^[0-9a-f]{64}$'),
+    expires_at timestamptz NOT NULL,
+    bucket timestamptz,
+    requests integer NOT NULL DEFAULT 0 CHECK (requests BETWEEN 0 AND 60)
+);
+REVOKE ALL ON umnia_management.module_keys FROM PUBLIC,umnia_business,umnia_management;
+GRANT SELECT,INSERT,UPDATE,DELETE ON umnia_management.module_keys TO umnia_management_exec;
+
+CREATE OR REPLACE FUNCTION app.owner_module_key(ws uuid, op text, expected uuid, fingerprint text, days integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $key$
+DECLARE
+    uid uuid:=nullif(current_setting('app.current_subject_id',true),'')::uuid;
+    k umnia_management.module_keys%ROWTYPE;
+BEGIN
+    IF ws IS NULL OR uid IS NULL OR ws IS DISTINCT FROM nullif(current_setting('app.current_workspace_id',true),'')::uuid
+        OR NOT app.is_member(ws,uid) OR NOT EXISTS(SELECT FROM public.workspaces WHERE id=ws AND owner_subject_id=uid)
+    THEN RETURN NULL; END IF;
+    -- Sessions may predate the optional management installation.
+    INSERT INTO umnia_management.controls(target,module) VALUES(uid,'') ON CONFLICT DO NOTHING;
+    IF NOT EXISTS(SELECT FROM umnia_management.controls WHERE target=uid AND module='' AND NOT blocked FOR SHARE)
+    THEN RETURN NULL; END IF;
+    SELECT * INTO k FROM umnia_management.module_keys WHERE workspace=ws FOR UPDATE;
+    IF op='status' THEN
+        IF NOT FOUND THEN RETURN '{}'; END IF;
+    ELSIF op='revoke' AND expected=k.revision THEN
+        DELETE FROM umnia_management.module_keys WHERE workspace=ws;
+        RETURN '{}';
+    ELSIF ((op='issue' AND expected IS NULL AND k.revision IS NULL) OR (op='rotate' AND expected=k.revision))
+          AND days IN (7,30,90) AND fingerprint IS NOT NULL THEN
+        IF op='rotate' THEN DELETE FROM umnia_management.module_keys WHERE workspace=ws; END IF;
+        INSERT INTO umnia_management.module_keys(workspace,issuer,digest,expires_at)
+        VALUES(ws,uid,fingerprint,clock_timestamp()+days*interval '24 hours')
+        ON CONFLICT(workspace) DO NOTHING RETURNING * INTO k;
+        IF NOT FOUND THEN RETURN NULL; END IF;
+    ELSE RETURN NULL;
+    END IF;
+    RETURN jsonb_build_object('revision',k.revision,'expires_at',k.expires_at,'active',k.expires_at>clock_timestamp());
+END
+$key$;
+ALTER FUNCTION app.owner_module_key(uuid,text,uuid,text,integer) OWNER TO umnia_management_exec;
+REVOKE ALL ON FUNCTION app.owner_module_key(uuid,text,uuid,text,integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.owner_module_key(uuid,text,uuid,text,integer) TO umnia_business;
+
+-- A key never substitutes for a subject/session. Share the module control and
+-- subscription predicate used by RLS, then project only the two public fields.
+CREATE OR REPLACE FUNCTION app.external_modules(ws uuid, fingerprint text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $read$
+DECLARE
+    k umnia_management.module_keys%ROWTYPE;
+    minute_start timestamptz;
+BEGIN
+    IF ws IS NULL OR ws IS DISTINCT FROM nullif(current_setting('app.current_workspace_id',true),'')::uuid
+    THEN RETURN NULL; END IF;
+    SELECT * INTO k FROM umnia_management.module_keys WHERE workspace=ws AND digest=fingerprint FOR UPDATE;
+    IF NOT FOUND OR k.expires_at<=clock_timestamp()
+        OR NOT EXISTS(SELECT FROM public.workspaces WHERE id=ws AND owner_subject_id=k.issuer)
+        OR NOT app.has_permission(ws,k.issuer,'view_workspace')
+        OR NOT EXISTS(SELECT FROM umnia_management.controls WHERE target=k.issuer AND module='' AND NOT blocked)
+    THEN RETURN NULL; END IF;
+    minute_start:=date_trunc('minute',clock_timestamp());
+    IF k.bucket=minute_start AND k.requests>=60 THEN RETURN '{"limited":true}'; END IF;
+    UPDATE umnia_management.module_keys SET bucket=minute_start,
+        requests=CASE WHEN bucket=minute_start THEN requests+1 ELSE 1 END WHERE workspace=ws;
+    RETURN jsonb_build_object('modules',coalesce((
+        SELECT jsonb_agg(jsonb_build_object('module_id',i.module_id,'status',i.status) ORDER BY i.module_id)
+        FROM public.module_installations i JOIN public.module_entitlements e USING(workspace_id,module_id,version)
+        WHERE i.workspace_id=ws AND i.status='active' AND umnia_management.module_allowed(ws,i.module_id)
+    ),'[]'::jsonb));
+END
+$read$;
+ALTER FUNCTION app.external_modules(uuid,text) OWNER TO umnia_management_exec;
+REVOKE ALL ON FUNCTION app.external_modules(uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.external_modules(uuid,text) TO umnia_business;
+
 -- Preserve historical SELECT for stock exclusivity and customer deposit
 -- totals. Serialize writes with pauses, including privileged writer routines.
 CREATE OR REPLACE FUNCTION umnia_management.check_write() RETURNS trigger
@@ -1063,6 +1143,9 @@ BEGIN
             AND (op='revoke_sessions' OR d.blocked=(op='resume_user'))) INTO accepted;
         IF accepted AND op IN ('suspend_user','revoke_sessions') THEN
             DELETE FROM public.sessions WHERE subject_id=dest;
+            IF op='suspend_user' THEN
+                DELETE FROM umnia_management.module_keys WHERE issuer=dest;
+            END IF;
         END IF;
     END IF;
 

@@ -3,17 +3,19 @@ import { ApiError, apiFetch, redirectToLogin } from '~/lib/api'
 import { formatRateAmount } from '~/lib/billingPeriod'
 
 useHead({ title: 'Langganan modul — UMNIA' })
-type Plan = { id: string, label: string, module: string, price: number, duration: number, unit: string, tier: string }
-type Quote = { previous?: string, credit?: number, carried?: number, applied?: number, remaining?: number, quote_until?: string, revision: string, amount: number, valid_from: string, valid_until: string, module: string, destination: string, code: string }
-type Receipt = Pick<Quote,'amount'|'valid_from'|'valid_until'|'module'|'destination'|'code'> & { reference: string, paid_at: string, replaced?: boolean, applied?: string, remaining?: string }
+type Line = { module:string, price:number, owned:boolean, amount:number }
+type Plan = { trial_days?:number, items?:string, id: string, label: string, module: string, price: number, duration: number, unit: string, tier: string }
+type Quote = { lines?:Line[], previous?: string, credit?: number, carried?: number, applied?: number, remaining?: number, quote_until?: string, revision: string, amount: number, valid_from: string, valid_until: string, module: string, destination: string, code: string }
+type Receipt = Pick<Quote,'lines'|'amount'|'valid_from'|'valid_until'|'module'|'destination'|'code'> & { reference: string, paid_at: string, replaced?: boolean, applied?: string, remaining?: string }
 type Catalog = {
   finance_credit?: number, plans: Plan[], more: boolean, vip: string,
   channels: { id: string, label: string, kind: string }[],
   discounts: { id: string, label: string, percent: number, module: string }[],
-  receipts: Receipt[], pending: { quote_until?: string, id: string, module: string, amount: number, reference: string, created_at: string, status: string }[],
+  receipts: Receipt[], pending: { lines?:Line[], quote_until?: string, id: string, module: string, amount: number, reference: string, created_at: string, status: string }[],
+  trials?: { module:string, valid_until:string }[]
   expiries: { module: string, valid_until: string }[]
 }
-const labels: Record<string,string> = { 'rental.basic':'Persewaan sederhana', 'finance.basic':'Keuangan sederhana', 'finance.advanced':'Keuangan Lengkap', 'inventory.basic':'Stok sederhana' }
+const labels: Record<string,string> = { 'bundle.basic':'Paket gabungan', 'rental.basic':'Persewaan sederhana', 'finance.basic':'Keuangan sederhana', 'finance.advanced':'Keuangan Lengkap', 'inventory.basic':'Stok sederhana' }
 const units: Record<string,string> = { day:'hari', week:'minggu', month:'bulan', year:'tahun' }
 const states: Record<string,string> = { pending:'Menunggu pemeriksaan', approved:'Disetujui', rejected:'Ditolak', cancelled:'Dibatalkan' }
 const money = (v: number) => formatRateAmount(String(v),'IDR')
@@ -46,6 +48,24 @@ const covered = computed(() => quote.value?.amount === 0 && Boolean(quote.value.
 const plan = computed(() => catalog.value?.plans.find(p => p.id === id.value))
 const discounts = computed(() => catalog.value?.discounts.filter(d => !d.module || d.module === plan.value?.module))
 let generation = 0
+const trial = ref<Plan>()
+const trials = computed(() => catalog.value?.plans.filter(p => p.trial_days && p.trial_days > 0) || [])
+async function startTrial() {
+  if (busy.value || !trial.value) return
+  const current = generation
+  busy.value = true
+  error.value = success.value = ''
+  try {
+    await apiFetch(session,api.value+'/trial',{method:'POST',body:{id:trial.value.id}})
+    if (current === generation) await load(1,'Masa coba dimulai. Buka Fitur dan aktifkan modul untuk menggunakannya.')
+  } catch (e) {
+    if (current === generation) {
+      trial.value = undefined
+      if (e instanceof ApiError && e.status === 409) error.value = 'Masa coba tidak tersedia lagi. Muat ulang untuk memeriksa akses Usaha.'
+      else handle(e)
+    }
+  } finally { if (current === generation) busy.value = false }
+}
 function clearQuote() {
   consent.value = false
   paper.value = undefined
@@ -57,6 +77,8 @@ function handle(e: unknown) {
   if (e instanceof ApiError && e.status === 403) {
     catalog.value = undefined
     error.value = 'Hanya Pemilik Usaha yang dapat melihat langganan.'
+  } else if (e instanceof ApiError && e.status === 409 && plan.value?.items) {
+    error.value = 'Paket tidak dapat ditagihkan. Periksa modul yang sudah dimiliki dan pengajuan yang masih menunggu. Muat ulang sebelum membayar.'
   } else if (e instanceof ApiError && e.status === 409) {
     error.value = 'Periksa riwayat. Jika bukti masih menunggu pemeriksaan, jangan bayar lagi. Jika tidak, periksa paket, promo, masa berlaku tagihan, dan nomor bukti.'
   } else error.value = 'Layanan langganan belum tersedia. Muat ulang dan periksa riwayat sebelum mengirim bukti lagi.'
@@ -64,6 +86,7 @@ function handle(e: unknown) {
 async function load(target = 1, notice = '') {
   const current = ++generation
   clearQuote()
+  trial.value = undefined
   success.value = notice
   vip.value = false
   id.value = channel.value = promo.value = voucher.value = ''
@@ -111,6 +134,7 @@ async function submit() {
   busy.value = true
   error.value = success.value = ''
   try {
+    trial.value = undefined
     if (!quote.value) {
       const { data } = await apiFetch<Quote>(session,api.value+'/quote',{method:'POST', body})
       if (current === generation) {
@@ -149,6 +173,24 @@ async function printDocument(receipt?: Receipt) {
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
     <template v-if="catalog">
       <p v-if="catalog.finance_credit" class="bill">Kredit langganan Keuangan <strong>{{ money(catalog.finance_credit) }}</strong>. Saldo ini otomatis mengurangi tagihan Keuangan berikutnya.</p>
+      <section v-if="trials.length || catalog.trials?.length" class="card">
+        <h2>Coba gratis</h2>
+        <p>Satu kali per Usaha untuk setiap modul, sebelum berlangganan. Setelah masa coba habis, akses berhenti tanpa tagihan otomatis.</p>
+        <p v-for="x in catalog.trials" :key="x.module"><strong>{{ labels[x.module] }}</strong> · Gratis hingga {{ date(x.valid_until) }}. <NuxtLink :to="base + '/modules'">Buka Fitur</NuxtLink></p>
+        <div v-for="p in trials" :key="p.id" class="bill">
+          <div class="heading">
+            <strong>{{ labels[p.module] }} · {{ p.label }} {{ p.tier }}</strong>
+            <button type="button" class="btn btn-secondary" :disabled="busy" @click="clearQuote(); trial=p">Coba {{ p.trial_days }} hari</button>
+          </div>
+          <template v-if="trial?.id === p.id">
+            <p role="status">Mulai {{ p.trial_days }} hari gratis untuk {{ name }} sekarang? Waktu mulai dihitung saat Anda mengonfirmasi.</p>
+            <div class="heading">
+              <button type="button" class="btn" :disabled="busy" @click="startTrial">Mulai masa coba</button>
+              <button type="button" class="btn btn-secondary" :disabled="busy" @click="trial=undefined">Batal</button>
+            </div>
+          </template>
+        </div>
+      </section>
       <section v-if="catalog.expiries.length" class="card">
         <h2>Masa aktif</h2>
         <p v-for="x in catalog.expiries" :key="x.module"><b>{{ labels[x.module] || x.module }}</b> · {{ expiry(x.valid_until) }} {{ date(x.valid_until) }}</p>
@@ -166,9 +208,10 @@ async function printDocument(receipt?: Receipt) {
             <label for="plan">Paket langganan</label>
             <select id="plan" v-model="id" required @change="promo = voucher = ''; clearQuote()">
               <option value="" disabled>Pilih modul dan masa sewa</option>
-              <option v-for="p in plans" :key="p.id" :value="p.id">{{ labels[p.module] || p.module }} · {{ p.label }} {{ p.tier }} · {{ money(p.price) }} / {{ p.duration }} {{ units[p.unit] }}</option>
+              <option v-for="p in plans" :key="p.id" :value="p.id">{{ labels[p.module] || p.module }} · {{ p.label }} {{ p.tier }} · {{ p.items ? 'maksimal ' : '' }}{{ money(p.price) }} / {{ p.duration }} {{ units[p.unit] }}</option>
             </select>
           </div>
+          <p v-if="plan?.items" class="hint">Hanya modul yang belum dimiliki yang ditagih. Periksa rincian sebelum membayar.</p>
           <div class="pair">
             <div class="field">
               <label for="method">Metode pembayaran</label>
@@ -192,7 +235,14 @@ async function printDocument(receipt?: Receipt) {
             <article class="bill" :class="{ printable: !paper }">
               <h3>Tagihan UMNIA · {{ name }}</h3>
               <p>{{ labels[quote.module] || quote.module }} · {{ quote.code }} · {{ plan.duration }} {{ units[plan.unit] }}</p>
-              <p>Harga {{ plan.tier ? "VIP " + plan.tier : "normal" }} {{ money(plan.price) }} · Potongan {{ money(plan.price - quote.amount - (quote.applied || 0)) }}</p>
+              <template v-if="quote.lines">
+                <div v-for="line in quote.lines" :key="line.module" class="heading">
+                  <span>{{ labels[line.module] }} · {{ line.owned ? 'Sudah dimiliki' : 'Modul baru' }}</span>
+                  <strong>{{ money(line.amount) }}</strong>
+                </div>
+                <p>Harga di atas sudah memperhitungkan potongan dan kredit yang berlaku.</p>
+              </template>
+              <p v-else>Harga {{ plan.tier ? "VIP " + plan.tier : "normal" }} {{ money(plan.price) }} · Potongan {{ money(plan.price - quote.amount - (quote.applied || 0)) }}</p>
               <template v-if="quote.previous || quote.applied">
                 <p v-if="quote.previous">Dari {{ labels[quote.previous] }} ke {{ labels[quote.module] }}. Edisi berubah segera setelah Admin menyetujui.</p>
                 <p v-if="quote.previous === 'finance.advanced'">Rincian jurnal disembunyikan sampai Keuangan Lengkap aktif lagi. Catatan buku kas tetap tersedia.</p>
@@ -227,12 +277,12 @@ async function printDocument(receipt?: Receipt) {
         <table v-else>
           <thead><tr><th>Modul</th><th>Diajukan</th><th>Nomor bukti</th><th>Jumlah</th><th>Status</th></tr></thead>
           <tbody><tr v-for="order in catalog.pending" :key="order.id">
-            <td data-label="Modul">{{ labels[order.module] || order.module }}</td>
+            <td data-label="Modul">{{ labels[order.module] || order.module }}<p v-for="line in order.lines" :key="line.module">{{ labels[line.module] }} · {{ money(line.amount) }}</p></td>
             <td data-label="Diajukan">{{ date(order.created_at) }}</td>
             <td data-label="Nomor bukti">{{ order.reference }}</td>
             <td data-label="Jumlah">{{ money(order.amount) }}</td>
             <td data-label="Status"><strong>{{ states[order.status] || 'Periksa dengan Admin' }}</strong>
-              <template v-if="order.status === 'pending' && order.module.startsWith('finance.')">
+              <template v-if="order.status === 'pending' && (order.module.startsWith('finance.') || order.lines)">
                 <p v-if="order.quote_until">Batas persetujuan {{ date(order.quote_until) }}</p>
                 <button class="btn btn-secondary" type="button" :disabled="busy" @click="cancel(order.id)">Batalkan pengajuan</button>
               </template>
@@ -247,9 +297,10 @@ async function printDocument(receipt?: Receipt) {
         <article v-for="r in catalog.receipts" :key="r.reference" class="bill" :class="{ printable: paper === r }">
           <h3>UMNIA · {{ name }} · {{ r.reference }}</h3>
           <p>{{ labels[r.module] || r.module }} · {{ r.code }} · {{ r.destination }}</p>
+          <p v-for="line in r.lines" :key="line.module">{{ labels[line.module] }} · {{ line.owned ? 'Sudah dimiliki' : money(line.amount) }}</p>
           <strong>Lunas {{ money(r.amount) }}</strong> · {{ date(r.paid_at) }}
           <p v-if="r.applied">Kredit terpakai {{ money(Number(r.applied)) }} · Sisa saat itu {{ money(Number(r.remaining)) }}</p>
-          <p v-if="r.replaced">Masa aktif sudah dialihkan ke edisi lain.</p>
+          <p v-if="r.replaced">Masa aktif Keuangan sudah dialihkan ke edisi lain.</p>
           <p v-else>Berlaku {{ date(r.valid_from) }} hingga {{ date(r.valid_until) }}.</p>
           <button type="button" class="btn btn-secondary" @click="printDocument(r)">Cetak bukti</button>
         </article>

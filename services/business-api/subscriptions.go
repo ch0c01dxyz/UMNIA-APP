@@ -68,7 +68,7 @@ func (s *server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payload, _ = json.Marshal(map[string]int{"page": page})
-	} else if r.Pattern == "POST /workspaces/{id}/subscriptions/cancel" {
+	} else if r.Pattern == "POST /workspaces/{id}/subscriptions/cancel" || r.Pattern == "POST /workspaces/{id}/subscriptions/trial" {
 		var input struct {
 			ID string `json:"id"`
 		}
@@ -77,6 +77,9 @@ func (s *server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		op = "cancel"
+		if strings.HasSuffix(r.Pattern, "/trial") {
+			op = "trial"
+		}
 		payload, _ = json.Marshal(input)
 	} else {
 		op = "quote"

@@ -118,6 +118,20 @@ CREATE TABLE IF NOT EXISTS umnia_management.offers (
     enabled boolean NOT NULL DEFAULT true, updated timestamptz NOT NULL DEFAULT now(),
     UNIQUE(kind,code)
 );
+ALTER TABLE umnia_management.offers ADD COLUMN IF NOT EXISTS trial_days integer NOT NULL DEFAULT 0
+    CHECK(trial_days BETWEEN 0 AND 3650 AND (trial_days=0 OR kind='plan'));
+ALTER TABLE umnia_management.offers ADD COLUMN IF NOT EXISTS items text NOT NULL DEFAULT ''
+    CHECK(items='' OR (kind='plan' AND module='bundle.basic' AND trial_days=0));
+-- A trial is access history, not a sale. Keep it after expiry or a change of owner.
+CREATE TABLE IF NOT EXISTS umnia_management.trials (
+    workspace uuid NOT NULL REFERENCES public.workspaces(id),
+    module text NOT NULL, subject uuid NOT NULL REFERENCES public.identity_subjects(id),
+    offer uuid NOT NULL REFERENCES umnia_management.offers(id),
+    valid_from timestamptz NOT NULL, valid_until timestamptz NOT NULL CHECK(valid_until>valid_from),
+    PRIMARY KEY(workspace,module)
+);
+REVOKE ALL ON umnia_management.trials FROM PUBLIC,umnia_management,umnia_business;
+GRANT SELECT,INSERT ON umnia_management.trials TO umnia_management_exec;
 CREATE TABLE IF NOT EXISTS umnia_management.members (
     subject uuid PRIMARY KEY REFERENCES public.identity_subjects(id),
     tier text NOT NULL, valid_until date NOT NULL, updated timestamptz NOT NULL DEFAULT now()
@@ -181,9 +195,21 @@ CREATE TABLE IF NOT EXISTS umnia_management.edition_credits (
 );
 REVOKE ALL ON umnia_management.edition_credits FROM PUBLIC,umnia_management,umnia_business;
 GRANT SELECT,INSERT ON umnia_management.edition_credits TO umnia_management_exec;
+-- One transfer and one unique receipt. Expand only the purchased lines for
+-- access, per-module sales and Finance credit. Keep the checkout snapshot immutable.
+CREATE OR REPLACE VIEW umnia_management.paid_periods WITH (security_invoker=true) AS
+    SELECT r.* FROM umnia_management.receipts r WHERE module<>'bundle.basic'
+    UNION ALL
+    SELECT r.id,r.subject,r.workspace,line.module,r.reference,line.amount,r.paid_at,
+           r.valid_from,r.valid_until,r.plan,r.promo,r.channel
+    FROM umnia_management.receipts r
+    CROSS JOIN LATERAL jsonb_to_recordset(r.plan->'lines') line(module text,amount bigint,owned boolean)
+    WHERE r.module='bundle.basic' AND NOT line.owned;
+REVOKE ALL ON umnia_management.paid_periods FROM PUBLIC,umnia_management,umnia_business;
+GRANT SELECT ON umnia_management.paid_periods TO umnia_management_exec;
 CREATE OR REPLACE VIEW umnia_management.open_periods WITH (security_invoker=true) AS
-    SELECT r.* FROM umnia_management.receipts r
-    WHERE NOT EXISTS(SELECT FROM umnia_management.edition_credits x WHERE x.original=r.id);
+    SELECT r.* FROM umnia_management.paid_periods r
+    WHERE r.module NOT IN ('finance.basic','finance.advanced') OR NOT EXISTS(SELECT FROM umnia_management.edition_credits x WHERE x.original=r.id);
 REVOKE ALL ON umnia_management.open_periods FROM PUBLIC,umnia_management,umnia_business;
 GRANT SELECT ON umnia_management.open_periods TO umnia_management_exec;
 
@@ -200,6 +226,8 @@ CREATE POLICY edition_update ON public.module_installations FOR UPDATE TO umnia_
 CREATE OR REPLACE FUNCTION umnia_management.current_access(ws uuid, app_id text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $access$
     SELECT NOT EXISTS(SELECT FROM public.module_entitlements WHERE workspace_id=ws AND module_id=app_id AND source='subscription')
+        OR EXISTS(SELECT FROM umnia_management.trials WHERE workspace=ws AND module=app_id
+                  AND valid_from<=statement_timestamp() AND valid_until>statement_timestamp())
         OR EXISTS(SELECT FROM umnia_management.open_periods WHERE workspace=ws AND module=app_id
                   AND valid_from<=statement_timestamp() AND valid_until>statement_timestamp())
 $access$;
@@ -209,7 +237,7 @@ REVOKE ALL ON FUNCTION umnia_management.current_access(uuid,text) FROM PUBLIC;
 CREATE OR REPLACE FUNCTION umnia_management.finance_credit(ws uuid) RETURNS bigint
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $credit$
     SELECT coalesce(sum((plan->>'credit')::bigint-(plan->>'applied')::bigint),0)::bigint
-    FROM umnia_management.receipts WHERE workspace=ws AND module IN ('finance.basic','finance.advanced')
+    FROM umnia_management.paid_periods WHERE workspace=ws AND module IN ('finance.basic','finance.advanced')
 $credit$;
 REVOKE ALL ON FUNCTION umnia_management.finance_credit(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION umnia_management.finance_credit(uuid) TO umnia_management_exec;
@@ -229,6 +257,10 @@ DECLARE
     carried bigint:=0;
     applied bigint:=0;
     breakdown jsonb:='{}';
+    lines jsonb:='[]';
+    part record;
+    owned boolean;
+    line_due bigint;
     old_ids uuid[];
     period_end timestamptz;
     approved boolean:=false;
@@ -254,11 +286,11 @@ BEGIN
             -- Renewals start at the previous expiry. Group the full paid chain before filtering.
             WITH active AS (
                 SELECT r.subject,r.workspace,r.module,max(r.valid_until) AS expires
-                FROM umnia_management.receipts r
+                FROM umnia_management.paid_periods r
                 WHERE r.paid_at<=cutoff AND r.valid_until>cutoff
-                    AND NOT EXISTS(SELECT FROM umnia_management.edition_credits x
+                    AND (r.module NOT IN ('finance.basic','finance.advanced') OR NOT EXISTS(SELECT FROM umnia_management.edition_credits x
                         JOIN umnia_management.receipts n ON n.id=x.replacement
-                        WHERE x.original=r.id AND n.paid_at<=cutoff)
+                        WHERE x.original=r.id AND n.paid_at<=cutoff))
                 GROUP BY r.subject,r.workspace,r.module
                 HAVING min(r.valid_from)<=cutoff
             ), due_soon AS (
@@ -270,7 +302,7 @@ BEGIN
                 ORDER BY a.expires,a.workspace,a.module,a.subject LIMIT 11 OFFSET offset_rows
             ), sales AS (
                 SELECT module,count(*) AS purchases,sum(amount) AS total
-                FROM umnia_management.receipts
+                FROM umnia_management.paid_periods
                 WHERE paid_at BETWEEN (cutoff::date-((payload->>'days')::int-1))::timestamptz AND cutoff AND amount>0
                 GROUP BY module ORDER BY purchases DESC,total DESC,module LIMIT 10
             )
@@ -284,9 +316,9 @@ BEGIN
             INTO results FROM customers;
             RETURN results;
         END IF;
-        SELECT jsonb_agg(to_jsonb(x) ORDER BY x.paid_at DESC,x.id) INTO results FROM (
+        SELECT jsonb_agg((to_jsonb(x)-CASE WHEN x.lines IS NULL THEN 'lines' ELSE '' END) ORDER BY x.paid_at DESC,x.id) INTO results FROM (
             SELECT r.id,r.reference,r.amount,r.module,r.paid_at,r.valid_until,w.name AS label,
-                r.plan->>'code' AS code,r.channel->>'label' AS destination,r.promo->>'code' AS promo
+                r.plan->>'code' AS code,r.plan->>'lines' AS lines,r.channel->>'label' AS destination,r.promo->>'code' AS promo
             FROM umnia_management.receipts r JOIN public.workspaces w ON w.id=r.workspace
             WHERE r.paid_at BETWEEN (cutoff::date-((payload->>'days')::int-1))::timestamptz AND cutoff
             ORDER BY r.paid_at DESC,r.id LIMIT 11 OFFSET offset_rows
@@ -294,14 +326,14 @@ BEGIN
         RETURN jsonb_build_object('records',coalesce(results,'[]')-10,'more',coalesce(jsonb_array_length(results)>10,false));
     END IF;
     IF jsonb_typeof(payload) IS DISTINCT FROM 'object' OR offset_rows NOT BETWEEN 0 AND 9999990
-        OR payload - ARRAY['kind','code','label','module','tier','price','duration','unit','percent','starts','ends','quota',
+        OR payload - ARRAY['kind','code','label','module','tier','price','duration','unit','trial_days','items','percent','starts','ends','quota',
             'destination','key_ref','webhook','callback','workspace','id','promo','channel','reference','amount','page','updated','revision','description','edition','release','decision'] <> '{}'
     THEN RAISE EXCEPTION 'invalid fields'; END IF;
     IF op='store' THEN
         IF payload->>'kind'='orders' THEN
-            SELECT jsonb_agg(to_jsonb(x) ORDER BY x.updated,x.id) INTO results FROM (
+            SELECT jsonb_agg((to_jsonb(x)-CASE WHEN x.lines IS NULL THEN 'lines' ELSE '' END) ORDER BY x.updated,x.id) INTO results FROM (
                 SELECT r.id,r.workspace,w.name AS label,r.module,plan.code,r.reference,(r.payment->>'amount')::bigint AS amount,
-                    channel.label AS destination,r.payment->>'previous' AS previous,r.payment->>'credit' AS credit,
+                    channel.label AS destination,r.payment->>'lines' AS lines,r.payment->>'previous' AS previous,r.payment->>'credit' AS credit,
                     r.payment->>'applied' AS applied,r.payment->>'remaining' AS remaining,r.payment->>'quote_until' AS quote_until,
                     r.created_at AS updated,r.payment->>'revision' AS revision
                 FROM umnia_management.subscription_orders r
@@ -318,8 +350,8 @@ BEGIN
                 FROM public.module_registry ORDER BY registered_at DESC,module_id LIMIT 11 OFFSET offset_rows
             ) x;
         ELSIF payload->>'kind'='receipts' THEN
-            SELECT jsonb_agg(to_jsonb(x)) INTO results FROM (
-                SELECT r.reference,r.amount,r.module,r.paid_at,r.valid_until,w.name AS label,r.plan->>'code' AS code,
+            SELECT jsonb_agg(to_jsonb(x)-CASE WHEN x.lines IS NULL THEN 'lines' ELSE '' END) INTO results FROM (
+                SELECT r.reference,r.amount,r.module,r.paid_at,r.valid_until,w.name AS label,r.plan->>'code' AS code,r.plan->>'lines' AS lines,
                     r.channel->>'label' AS destination,r.promo->>'code' AS promo
                 FROM umnia_management.receipts r JOIN public.workspaces w ON w.id=r.workspace
                 WHERE r.subject=subject_id ORDER BY r.paid_at DESC,r.id LIMIT 11 OFFSET offset_rows
@@ -329,7 +361,8 @@ BEGIN
                 SELECT id,name AS label FROM public.workspaces WHERE owner_subject_id=subject_id ORDER BY name,id LIMIT 11 OFFSET offset_rows
             ) x;
         ELSE
-            SELECT jsonb_agg(to_jsonb(x)) INTO results FROM (
+            SELECT jsonb_agg(to_jsonb(x)-CASE WHEN x.trial_days=0 THEN 'trial_days' ELSE '' END
+                -CASE WHEN x.items='' THEN 'items' ELSE '' END) INTO results FROM (
                 SELECT a.*, (SELECT count(*) FROM umnia_management.receipts WHERE promo->>'id'=a.id::text) AS used
                 FROM umnia_management.offers a WHERE a.kind=payload->>'kind'
                 ORDER BY code LIMIT 11 OFFSET offset_rows
@@ -351,7 +384,7 @@ BEGIN
             WHERE id=item_id;
         -- A stale quote or duplicate receipt rolls back the status change too.
         IF payload->>'decision'='approve' THEN
-            IF umnia_management.commerce('pay',purchase.payment-'credit'-'previous'-'applied'-'remaining'-'quote_until',subject_id,rid,explanation) IS DISTINCT FROM '{"ok":true}'::jsonb
+            IF umnia_management.commerce('pay',purchase.payment-'lines'-'credit'-'previous'-'applied'-'remaining'-'quote_until',subject_id,rid,explanation) IS DISTINCT FROM '{"ok":true}'::jsonb
             THEN RAISE EXCEPTION 'payment no longer valid'; END IF;
         END IF;
     ELSIF op='register_module' THEN
@@ -375,15 +408,24 @@ BEGIN
             'security','{"risk_class":"high","needs_approval_for_mutations":true}'::jsonb,
             'backup','{"scope":"workspace","tables":[]}'::jsonb));
     ELSIF op='create_offer' THEN
-        INSERT INTO umnia_management.offers(kind,code,label,module,tier,price,duration,unit,percent,starts,ends,quota,destination,key_ref,webhook,callback)
+        INSERT INTO umnia_management.offers(kind,code,label,module,tier,price,duration,unit,trial_days,items,percent,starts,ends,quota,destination,key_ref,webhook,callback)
         VALUES(payload->>'kind',payload->>'code',btrim(payload->>'label'),coalesce(payload->>'module',''),
           coalesce(payload->>'tier',''),coalesce((payload->>'price')::bigint,0),coalesce((payload->>'duration')::int,0),
-          coalesce(payload->>'unit',''),coalesce((payload->>'percent')::int,0),(payload->>'starts')::date,
+          coalesce(payload->>'unit',''),coalesce((payload->>'trial_days')::int,0),coalesce(payload->>'items',''),coalesce((payload->>'percent')::int,0),(payload->>'starts')::date,
           (payload->>'ends')::date,coalesce((payload->>'quota')::int,0),coalesce(payload->>'destination',''),
           coalesce(payload->>'key_ref',''),coalesce(payload->>'webhook',''),coalesce(payload->>'callback',''))
         RETURNING * INTO o;
-        IF o.module<>'' AND o.module NOT IN ('rental.basic','finance.basic','inventory.basic','finance.advanced')
-          OR o.kind='plan' AND (o.module='' OR NOT payload?'price' OR o.duration<1 OR o.unit='' OR
+        IF o.module='bundle.basic' THEN
+            IF o.kind<>'plan' OR jsonb_typeof(o.items::jsonb)<>'object'
+                OR (SELECT count(*) FROM jsonb_each(o.items::jsonb)) NOT BETWEEN 2 AND 3
+                OR o.items::jsonb ?& ARRAY['finance.basic','finance.advanced']
+                OR EXISTS(SELECT FROM jsonb_each_text(o.items::jsonb)
+                    WHERE key NOT IN ('inventory.basic','rental.basic','finance.basic','finance.advanced')
+                      OR value IS NULL OR value !~ '^[1-9][0-9]{0,11}$')
+                OR (SELECT sum(value::bigint) FROM jsonb_each_text(o.items::jsonb))<>o.price
+            THEN RAISE EXCEPTION 'invalid bundle'; END IF;
+        ELSIF o.module<>'' AND o.module NOT IN ('rental.basic','finance.basic','inventory.basic','finance.advanced') THEN RAISE EXCEPTION 'invalid module'; END IF;
+        IF o.kind='plan' AND (o.module='' OR NOT payload?'price' OR o.duration<1 OR o.unit='' OR
              o.duration * (CASE o.unit WHEN 'year' THEN 365 WHEN 'month' THEN 31 WHEN 'week' THEN 7 ELSE 1 END) > 3660
              OR o.tier<>'' AND NOT EXISTS(SELECT FROM umnia_management.offers WHERE kind='level' AND code=o.tier AND enabled))
           OR o.kind IN ('discount','voucher') AND (o.percent<1 OR o.starts IS NULL OR o.ends IS NULL OR o.ends<o.starts OR o.kind='voucher' AND o.quota<1)
@@ -411,13 +453,20 @@ BEGIN
         END IF;
         INSERT INTO umnia_management.vip_changes(request_id,subject,previous,assigned)
             VALUES (rid,subject_id,old_vip,(SELECT to_jsonb(m) FROM umnia_management.members m WHERE subject=subject_id));
-    ELSIF op IN ('quote','pay') THEN
+    ELSIF op IN ('quote','pay','trial') THEN
         PERFORM FROM public.workspaces WHERE id=ws AND owner_subject_id=subject_id FOR UPDATE;
         IF NOT FOUND THEN RETURN '{"ok":false}'; END IF;
         SELECT m.tier INTO tier_code FROM umnia_management.members m JOIN umnia_management.offers l
             ON l.kind='level' AND l.code=m.tier AND l.enabled WHERE m.subject=subject_id AND m.valid_until>=current_date;
         SELECT * INTO o FROM umnia_management.offers WHERE kind='plan' AND enabled AND id=item_id;
         IF NOT FOUND OR o.tier<>'' AND o.tier IS DISTINCT FROM tier_code THEN RETURN '{"ok":false}'; END IF;
+        -- Do not let a second order, a manual payment or a trial race a
+        -- pending bundle. Approval marks its own order approved before repricing.
+        IF EXISTS(SELECT FROM umnia_management.subscription_orders s
+            CROSS JOIN LATERAL jsonb_to_recordset(s.payment->'lines') x(module text,owned boolean)
+            WHERE s.workspace=ws AND s.status='pending' AND NOT x.owned
+              AND (x.module=o.module OR x.module LIKE 'finance.%' AND o.module LIKE 'finance.%'))
+        THEN RETURN '{"ok":false}'; END IF;
         IF o.module IN ('finance.basic','finance.advanced') THEN
             SELECT i.module_id INTO previous FROM public.module_installations i
               WHERE i.workspace_id=ws AND i.status='active' AND i.module_id IN ('finance.basic','finance.advanced')
@@ -426,6 +475,8 @@ BEGIN
                        AND (version<>'0.1.0' OR previous IS NOT NULL AND status='active'))
                OR EXISTS(SELECT FROM umnia_management.subscription_orders WHERE workspace=ws AND status='pending'
                        AND module IN ('finance.basic','finance.advanced'))
+               OR EXISTS(SELECT FROM umnia_management.trials WHERE workspace=ws AND module<>o.module
+                       AND module IN ('finance.basic','finance.advanced') AND valid_until>now())
                OR EXISTS(SELECT FROM umnia_management.open_periods WHERE workspace=ws AND module<>o.module
                        AND module IN ('finance.basic','finance.advanced') AND valid_until>now()
                        AND module IS DISTINCT FROM previous)
@@ -442,6 +493,19 @@ BEGIN
             THEN RETURN '{"ok":false}'; END IF;
         SELECT source INTO origin FROM public.module_entitlements WHERE workspace_id=ws AND module_id=o.module;
         IF origin IS NOT NULL AND origin<>'subscription' THEN RETURN '{"ok":false}'; END IF;
+        IF op='trial' THEN
+            IF o.trial_days=0 OR origin IS NOT NULL OR previous IS NOT NULL
+                OR EXISTS(SELECT FROM public.module_installations WHERE workspace_id=ws AND module_id=o.module)
+                OR NOT app.has_permission(ws,subject_id,'manage_modules')
+                OR EXISTS(SELECT FROM umnia_management.paid_periods WHERE workspace=ws AND module=o.module)
+                OR EXISTS(SELECT FROM umnia_management.subscription_orders WHERE workspace=ws AND module=o.module AND status='pending')
+            THEN RETURN '{"ok":false}'; END IF;
+            INSERT INTO umnia_management.trials(workspace,module,subject,offer,valid_from,valid_until)
+                VALUES(ws,o.module,subject_id,o.id,now(),now()+make_interval(days=>o.trial_days));
+            INSERT INTO public.module_entitlements(workspace_id,module_id,version,granted_by,source,reason)
+                VALUES(ws,o.module,'0.1.0','trial:'||subject_id,'subscription','Owner started a free trial');
+            RETURN '{"status":"started"}';
+        END IF;
         SELECT * INTO ch FROM umnia_management.offers WHERE kind IN ('bank','qris') AND enabled AND id=(payload->>'channel')::uuid;
         IF NOT FOUND THEN RETURN '{"ok":false}'; END IF;
         IF payload?'promo' THEN
@@ -450,73 +514,123 @@ BEGIN
             IF NOT FOUND OR p.kind='voucher' AND (SELECT count(*) FROM umnia_management.receipts WHERE promo->>'id'=p.id::text)>=p.quota
                 THEN RETURN '{"ok":false}'; END IF;
         END IF;
-        due:=round(o.price*(100-coalesce(p.percent,0))/100.0);
-        SELECT max(valid_until) INTO period_end FROM umnia_management.open_periods WHERE workspace=ws AND module=o.module;
-        start_at:=greatest(now(),period_end);
-        revision:=md5(jsonb_build_array(ws,subject_id,o.id,ch.id,p.id,period_end AT TIME ZONE 'UTC')::text);
-        IF o.module IN ('finance.basic','finance.advanced') THEN
-            carried:=umnia_management.finance_credit(ws);
-            IF previous IS NOT NULL THEN
-                -- Only an owner order can replace an active edition. At review
-                -- re-use its pricing instant, never a client-supplied credit.
-                IF op='pay' THEN
-                    SELECT EXISTS(SELECT FROM umnia_management.subscription_orders
-                        WHERE workspace=ws AND decision_id=rid AND status='approved' AND subject=subject_id
-                          AND payment->>'revision'=payload->>'revision' AND payment->>'previous'=previous) INTO approved;
-                    IF NOT approved THEN RETURN '{"ok":false}'; END IF;
-                END IF;
-                IF NOT EXISTS (SELECT FROM public.module_entitlements WHERE workspace_id=ws AND module_id=previous
-                       AND version='0.1.0' AND source='subscription')
-                    OR period_end>now() OR NOT app.is_member(ws,subject_id)
-                    OR NOT app.has_permission(ws,subject_id,'manage_modules')
-                    OR EXISTS (SELECT FROM public.module_installations i JOIN public.module_registry m USING(module_id,version)
-                        CROSS JOIN LATERAL jsonb_array_elements(m.manifest->'requires') req
-                        JOIN public.module_registry old ON old.module_id=previous AND old.version='0.1.0'
-                        JOIN public.module_registry next ON next.module_id=o.module AND next.version='0.1.0'
-                        WHERE i.workspace_id=ws AND i.status='active' AND i.module_id<>previous
-                          AND NOT coalesce((req->>'optional')::boolean,false)
-                          AND old.manifest->'provides' ? (req->>'capability')
-                          AND NOT next.manifest->'provides' ? (req->>'capability'))
+        IF o.module='bundle.basic' THEN
+            -- Reprice under the same workspace lock at preview, checkout and approval.
+            due:=0;
+            FOR part IN SELECT key AS module,value::bigint AS price FROM jsonb_each_text(o.items::jsonb) ORDER BY key LOOP
+                SELECT EXISTS(SELECT FROM public.module_entitlements e WHERE e.workspace_id=ws AND e.module_id=part.module
+                    AND (e.source<>'subscription' OR umnia_management.current_access(ws,part.module)))
+                    INTO owned;
+                IF NOT owned AND (
+                    EXISTS(SELECT FROM umnia_management.controls WHERE target=ws AND module=part.module AND blocked)
+                    OR EXISTS(SELECT FROM umnia_management.open_periods WHERE workspace=ws AND module=part.module AND valid_until>now())
+                    OR EXISTS(SELECT FROM umnia_management.subscription_orders WHERE workspace=ws AND status='pending'
+                        AND (module=part.module OR module LIKE 'finance.%' AND part.module LIKE 'finance.%'))
+                    OR EXISTS(SELECT FROM public.module_entitlements e WHERE e.workspace_id=ws AND e.module_id=part.module AND e.version<>'0.1.0')
+                    OR NOT EXISTS(SELECT FROM public.module_registry WHERE module_id=part.module AND version='0.1.0')
+                    OR EXISTS(SELECT FROM public.module_registry r JOIN public.module_installations i
+                        ON i.workspace_id=ws AND i.status='active' AND i.module_id<>part.module
+                        JOIN public.module_registry alt ON (alt.module_id,alt.version)=(i.module_id,i.version)
+                        WHERE r.module_id=part.module AND r.version='0.1.0' AND
+                         (r.manifest->'conflicts' ? i.module_id OR alt.manifest->'conflicts' ? part.module
+                          OR r.manifest->>'exclusive_group'=alt.manifest->>'exclusive_group'))
+                    OR part.module LIKE 'finance.%' AND EXISTS(SELECT FROM public.module_entitlements e
+                       WHERE e.workspace_id=ws AND e.module_id<>part.module AND e.module_id LIKE 'finance.%'
+                         AND umnia_management.current_access(ws,e.module_id)))
                 THEN RETURN '{"ok":false}'; END IF;
-                -- The first eight revision digits bind the quote to a server second.
-                IF payload?'revision' THEN
-                    IF payload->>'revision' !~ '^[0-9a-f]{32}$' THEN RETURN '{"ok":false}'; END IF;
-                    priced_at:=to_timestamp(('x'||left(payload->>'revision',8))::bit(32)::bigint);
-                    IF priced_at>now() OR priced_at<now()-interval '15 minutes'
+                line_due:=CASE WHEN owned THEN 0 ELSE round(part.price*(100-coalesce(p.percent,0))/100.0) END;
+                IF NOT owned AND part.module LIKE 'finance.%' THEN
+                    carried:=umnia_management.finance_credit(ws);
+                    applied:=least(line_due,carried);
+                    line_due:=line_due-applied;
+                    IF applied>0 THEN
+                        breakdown:=jsonb_build_object('credit',0,'carried',carried,'applied',applied,'remaining',carried-applied);
+                    END IF;
+                END IF;
+                due:=due+line_due;
+                lines:=lines||jsonb_build_object('module',part.module,'version','0.1.0','price',part.price,'owned',owned,'amount',line_due);
+            END LOOP;
+            IF NOT lines @> '[{"owned":false}]' THEN RETURN '{"ok":false}'; END IF;
+            start_at:=now();
+            revision:=md5(jsonb_build_array(ws,subject_id,o.id,ch.id,p.id,lines,breakdown)::text);
+        ELSE
+            due:=round(o.price*(100-coalesce(p.percent,0))/100.0);
+            SELECT max(valid_until) INTO period_end FROM umnia_management.open_periods WHERE workspace=ws AND module=o.module;
+            period_end:=greatest(period_end,(SELECT valid_until FROM umnia_management.trials WHERE workspace=ws AND module=o.module));
+            start_at:=greatest(now(),period_end);
+            revision:=md5(jsonb_build_array(ws,subject_id,o.id,ch.id,p.id,period_end AT TIME ZONE 'UTC')::text);
+            IF o.module IN ('finance.basic','finance.advanced') THEN
+                carried:=umnia_management.finance_credit(ws);
+                IF previous IS NOT NULL THEN
+                    -- Only an owner order can replace an active edition. At review
+                    -- re-use its pricing instant, never a client-supplied credit.
+                    IF op='pay' THEN
+                        SELECT EXISTS(SELECT FROM umnia_management.subscription_orders
+                            WHERE workspace=ws AND decision_id=rid AND status='approved' AND subject=subject_id
+                              AND payment->>'revision'=payload->>'revision' AND payment->>'previous'=previous) INTO approved;
+                        IF NOT approved THEN RETURN '{"ok":false}'; END IF;
+                    END IF;
+                    IF NOT EXISTS (SELECT FROM public.module_entitlements WHERE workspace_id=ws AND module_id=previous
+                           AND version='0.1.0' AND source='subscription')
+                        OR period_end>now() OR NOT app.is_member(ws,subject_id)
+                        OR NOT app.has_permission(ws,subject_id,'manage_modules')
+                        OR EXISTS (SELECT FROM public.module_installations i JOIN public.module_registry m USING(module_id,version)
+                            CROSS JOIN LATERAL jsonb_array_elements(m.manifest->'requires') req
+                            JOIN public.module_registry old ON old.module_id=previous AND old.version='0.1.0'
+                            JOIN public.module_registry next ON next.module_id=o.module AND next.version='0.1.0'
+                            WHERE i.workspace_id=ws AND i.status='active' AND i.module_id<>previous
+                              AND NOT coalesce((req->>'optional')::boolean,false)
+                              AND old.manifest->'provides' ? (req->>'capability')
+                              AND NOT next.manifest->'provides' ? (req->>'capability'))
                     THEN RETURN '{"ok":false}'; END IF;
-                ELSE priced_at:=date_trunc('second',now());
+                    -- The first eight revision digits bind the quote to a server second.
+                    IF payload?'revision' THEN
+                        IF payload->>'revision' !~ '^[0-9a-f]{32}$' THEN RETURN '{"ok":false}'; END IF;
+                        priced_at:=to_timestamp(('x'||left(payload->>'revision',8))::bit(32)::bigint);
+                        IF priced_at>now() OR priced_at<now()-interval '15 minutes'
+                        THEN RETURN '{"ok":false}'; END IF;
+                    ELSE priced_at:=date_trunc('second',now());
+                    END IF;
+                    SELECT array_agg(id ORDER BY id),coalesce(round(sum(
+                        (amount+coalesce((plan->>'applied')::bigint,0))::numeric *
+                        extract(epoch FROM valid_until-greatest(priced_at,valid_from)) /
+                        extract(epoch FROM valid_until-valid_from))),0),min(valid_until)
+                    INTO old_ids,credit,first_expiry FROM umnia_management.open_periods
+                    WHERE workspace=ws AND module=previous AND valid_until>priced_at;
+                    IF EXISTS (SELECT FROM umnia_management.open_periods
+                        WHERE id=ANY(old_ids) AND (valid_until<=now() OR paid_at>=priced_at+interval '1 second'))
+                    THEN RETURN '{"ok":false}'; END IF;
+                    revision:=to_hex(extract(epoch FROM priced_at)::bigint)||
+                        left(md5(jsonb_build_array(revision,previous,old_ids,credit,carried,due,priced_at)::text),24);
+                ELSIF carried>0 THEN
+                    revision:=md5(jsonb_build_array(revision,carried,due)::text);
                 END IF;
-                SELECT array_agg(id ORDER BY id),coalesce(round(sum(
-                    (amount+coalesce((plan->>'applied')::bigint,0))::numeric *
-                    extract(epoch FROM valid_until-greatest(priced_at,valid_from)) /
-                    extract(epoch FROM valid_until-valid_from))),0),min(valid_until)
-                INTO old_ids,credit,first_expiry FROM umnia_management.open_periods
-                WHERE workspace=ws AND module=previous AND valid_until>priced_at;
-                IF EXISTS (SELECT FROM umnia_management.open_periods
-                    WHERE id=ANY(old_ids) AND (valid_until<=now() OR paid_at>=priced_at+interval '1 second'))
-                THEN RETURN '{"ok":false}'; END IF;
-                revision:=to_hex(extract(epoch FROM priced_at)::bigint)||
-                    left(md5(jsonb_build_array(revision,previous,old_ids,credit,carried,due,priced_at)::text),24);
-            ELSIF carried>0 THEN
-                revision:=md5(jsonb_build_array(revision,carried,due)::text);
-            END IF;
-            IF previous IS NOT NULL OR carried>0 THEN
-                applied:=least(due,credit+carried);
-                breakdown:=jsonb_strip_nulls(jsonb_build_object('previous',previous,'credit',credit,
-                    'carried',carried,'applied',applied,'remaining',carried+credit-applied,
-                    'quote_until',CASE WHEN previous IS NOT NULL THEN least(first_expiry,priced_at+interval '15 minutes') END));
-                due:=due-applied;
+                IF previous IS NOT NULL OR carried>0 THEN
+                    applied:=least(due,credit+carried);
+                    breakdown:=jsonb_strip_nulls(jsonb_build_object('previous',previous,'credit',credit,
+                        'carried',carried,'applied',applied,'remaining',carried+credit-applied,
+                        'quote_until',CASE WHEN previous IS NOT NULL THEN least(first_expiry,priced_at+interval '15 minutes') END));
+                    due:=due-applied;
+                END IF;
             END IF;
         END IF;
         end_at:=start_at+(o.duration::text||' '||o.unit)::interval;
         IF EXISTS (SELECT FROM umnia_management.subscription_orders WHERE workspace=ws AND module=o.module AND status='pending')
             THEN RETURN '{"ok":false}'; END IF;
         IF op='quote' THEN
+            IF o.module='bundle.basic' THEN breakdown:=breakdown||jsonb_build_object('lines',lines::text); END IF;
             RETURN jsonb_build_object('records',jsonb_build_array(jsonb_build_object(
                 'revision',revision,'amount',due,'valid_from',start_at,'valid_until',end_at,'module',o.module)||breakdown));
         END IF;
         IF revision IS DISTINCT FROM payload->>'revision' OR due IS DISTINCT FROM (payload->>'amount')::bigint THEN RETURN '{"ok":false}'; END IF;
-        IF origin IS NULL THEN
+        IF o.module='bundle.basic' THEN
+            breakdown:=breakdown||jsonb_build_object('lines',lines);
+            INSERT INTO public.module_entitlements(workspace_id,module_id,version,granted_by,source,reason)
+                SELECT ws,x.module,'0.1.0','admin:'||rid,'subscription',explanation
+                FROM jsonb_to_recordset(lines) x(module text,owned boolean)
+                WHERE NOT x.owned AND NOT EXISTS(SELECT FROM public.module_entitlements e
+                    WHERE e.workspace_id=ws AND e.module_id=x.module);
+        ELSIF origin IS NULL THEN
             INSERT INTO public.module_entitlements(workspace_id,module_id,version,granted_by,source,reason)
                 VALUES(ws,o.module,'0.1.0','admin:'||rid,'subscription',explanation);
         END IF;
@@ -562,12 +676,16 @@ BEGIN
         OR EXISTS (SELECT FROM umnia_management.controls WHERE target=uid AND module='' AND blocked)
         OR jsonb_typeof(payload) IS DISTINCT FROM 'object'
     THEN RETURN '{"ok":false}'; END IF;
+    IF op='trial' THEN
+        IF payload-'id'<>'{}' OR payload->>'id' IS NULL THEN RETURN '{"ok":false}'; END IF;
+        RETURN umnia_management.commerce('trial',payload||jsonb_build_object('workspace',ws),uid,NULL,'');
+    END IF;
     IF op='cancel' THEN
         IF payload-'id'<>'{}' THEN RETURN '{"ok":false}'; END IF;
         PERFORM pg_advisory_xact_lock(810041228);
         UPDATE umnia_management.subscription_orders SET status='cancelled'
           WHERE id=(payload->>'id')::uuid AND subject=uid AND workspace=ws AND status='pending'
-            AND module IN ('finance.basic','finance.advanced');
+            AND module IN ('finance.basic','finance.advanced','bundle.basic');
         IF NOT FOUND THEN RETURN '{"ok":false}'; END IF;
         RETURN '{"status":"cancelled"}';
     END IF;
@@ -577,26 +695,44 @@ BEGIN
         SELECT m.tier INTO tier_code FROM umnia_management.members m JOIN umnia_management.offers l
             ON l.kind='level' AND l.code=m.tier AND l.enabled WHERE m.subject=uid AND m.valid_until>=current_date;
         SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.module,x.id),'[]') INTO plans FROM (
-            SELECT o.id,o.label,o.module,o.price,o.duration,o.unit,o.tier FROM umnia_management.offers o
+            SELECT o.id,o.label,o.module,o.price,o.duration,o.unit,o.tier,o.items,
+                CASE WHEN o.trial_days>0 AND app.has_permission(ws,uid,'manage_modules')
+                  AND NOT EXISTS(SELECT FROM public.module_entitlements e WHERE e.workspace_id=ws AND e.module_id=o.module)
+                  AND NOT EXISTS(SELECT FROM public.module_installations i WHERE i.workspace_id=ws AND
+                      (i.module_id=o.module OR o.module LIKE 'finance.%' AND i.module_id LIKE 'finance.%' AND i.status='active'))
+                  AND NOT EXISTS(SELECT FROM umnia_management.trials t WHERE t.workspace=ws
+                      AND o.module LIKE 'finance.%' AND t.module LIKE 'finance.%' AND t.valid_until>now())
+                  AND NOT EXISTS(SELECT FROM umnia_management.open_periods r WHERE r.workspace=ws
+                      AND o.module LIKE 'finance.%' AND r.module LIKE 'finance.%' AND r.valid_until>now())
+                  AND NOT EXISTS(SELECT FROM umnia_management.trials t WHERE t.workspace=ws AND t.module=o.module)
+                  AND NOT EXISTS(SELECT FROM umnia_management.paid_periods r WHERE r.workspace=ws AND r.module=o.module)
+                  AND NOT EXISTS(SELECT FROM umnia_management.subscription_orders s WHERE s.workspace=ws AND s.status='pending'
+                      AND (s.module=o.module OR s.module LIKE 'finance.%' AND o.module LIKE 'finance.%'
+                        OR EXISTS(SELECT FROM jsonb_to_recordset(s.payment->'lines') x(module text,owned boolean)
+                          WHERE NOT x.owned AND (x.module=o.module OR x.module LIKE 'finance.%' AND o.module LIKE 'finance.%'))))
+                  THEN o.trial_days ELSE 0 END AS trial_days
+            FROM umnia_management.offers o
             WHERE o.kind='plan' AND o.enabled AND (o.tier='' OR o.tier=tier_code)
                 AND NOT EXISTS (SELECT FROM public.module_entitlements e WHERE e.workspace_id=ws AND e.module_id=o.module AND e.source<>'subscription')
                 AND NOT EXISTS (SELECT FROM umnia_management.controls c WHERE c.target=ws AND c.module=o.module AND c.blocked)
             ORDER BY o.module,o.id LIMIT 11 OFFSET skip_rows
         ) x;
         SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.paid_at DESC,x.reference),'[]') INTO history FROM (
-            SELECT r.reference,r.amount,r.module,r.paid_at,r.valid_from,r.valid_until,
+            SELECT r.reference,r.amount,r.module,r.paid_at,r.valid_from,r.valid_until,r.plan->'lines' AS lines,
                 r.plan->>'previous' AS previous,r.plan->>'applied' AS applied,r.plan->>'remaining' AS remaining,
                 EXISTS(SELECT FROM umnia_management.edition_credits x WHERE x.original=r.id) AS replaced,r.plan->>'code' AS code,
                 r.channel->>'label' AS destination FROM umnia_management.receipts r
             WHERE r.workspace=ws AND r.subject=uid ORDER BY r.paid_at DESC,r.reference LIMIT 11 OFFSET skip_rows
         ) x;
         SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id),'[]') INTO orders FROM (
-            SELECT id,module,(r.payment->>'amount')::bigint AS amount,reference,created_at,status,r.payment->>'quote_until' AS quote_until
+            SELECT id,module,(r.payment->>'amount')::bigint AS amount,reference,created_at,status,r.payment->>'quote_until' AS quote_until,r.payment->'lines' AS lines
             FROM umnia_management.subscription_orders r WHERE workspace=ws AND subject=uid
             ORDER BY created_at DESC,id LIMIT 11 OFFSET skip_rows
         ) x;
         RETURN jsonb_build_object('finance_credit',umnia_management.finance_credit(ws),'vip',coalesce(tier_code,''),'plans',plans-10,'receipts',history-10,'pending',orders-10,
             'more',greatest(jsonb_array_length(plans),jsonb_array_length(history),jsonb_array_length(orders))>10,
+            'trials',coalesce((SELECT jsonb_agg(jsonb_build_object('module',t.module,'valid_until',t.valid_until) ORDER BY t.module)
+                FROM umnia_management.trials t WHERE t.workspace=ws AND t.valid_until>now()),'[]'),
             'expiries',coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.module) FROM (
                 SELECT module,max(valid_until) AS valid_until FROM umnia_management.open_periods
                 WHERE workspace=ws AND subject=uid GROUP BY module) x),'[]'),
@@ -624,13 +760,14 @@ BEGIN
         PERFORM pg_advisory_xact_lock(810041228);
         SELECT * INTO purchase FROM umnia_management.subscription_orders r WHERE r.workspace=ws AND r.reference=ref;
         IF FOUND THEN
-            IF purchase.subject<>uid OR purchase.payment-'credit'-'previous'-'applied'-'remaining'-'quote_until'<>payment THEN RETURN '{"ok":false}'; END IF;
+            IF purchase.subject<>uid OR purchase.payment-'lines'-'credit'-'previous'-'applied'-'remaining'-'quote_until'<>payment THEN RETURN '{"ok":false}'; END IF;
             RETURN jsonb_build_object('id',purchase.id,'status',purchase.status);
         END IF;
     END IF;
     quote:=umnia_management.commerce('quote',payment,uid,NULL,'')#>'{records,0}';
     IF quote IS NULL THEN RETURN '{"ok":false}'; END IF;
     IF op='quote' THEN
+        IF quote?'lines' THEN quote:=quote||jsonb_build_object('lines',(quote->>'lines')::jsonb); END IF;
         RETURN quote||jsonb_build_object(
             'destination',(SELECT destination FROM umnia_management.offers WHERE id=(payment->>'channel')::uuid),
             'code',(SELECT code FROM umnia_management.offers WHERE id=(payment->>'id')::uuid));
@@ -638,6 +775,9 @@ BEGIN
     IF quote->>'revision' IS DISTINCT FROM payment->>'revision' OR quote->>'amount' IS DISTINCT FROM payment->>'amount'
         OR EXISTS (SELECT FROM umnia_management.receipts WHERE workspace=ws AND reference=ref)
     THEN RETURN '{"ok":false}'; END IF;
+    IF quote?'lines' THEN
+        payment:=payment||jsonb_build_object('lines',(quote->>'lines')::jsonb);
+    END IF;
     IF quote?'applied' THEN
         payment:=payment||jsonb_strip_nulls(jsonb_build_object('previous',quote->>'previous','credit',quote->'credit',
             'applied',quote->'applied','remaining',quote->'remaining','quote_until',quote->'quote_until'));
@@ -724,8 +864,9 @@ CREATE OR REPLACE VIEW umnia_management.applications WITH (security_invoker=true
             i.version,i.status,extract(epoch FROM i.updated_at),coalesce(c.revision,0))::text) AS version,
         greatest(i.updated_at,e.granted_at,(SELECT max(recorded_at) FROM umnia_management.audit
             WHERE target=w.id AND module=e.module_id AND outcome),
-            (SELECT max(paid_at) FROM umnia_management.receipts WHERE workspace=w.id AND module=e.module_id)) AS updated,
-        (SELECT max(valid_until) FROM umnia_management.open_periods WHERE workspace=w.id AND module=e.module_id) AS expires
+            (SELECT max(paid_at) FROM umnia_management.paid_periods WHERE workspace=w.id AND module=e.module_id)) AS updated,
+        greatest((SELECT max(valid_until) FROM umnia_management.open_periods WHERE workspace=w.id AND module=e.module_id),
+            (SELECT valid_until FROM umnia_management.trials WHERE workspace=w.id AND module=e.module_id)) AS expires
     FROM public.module_entitlements e JOIN public.workspaces w ON w.id=e.workspace_id
     LEFT JOIN public.module_installations i USING (workspace_id,module_id)
     LEFT JOIN umnia_management.controls c ON c.target=w.id AND c.module=e.module_id;

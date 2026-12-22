@@ -95,6 +95,35 @@ A prepaid renewal keeps access continuous when it starts at the current expiry.
 If there is a gap, access resumes at the next start time. An extension begins
 at the later of payment time or current expiry. Existing non-subscription grants
 cannot be overwritten.
+### Trials and itemized bundles
+
+Install the matching Admin console, Business API and web build, then replay
+`management.sql` as described above. No trial or bundle is enabled by default.
+In **Harga & Promo → Harga & durasi**, set optional trial days on a single
+module plan. Zero or a blank field disables trials. The active owner opens
+**Fitur → Langganan modul → Coba gratis** and confirms before the clock starts.
+A trial can start once per business and module before a subscription. It never
+posts a payment, consumes a voucher or schedules a charge. The owner activates
+the module in **Fitur**. A paid extension of that module starts after the trial.
+
+Choose **Paket gabungan** and enter a positive rupiah price for each included
+module. Use two or three of the supported modules and at most one Finance
+edition. All lines share the selected duration and optional VIP tier. A bundle
+cannot switch Finance editions. Use the single-edition flow for that change.
+The quote excludes existing grants and currently active subscriptions or trials.
+Those modules keep their original expiry. If all lines are covered, there is no
+order. A general discount or voucher applies per new module, rounded to whole
+rupiah. Only the Finance line can spend or generate Finance credit.
+
+The owner reviews the breakdown before making one transfer. Staff verify one
+reference and the total in **Pengguna UMNIA**. On approval the server rechecks
+the quote, then records one payment and grants only the missing modules in the
+same transaction. If eligibility changed, check the pending order and the
+actual transfer before asking for another payment. Never collect twice.
+Keep `umnia_management.trials` and the original receipt snapshots in the full
+host backup. Reapply the management schema after restore and check both access
+and per-module totals.
+
 Never retry a timed-out payment without reviewing its reference in receipts.
 Audit the actor via request_id on vip_changes or id on receipts and audit.
 Restore the full management schema, including payment and VIP history.

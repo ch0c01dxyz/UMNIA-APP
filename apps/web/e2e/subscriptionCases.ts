@@ -136,3 +136,59 @@ test('Owner confirms an immediate Finance downgrade with credit, then cancels th
   await expect(page.getByText(/Pengajuan dibatalkan/)).toBeVisible()
   expect(pending).toBe(false)
 })
+
+test('Free trial requires confirmation and a bundle bills only missing modules', async ({page}) => {
+  const ws=randomUUID(), id=randomUUID(), combo=randomUUID(), channel=randomUUID()
+  const base='/api/workspaces/'+ws
+  const trials:unknown[]=[]
+  const orders:unknown[]=[]
+  const until='2027-01-10T00:00:00Z'
+  const lines=[{module:'rental.basic',owned:true,price:10000,amount:0},{module:'inventory.basic',owned:false,price:30000,amount:30000}]
+  await page.route('**/api/**', async route => {
+    const request=route.request(), path=new URL(request.url()).pathname
+    if(path==='/api/auth/login')return route.fulfill({json:{token:'qa-session',subject_id:'owner'}})
+    if(path===base)return route.fulfill({json:{id:ws,name:'Toko QA',owner_subject_id:'owner'}})
+    if(path===base+'/subscriptions')return route.fulfill({json:{
+      plans:[{id,module:'rental.basic',label:'Sewa',price:15000,duration:1,unit:'month',tier:'',trial_days:trials.length?0:7},
+        {id:combo,module:'bundle.basic',label:'Gabungan',price:40000,duration:1,unit:'month',tier:'',items:'{}'}],
+      trials:trials.length?[{module:'rental.basic',valid_until:until}]:[],
+      vip:'',channels:[{id:channel,label:'Bank QA',kind:'bank'}],discounts:[],pending:[],receipts:[],expiries:[],more:false
+    }})
+    if(path===base+'/subscriptions/trial'){
+      trials.push(request.postDataJSON())
+      return route.fulfill({json:{status:'started'}})
+    }
+    if(path===base+'/subscriptions/quote')return route.fulfill({json:{
+      lines,amount:30000,module:'bundle.basic',code:'MIX',revision:'a'.repeat(32),destination:'Bank QA',
+      valid_from:'2026-12-10T00:00:00Z',valid_until:until
+    }})
+    if(path===base+'/subscriptions/checkout'){
+      orders.push(request.postDataJSON())
+      return route.fulfill({json:{status:'pending'}})
+    }
+    return route.fulfill({status:404,json:{}})
+  })
+  await page.goto('/login?next='+encodeURIComponent('/workspaces/'+ws+'/subscriptions'))
+  await page.getByLabel('Email',{exact:true}).fill('qa@example.test')
+  await page.getByLabel('Kata sandi',{exact:true}).fill('dummy-password')
+  await page.locator('form button[type="submit"]').click()
+  const tryButton=page.getByRole('button',{name:'Coba 7 hari'})
+  await tryButton.click()
+  await page.getByRole('button',{name:'Batal',exact:true}).click()
+  expect(trials).toEqual([])
+  await tryButton.click()
+  await page.getByRole('button',{name:'Mulai masa coba'}).click()
+  await expect(page.getByText(/Gratis hingga/)).toBeVisible()
+  await expect(tryButton).toHaveCount(0)
+  expect(trials).toEqual([{id}])
+  await page.locator('#plan').selectOption(combo)
+  await page.locator('#method').selectOption(channel)
+  await page.getByRole('button',{name:'Periksa tagihan'}).click()
+  await expect(page.getByText('Persewaan sederhana · Sudah dimiliki')).toBeVisible()
+  await expect(page.getByText('Total tagihan Rp 30.000,00')).toBeVisible()
+  expect(orders).toEqual([])
+  await page.locator('#proof').fill('QA-135')
+  await page.getByRole('button',{name:'Kirim bukti ke Admin'}).click()
+  await expect(page.getByText(/Bukti diterima/)).toBeVisible()
+  expect(orders).toEqual([{id:combo,channel,revision:'a'.repeat(32),amount:'30000',reference:'QA-135'}])
+})

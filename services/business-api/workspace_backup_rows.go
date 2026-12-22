@@ -61,7 +61,37 @@ func archiveColumns(ctx context.Context, tx *sql.Tx, table string) (archiveSchem
 	return s, rows.Err()
 }
 
-type archiveBudget struct{ bytes, rows int }
+type archiveBudget struct{ bytes, evidence, rows int }
+
+func (b *archiveBudget) add(table string, size int) error {
+	b.rows++
+	if table == "correction_evidence" {
+		b.evidence += size
+	} else {
+		b.bytes += size
+	}
+	if size == 0 || b.rows > archiveMaxRows || b.bytes > archiveMaxData || b.evidence > archiveMaxEvidence {
+		return errArchiveSize
+	}
+	return nil
+}
+
+// Charge image rows separately. JSON structure, table headers and all other
+// records still fit in the original data allowance, including on import.
+func checkArchiveSize(tables []archiveTable, size int) error {
+	var budget archiveBudget
+	for _, table := range tables {
+		for _, row := range table.Rows {
+			if err := budget.add(table.Name, len(row)); err != nil {
+				return err
+			}
+		}
+	}
+	if size-budget.evidence > archiveMaxData {
+		return errArchiveSize
+	}
+	return nil
+}
 
 func archiveRead(ctx context.Context, tx *sql.Tx, ws, table string, s archiveSchema, b *archiveBudget) (archiveTable, error) {
 	t := archiveTable{Name: table, Schema: s.hash, Rows: []json.RawMessage{}}
@@ -83,10 +113,8 @@ func archiveRead(ctx context.Context, tx *sql.Tx, ws, table string, s archiveSch
 		if err = rows.Scan(&raw); err != nil {
 			return t, err
 		}
-		b.rows++
-		b.bytes += len(raw)
-		if len(raw) == 0 || b.rows > archiveMaxRows || b.bytes > archiveMaxData {
-			return t, errArchiveSize
+		if err := b.add(table, len(raw)); err != nil {
+			return t, err
 		}
 		canonical, err := json.Marshal(raw)
 		if err != nil {
@@ -111,10 +139,13 @@ func archiveExport(ctx context.Context, tx *sql.Tx, ws string, tables []string) 
 		result = append(result, table)
 	}
 	blob, err := json.Marshal(result)
-	if len(blob) > archiveMaxData {
-		return nil, errArchiveSize
+	if err != nil {
+		return nil, err
 	}
-	return blob, err
+	if err = checkArchiveSize(result, len(blob)); err != nil {
+		return nil, err
+	}
+	return blob, nil
 }
 
 type archiveDataRow struct {
@@ -254,6 +285,9 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	if json.Unmarshal(blob, &archived) != nil {
 		return report, errArchiveSchema
 	}
+	if err := checkArchiveSize(archived, len(blob)); err != nil {
+		return report, err
+	}
 	// Core contacts were added in 041 before the module-specific rows.
 	if i := slices.Index(tables, "customer_contacts"); i >= 0 && (len(archived) <= i || archived[i].Name != "customer_contacts") {
 		tables = slices.Delete(slices.Clone(tables), i, i+1)
@@ -293,15 +327,10 @@ func archiveMerge(ctx context.Context, tx *sql.Tx, ws string, tables []string, b
 	}
 	var additions []extra
 	refs := archiveRefs{map[string]string{}, map[string]string{}}
-	total := 0
 	for n, name := range tables {
 		src := archived[n]
 		if src.Name != name {
 			return report, errArchiveSchema
-		}
-		total += len(src.Rows)
-		if total > archiveMaxRows {
-			return report, errArchiveSize
 		}
 		sc, err := archiveColumns(ctx, tx, name)
 		if err != nil {

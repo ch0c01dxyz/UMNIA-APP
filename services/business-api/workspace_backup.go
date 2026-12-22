@@ -19,8 +19,20 @@ import (
 
 const archiveFormat = "umnia.workspace.v1"
 const archiveMaxRequest = 8 << 20
+const archiveMaxEvidence = 10 << 20
 const archiveMaxData = 5 << 20
 const archiveMaxRows = 10000
+
+// The signed envelope encodes the entire snapshot in Base64. Only scopes
+// containing correction images need a larger wire limit.
+func archiveLimits(scope string) (snapshot, request int) {
+	switch scope {
+	case financeModuleID, financeAdvancedID, "all.data":
+		return archiveMaxData + archiveMaxEvidence, 21 << 20
+	default:
+		return archiveMaxData, archiveMaxRequest
+	}
+}
 
 var errArchiveSize = errors.New("workspace archive limit")
 var errArchiveAccess = errors.New("workspace owner required")
@@ -235,18 +247,19 @@ func (s *server) handleWorkspaceArchive(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	var envelope archiveEnvelope
 	if operation == "preview" || operation == "restore" {
-		reader := json.NewDecoder(http.MaxBytesReader(w, r.Body, archiveMaxRequest))
+		maxSnapshot, maxRequest := archiveLimits(scope)
+		reader := json.NewDecoder(http.MaxBytesReader(w, r.Body, int64(maxRequest)))
 		reader.DisallowUnknownFields()
 		if err = reader.Decode(&envelope); err != nil {
 			var limit *http.MaxBytesError
 			if errors.As(err, &limit) {
-				writeError(w, 413, "Berkas melebihi batas 8 MiB")
+				writeError(w, 413, "Ukuran berkas melebihi batas cadangan modul ini")
 			} else {
 				writeError(w, 400, "Berkas cadangan tidak dapat dibaca")
 			}
 			return
 		}
-		if reader.Decode(&struct{}{}) != io.EOF || envelope.Format != archiveFormat || envelope.Workspace != ws || envelope.Module != scope || len(envelope.Snapshot) > archiveMaxData || subtle.ConstantTimeCompare([]byte(envelope.Signature), []byte(archiveSignature(key, envelope))) != 1 {
+		if reader.Decode(&struct{}{}) != io.EOF || envelope.Format != archiveFormat || envelope.Workspace != ws || envelope.Module != scope || len(envelope.Snapshot) > maxSnapshot || subtle.ConstantTimeCompare([]byte(envelope.Signature), []byte(archiveSignature(key, envelope))) != 1 {
 			writeError(w, 400, "Tanda tangan, workspace, atau modul cadangan tidak sesuai")
 			return
 		}
@@ -294,7 +307,7 @@ func (s *server) handleWorkspaceArchive(w http.ResponseWriter, r *http.Request) 
 	if !merge {
 		snapshot, err := archiveExport(ctx, tx, ws, tables)
 		if errors.Is(err, errArchiveSize) {
-			writeError(w, 413, "Cadangan melebihi batas data 5 MiB atau 10.000 baris")
+			writeError(w, 413, "Cadangan melebihi batas ukuran atau 10.000 baris. Hubungi pengelola untuk cadangan lengkap.")
 			return
 		}
 		if err != nil {

@@ -6,8 +6,9 @@ import { defineEventHandler, setResponseHeader, setResponseStatus } from 'h3'
 import type { H3Event } from 'h3'
 import type { IncomingMessage } from 'node:http'
 
+import { backupLimitMiB } from '../../lib/backupCheckpoint'
+
 const MAX_BODY = 16384
-const MAX_BACKUP_BYTES = 8 * 1024 * 1024
 const UPSTREAM_TIMEOUT_MS = 10000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODULE_RE = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/
@@ -275,13 +276,15 @@ export default defineEventHandler(async (event) => {
   const isPaymentSummary = matched === PAYMENT_SUMMARY_ROUTE
   if (isPaymentSummary || matched.noStore) setResponseHeader(event, 'Cache-Control', 'private, no-store')
 
+  const backupUpload = matched === BACKUP_PREVIEW || matched === BACKUP_RESTORE
+  const backupLimit = backupLimitMiB(segments[3])
+  const backupBytes = backupLimit * 1024 * 1024
   let body: Buffer | undefined
   if (method === 'POST' || method === 'PUT') {
-    const backupUpload = matched === BACKUP_PREVIEW || matched === BACKUP_RESTORE
-    const read = await readBodyBounded(event.node.req, backupUpload ? MAX_BACKUP_BYTES : matched === SAVE_EVIDENCE ? 180 * 1024 : (matched === SAVE_PROFILE || matched === CUSTOMER_IMPORT || matched === CATALOG_IMPORT || matched === ASSET_IMPORT || matched === PRICE_IMPORT) ? 384 * 1024 : MAX_BODY)
+    const read = await readBodyBounded(event.node.req, backupUpload ? backupBytes : matched === SAVE_EVIDENCE ? 180 * 1024 : (matched === SAVE_PROFILE || matched === CUSTOMER_IMPORT || matched === CATALOG_IMPORT || matched === ASSET_IMPORT || matched === PRICE_IMPORT) ? 384 * 1024 : MAX_BODY)
     if (read.tooLarge) {
       setResponseHeader(event, 'Connection', 'close')
-      if (backupUpload) return fail(event, 413, 'Ukuran cadangan maksimal 8 MiB.')
+      if (backupUpload) return fail(event, 413, 'Ukuran cadangan maksimal ' + backupLimit + ' MiB.')
       return fail(event, 400, 'permintaan tidak valid')
     }
     if (read.streamError) {
@@ -315,7 +318,7 @@ export default defineEventHandler(async (event) => {
       headers,
       body,
       redirect: 'manual',
-      signal: AbortSignal.timeout((matched === AI_CHAT || matched === AI_SANDBOX_RUN || matched === AI_EXAMPLES) ? 60000 : UPSTREAM_TIMEOUT_MS)
+      signal: AbortSignal.timeout((matched === AI_CHAT || matched === AI_SANDBOX_RUN || matched === AI_EXAMPLES || backupUpload || matched === BACKUP_EXPORT) ? 60000 : UPSTREAM_TIMEOUT_MS)
     })
   } catch {
     return fail(event, 502, 'layanan tidak tersedia')
@@ -324,7 +327,7 @@ export default defineEventHandler(async (event) => {
   const text = await upstream.text()
   if (matched === BACKUP_EXPORT && upstream.ok) {
     // A signed artifact must pass through byte-for-byte, including large integers.
-    if (Buffer.byteLength(text) > MAX_BACKUP_BYTES) return fail(event, 413, 'Cadangan melebihi kapasitas 8 MiB.')
+    if (Buffer.byteLength(text) > backupBytes) return fail(event, 413, 'Cadangan melebihi kapasitas ' + backupLimit + ' MiB.')
     setResponseStatus(event, upstream.status)
     setResponseHeader(event, 'Content-Type', 'application/json; charset=utf-8')
     return text

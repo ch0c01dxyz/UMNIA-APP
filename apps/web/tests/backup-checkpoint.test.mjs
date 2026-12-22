@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { archiveTime, checkpointName } from '../lib/backupCheckpoint.ts'
+import { archiveTime, backupLimitMiB, checkpointName } from '../lib/backupCheckpoint.ts'
+
+test('only scopes containing payment evidence accept larger files', () => {
+  for (const scope of ['finance.basic','finance.advanced','all.data']) assert.equal(backupLimitMiB(scope), 21)
+  for (const scope of ['rental.basic','inventory.basic','core.data','finance.unknown']) assert.equal(backupLimitMiB(scope), 8)
+})
 
 test('a checkpoint label is bounded and cannot add path or extension segments', () => {
   assert.equal(checkpointName(' ../Koreksi / stok ..'), 'Koreksi-stok')

@@ -1,3 +1,8 @@
+// Keep the upload limit in sync with archiveLimits in the Business API.
+export function backupLimitMiB(scope: string): number {
+  return ['finance.basic', 'finance.advanced', 'all.data'].includes(scope) ? 21 : 8
+}
+
 // Labels stay in the local filename. Never serialize the signed archive again.
 export function checkpointName(label: string): string {
   return label.trim().replace(/[^a-zA-Z0-9]+/g, '-').slice(0, 48).replace(/^-|-$/g, '')

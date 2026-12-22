@@ -817,7 +817,7 @@ function analytics() {
         if(seq!==epoch)return;
         if(data.ok===false)throw Error();
         for(const r of data.records||[])
-          row("income-body",date(r.paid_at),r.label,(moduleLabels[r.module]||r.module)+" · "+r.code+(r.promo?" · Promo "+r.promo:""),r.destination+" · "+r.reference,money(r.amount));
+          row("income-body",date(r.paid_at),r.label,(bundleSummary(r.lines)||moduleLabels[r.module]||r.module)+" · "+r.code+(r.promo?" · Promo "+r.promo:""),r.destination+" · "+r.reference,money(r.amount));
         if(!data.records?.length)$("income-note").textContent+=" · Belum ada pembayaran pada halaman ini.";
         pageControls("income",page,data.more,n=>receiptPage(seq,days,report,n));
     }catch{
@@ -1127,9 +1127,15 @@ function control(title,fn) {
   if(fn)btn.onclick=fn;
   return btn;
 }
+function bundleSummary(lines) {
+  if (!lines) return "";
+  return JSON.parse(lines).map(x=>moduleLabels[x.module]+" "+(x.owned?"sudah dimiliki":rupiah(x.amount))).join(" · ");
+}
 function offerDetail(r) {
   switch(r.kind){
-    case "plan":return [moduleLabels[r.module],rupiah(r.price)+" / "+r.duration+" "+units[r.unit],r.tier||"Semua pengguna"].join(" · ");
+    case "plan":return [r.items?"Paket gabungan":moduleLabels[r.module],rupiah(r.price)+" / "+r.duration+" "+units[r.unit],r.tier||"Semua pengguna",
+      r.trial_days?"Coba gratis "+r.trial_days+" hari":"",
+      r.items?Object.entries(JSON.parse(r.items)).map(([key,value])=>moduleLabels[key]+" "+rupiah(value)).join(" · "):""].filter(Boolean).join(" · ");
     case "discount":case "voucher":return [r.percent+"%",moduleLabels[r.module]||"Semua modul",
       calendar(r.starts)+" – "+calendar(r.ends),r.quota?r.used+" dari "+r.quota+" penggunaan":"Tanpa kuota"].join(" · ");
     case "bank":case "qris":return [r.destination,r.key_ref,r.webhook,r.callback].filter(Boolean).join(" · ");
@@ -1188,13 +1194,39 @@ function settingsTable(section, prefix, kinds) {
       code.pattern="[A-Za-z0-9_\\-]{2,32}";
       field(master,"label","Nama yang ditampilkan").minLength=2;
       if(kind==="plan"){
-        field(master,"module","Modul",moduleLabels);
+        const product=field(master,"module","Modul",{...moduleLabels,"bundle.basic":"Paket gabungan"});
         field(master,"tier","Akses VIP",{"":"Semua pengguna",...Object.fromEntries(tiers.map(t=>[t.code,t.label]))},true);
         const price=field(master,"price","Harga dalam rupiah","number");
         price.min=0;price.max=999999999999;
         const display=document.createElement("small");
         master.append(display);
         price.oninput=()=>display.textContent=rupiah(price.value);
+        const trial=field(master,"trial_days","Coba gratis (hari, opsional)","number",true);
+        trial.max=3650;
+        trial.placeholder="Kosongkan jika tidak ada";
+        const hint=document.createElement("small");
+        master.append(hint);
+        const parts=Object.entries(moduleLabels).map(([key,title])=>{
+          const input=field(master,"part-"+key,"Harga "+title+" (Rp)","number",true);
+          input.max=price.max;
+          input.placeholder="Kosongkan jika tidak disertakan";
+          return input;
+        });
+        function updateProduct(){
+          const combo=product.value==="bundle.basic";
+          trial.disabled=trial.parentElement.hidden=combo;
+          price.readOnly=combo;
+          hint.textContent=combo?"Isi harga minimal dua modul. Pilih satu edisi Keuangan saja. Modul yang sudah dimiliki tidak ditagih.":"Satu kali per Usaha untuk modul ini, tanpa tagihan otomatis.";
+          for(const input of parts)input.disabled=input.parentElement.hidden=!combo;
+          const chosen=parts.filter(p=>p.value);
+          const valid=chosen.length>=2&&chosen.filter(p=>p.name.startsWith("part-finance.")).length<=1;
+          parts[0].setCustomValidity(combo&&!valid?"Isi minimal dua harga dan pilih paling banyak satu edisi Keuangan.":"");
+          if(combo)price.value=String(chosen.reduce((total,p)=>total+Number(p.value),0));
+          price.oninput();
+        }
+        product.onchange=()=>{price.value="";updateProduct();};
+        for(const input of parts)input.oninput=updateProduct;
+        updateProduct();
         field(master,"duration","Lama sewa","number").max=3650;
         field(master,"unit","Satuan waktu",units);
       }
@@ -1247,6 +1279,16 @@ function settingsTable(section, prefix, kinds) {
   master.onsubmit=e=>{
     e.preventDefault();
     const {reason,...data}=Object.fromEntries(new FormData(master));
+    if(data.module==="bundle.basic"){
+      const items={};
+      for(const key of Object.keys(moduleLabels)){
+        const amount=data["part-"+key];
+        if(amount)items[key]=Number(amount);
+        delete data["part-"+key];
+      }
+      data.items=JSON.stringify(items);
+    }
+    if(!data.trial_days)delete data.trial_days;
     data.code=data.code.toUpperCase();
     saveOffer("create_offer",{kind:kindPicker.value,...data},reason.trim());
   };
@@ -1343,7 +1385,7 @@ async function memberPanel(item,mode,page=1){
         form.replaceChildren();
         const creditInfo=r.applied==null?"":" · Kredit dipakai "+rupiah(r.applied)+" · Sisa kredit "+rupiah(r.remaining);
         const change=r.previous?" · Beralih dari "+moduleLabels[r.previous]+" · Nilai sisa "+rupiah(r.credit)+" · Setujui sebelum "+date(r.quote_until):"";
-        const summary=r.label+" · "+(moduleLabels[r.module]||r.module)+" · "+r.code+" · "+r.destination+" · "+r.reference+" · "+rupiah(r.amount)+creditInfo+change;
+        const summary=r.label+" · "+(bundleSummary(r.lines)||moduleLabels[r.module]||r.module)+" · "+r.code+" · "+r.destination+" · "+r.reference+" · "+rupiah(r.amount)+creditInfo+change;
         status.textContent=summary+(Number(r.amount)?". Cocokkan dengan uang masuk sebelum menyetujui.":". Tidak perlu transfer.");
         const decision=field(form,"decision","Keputusan",{"":"Pilih keputusan",approve:r.previous?"Setujui perubahan edisi":"Setujui pembayaran",reject:"Tolak pengajuan"});
         const reason=field(form,"reason","Catatan pemeriksaan");
@@ -1381,7 +1423,7 @@ async function memberPanel(item,mode,page=1){
         decision.focus();
       };
       for(const r of data.records||[])
-        row("order-body",r.label+" · "+(moduleLabels[r.module]||r.module)+" · "+r.code,r.reference+" · "+r.destination,rupiah(r.amount),date(r.updated),control("Periksa",()=>pick(r)));
+        row("order-body",r.label+" · "+(bundleSummary(r.lines)||moduleLabels[r.module]||r.module)+" · "+r.code,r.reference+" · "+r.destination,rupiah(r.amount),date(r.updated),control("Periksa",()=>pick(r)));
       $("order-table").hidden=!data.records?.length;
       status.textContent=data.records?.length?"Menunggu pemeriksaan · Halaman "+page:"Tidak ada pesanan menunggu pada halaman ini.";
       if(page>1)form.append(control("Sebelumnya",()=>memberPanel(item,mode,page-1)));
@@ -1391,7 +1433,7 @@ async function memberPanel(item,mode,page=1){
     if(mode==="Riwayat"){
       const data=await records("receipts",item.id,page);
       if(epoch!==memberEpoch)return;
-      for(const r of data.records||[])row("receipt-body",r.label,moduleLabels[r.module],r.reference+" · "+r.destination,rupiah(r.amount),date(r.paid_at),date(r.valid_until));
+      for(const r of data.records||[])row("receipt-body",r.label,bundleSummary(r.lines)||moduleLabels[r.module],r.reference+" · "+r.destination,rupiah(r.amount),date(r.paid_at),date(r.valid_until));
       $("receipt-table").hidden=!data.records?.length;
       status.textContent=data.records?.length?"Halaman "+page:"Belum ada pembayaran sewa modul.";
       if(page>1)form.append(control("Sebelumnya",()=>memberPanel(item,mode,page-1)));
@@ -1459,7 +1501,7 @@ async function memberPanel(item,mode,page=1){
             version=detail.revision;
             if(detail.previous){review.textContent="Minta Pemilik mengajukan perubahan edisi dari Langganan modul, lalu periksa pengajuannya.";return;}
             const payment=Number(amount)?"Pastikan "+rupiah(amount)+" sudah diterima untuk ":"Tanpa transfer untuk ";
-            review.textContent=(detail.applied?"Kredit terpakai "+rupiah(detail.applied)+". ":"")+payment+moduleLabels[detail.module]+". Perkiraan masa sewa sampai "+date(detail.valid_until)+". Catatan ini permanen.";
+            review.textContent=(detail.applied?"Kredit terpakai "+rupiah(detail.applied)+". ":"")+payment+(bundleSummary(detail.lines)||moduleLabels[detail.module])+". Perkiraan masa sewa sampai "+date(detail.valid_until)+". Catatan ini permanen.";
           }
           confirmation={snapshot,amount,version};
           submit.textContent=vip?"Simpan level":"Konfirmasi pembayaran";

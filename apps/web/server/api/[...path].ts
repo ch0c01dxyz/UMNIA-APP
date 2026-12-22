@@ -43,6 +43,7 @@ const ALLOWLIST: Route[] = [
   { method: 'GET', segments: ['workspaces', 'uuid', 'overview'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'subscriptions'], query: 'page', noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'quote'], noStore: true },
+  { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'trial'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'cancel'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'checkout'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-settings'], noStore: true },

@@ -328,6 +328,9 @@ small {
   gap: 1rem;
   max-width: 45rem;
 }
+.form-grid label[hidden] {
+  display: none;
+}
 .form-grid label {
   display: grid;
   gap: 0.35rem;

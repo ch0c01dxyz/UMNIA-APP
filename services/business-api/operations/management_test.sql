@@ -147,6 +147,142 @@ CREATE FUNCTION pg_temp.shop(op text, data jsonb, subject uuid) RETURNS jsonb LA
     SELECT umnia_management.dispatch(jsonb_build_object('actor',current_setting('qa.actor'),'request_id',gen_random_uuid(),
       'reason','QA commerce','action',op,'target',subject,'payload',data))
 $$;
+SAVEPOINT trial;
+DO $$ DECLARE u uuid:=current_setting('qa.actor')::uuid;
+ plan jsonb:='{"kind":"plan","module":"inventory.basic","price":"10000","duration":"1","unit":"month","code":"TRY","label":"Stok"}';
+BEGIN
+ ASSERT pg_temp.shop('create_offer',plan||'{"trial_days":"-1"}',u)='{"ok":false}';
+ ASSERT pg_temp.shop('create_offer',plan||'{"trial_days":"7"}',u)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ c jsonb:=app.owner_subscription(w,'catalog','{}');
+ req jsonb:=jsonb_build_object('id',c#>>'{plans,0,id}');
+BEGIN
+ ASSERT c#>>'{plans,0,trial_days}'='7',c;
+ ASSERT app.owner_subscription(w,'trial',req||'{"trial_days":"30"}')='{"ok":false}';
+ ASSERT app.owner_subscription(gen_random_uuid(),'trial',req)='{"ok":false}';
+ ASSERT app.owner_subscription(w,'trial',req)->>'status'='started';
+ ASSERT app.owner_subscription(w,'trial',req)='{"ok":false}';
+ ASSERT EXISTS(SELECT FROM module_entitlements WHERE workspace_id=w AND module_id='inventory.basic');
+ c:=app.owner_subscription(w,'catalog','{}');
+ ASSERT c#>>'{plans,0,trial_days}'='0' AND c->'receipts'='[]' AND c->'pending'='[]',c;
+ ASSERT (c#>>'{trials,0,valid_until}')::timestamptz=now()+interval '7 days';
+END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN
+ ASSERT NOT EXISTS(SELECT FROM umnia_management.receipts);
+ ASSERT NOT has_table_privilege('umnia_business','umnia_management.trials','INSERT');
+END $$;
+UPDATE umnia_management.trials SET valid_from=now()-interval '8 days',valid_until=now()-interval '1 day';
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ BEGIN
+ ASSERT NOT EXISTS(SELECT FROM module_entitlements WHERE module_id='inventory.basic');
+END $$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO trial;
+SAVEPOINT bundle;
+DO $$ DECLARE
+ u uuid:=current_setting('app.current_subject_id')::uuid;
+ plan jsonb:='{"kind":"plan","code":"MIX","label":"Paket Toko","module":"bundle.basic","price":"60000","duration":"1","unit":"month"}';
+BEGIN
+ ASSERT pg_temp.shop('create_offer',plan||jsonb_build_object('items','{"finance.basic":30000,"finance.advanced":30000}'),u)='{"ok":false}';
+ ASSERT pg_temp.shop('create_offer',plan||jsonb_build_object('items','{"finance.basic":20000,"inventory.basic":30000}'),u)='{"ok":false}';
+ ASSERT pg_temp.shop('create_offer',plan||jsonb_build_object('items','{"rental.basic":10000,"finance.basic":20000,"inventory.basic":30000}'),u)='{"ok":true}';
+ ASSERT pg_temp.shop('create_offer','{"kind":"bank","code":"BANK","label":"Bank QA","destination":"Rekening QA"}',u)='{"ok":true}';
+ ASSERT pg_temp.shop('create_offer','{"kind":"plan","module":"inventory.basic","price":50000,"trial_days":5,"duration":1,"unit":"month","code":"SINGLE","label":"Stok"}',u)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ c jsonb:=app.owner_subscription(w,'catalog','{}');
+ p jsonb:=jsonb_build_object('id',c#>>'{plans,0,id}','channel',c#>>'{channels,0,id}');
+ q jsonb:=app.owner_subscription(w,'quote',p);
+ order_data jsonb;
+BEGIN
+ ASSERT q @> '{"amount":50000,"lines":[{"module":"rental.basic","owned":true,"amount":0},{"module":"finance.basic","owned":false,"amount":20000},{"module":"inventory.basic","amount":30000}]}',q;
+ p:=p||jsonb_build_object('amount','50000','reference','MIX-1','revision',q->>'revision');
+ ASSERT app.owner_subscription(w,'checkout',p||'{"amount":"60000"}')='{"ok":false}';
+ order_data:=app.owner_subscription(w,'checkout',p);
+ ASSERT order_data->>'status'='pending' AND app.owner_subscription(w,'checkout',p)=order_data;
+ ASSERT app.owner_subscription(w,'quote',p||jsonb_build_object('id',c#>>'{plans,1,id}'))='{"ok":false}';
+ ASSERT app.owner_subscription(w,'trial',jsonb_build_object('id',c#>>'{plans,1,id}'))='{"ok":false}';
+ PERFORM set_config('qa.bundle',p::text,true);
+END $$;
+RESET SESSION AUTHORIZATION;
+SAVEPOINT stale_bundle;
+INSERT INTO module_entitlements(workspace_id,module_id,version,granted_by,source)
+ VALUES(:'ws','inventory.basic','0.1.0','qa','qa');
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders"}',u)#>'{records,0}';
+BEGIN
+ ASSERT pg_temp.shop('review_order',jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve'),u)='{"ok":false}';
+END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN
+ ASSERT NOT EXISTS(SELECT FROM umnia_management.receipts);
+ ASSERT EXISTS(SELECT FROM umnia_management.subscription_orders WHERE status='pending');
+END $$;
+ROLLBACK TO stale_bundle;
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders"}',u)#>'{records,0}';
+BEGIN
+ ASSERT pg_temp.shop('review_order',jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve'),u)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN
+ ASSERT (SELECT count(*)=1 AND sum(amount)=50000 FROM umnia_management.receipts);
+ ASSERT (SELECT count(*)=2 AND sum(amount)=50000 FROM umnia_management.open_periods);
+ ASSERT (SELECT count(*)=3 FROM module_entitlements);
+ ASSERT EXISTS(SELECT FROM module_entitlements WHERE module_id='rental.basic' AND source='qa');
+END $$;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE w uuid:=current_setting('app.current_workspace_id')::uuid; p jsonb:=current_setting('qa.bundle');
+BEGIN
+ ASSERT app.owner_subscription(w,'checkout',p)->>'status'='approved';
+ ASSERT app.owner_subscription(w,'quote',p)='{"ok":false}';
+ ASSERT (SELECT count(*)=3 FROM module_entitlements);
+END $$;
+RESET SESSION AUTHORIZATION;
+-- Switching Finance uses only the Finance share. Inventory stays accessible.
+INSERT INTO module_installations(workspace_id,module_id,version,status)
+ VALUES(:'ws','finance.basic','0.1.0','active');
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ BEGIN
+ ASSERT pg_temp.shop('create_offer','{"kind":"plan","code":"PLUS","label":"Lengkap","module":"finance.advanced","trial_days":7,"price":"100000","unit":"month","duration":"1"}',current_setting('app.current_subject_id')::uuid)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_business;
+DO $$ DECLARE
+ w uuid:=current_setting('app.current_workspace_id')::uuid;
+ c jsonb:=app.owner_subscription(w,'catalog','{}');
+ p jsonb; q jsonb;
+BEGIN
+ SELECT jsonb_build_object('id',v->>'id','channel',c#>>'{channels,0,id}') INTO p
+   FROM jsonb_array_elements(c->'plans') v WHERE v->>'module'='finance.advanced' AND v->>'trial_days'='0';
+ q:=app.owner_subscription(w,'quote',p);
+ ASSERT q @> '{"amount":80000,"credit":20000,"previous":"finance.basic"}',q;
+ p:=p||jsonb_build_object('revision',q->>'revision','amount','80000','reference','UPGRADE');
+ ASSERT app.owner_subscription(w,'checkout',p)->>'status'='pending';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION umnia_broker_qa;
+DO $$ DECLARE u uuid:=current_setting('app.current_subject_id')::uuid;
+ r jsonb:=pg_temp.shop('store','{"kind":"orders"}',u)#>'{records,0}';
+BEGIN
+ ASSERT pg_temp.shop('review_order',jsonb_build_object('id',r->>'id','revision',r->>'revision','decision','approve'),u)='{"ok":true}';
+END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN
+ ASSERT (SELECT count(*)=2 FROM umnia_management.open_periods WHERE module IN ('finance.advanced','inventory.basic'));
+ ASSERT NOT EXISTS(SELECT FROM umnia_management.open_periods WHERE module='finance.basic');
+END $$;
+ROLLBACK TO bundle;
 DO $billing$
 DECLARE
  u uuid:=current_setting('app.current_subject_id')::uuid;

@@ -59,7 +59,8 @@ export const guides: Guide[] = [
     check: 'Jika belum tersedia, hubungi pengelola layanan dengan nama Usaha dan nama modul. Membuat Usaha baru tidak menyelesaikan pembatasan akses.',
     endpoints: [
       ['GET subscriptions?page=1','Khusus Pemilik. Baca paket, level VIP, metode, diskon, pesanan, bukti dan masa aktif. Jika more benar, lanjutkan ke halaman berikutnya.'],
-      ['POST subscriptions/quote','Kirim id paket dan channel. Sertakan salah satu dari discount (ID diskon) atau voucher (kode) jika ada. Periksa amount, destination dan perkiraan masa aktif.'],
+      ['POST subscriptions/trial','Kirim hanya id paket yang menawarkan trial_days. Konfirmasi satu kali per Usaha dan modul sebelum berlangganan. Buka Fitur untuk mengaktifkan modul. Tidak ada perpanjangan atau tagihan otomatis.'],
+      ['POST subscriptions/quote','Kirim id paket dan channel. Sertakan salah satu dari discount (ID diskon) atau voucher (kode) jika ada. Pada paket gabungan, lines merinci tagihan setiap modul. Modul yang sudah dimiliki bernilai nol. Periksa amount, destination dan perkiraan masa aktif.'],
       ['POST subscriptions/cancel','Kirim id pengajuan Keuangan yang masih menunggu. Hubungi Admin lebih dahulu jika sudah membayar.'],
       ['POST subscriptions/checkout','Kirim pilihan yang sama beserta revision, amount sebagai teks rupiah bulat dan reference sesuai bukti. Status pending berarti menunggu Admin. Untuk perubahan edisi, periksa credit (nilai sisa), carried (saldo lama), applied (kredit terpakai), remaining (saldo berikutnya) dan batas persetujuan quote_until. Kedua arah langsung berlaku setelah disetujui. Jika terjadi gangguan, periksa riwayat sebelum mencoba lagi.'],
       ['GET modules','Baca katalog dan versi modul.'],

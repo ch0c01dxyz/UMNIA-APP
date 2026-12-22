@@ -171,7 +171,7 @@ func (in managementInput) valid() bool {
 			return false
 		}
 		for k, v := range in.Payload {
-			if strings.IndexFunc(v, unicode.IsControl) >= 0 || len(v) > 512 || !strings.Contains(" kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback workspace id promo channel reference amount page days as_of updated revision description edition release decision ", " "+k+" ") || strings.Contains(k, " ") {
+			if strings.IndexFunc(v, unicode.IsControl) >= 0 || len(v) > 512 || !strings.Contains(" kind code label module tier price duration unit trial_days items percent starts ends quota destination key_ref webhook callback workspace id promo channel reference amount page days as_of updated revision description edition release decision ", " "+k+" ") || strings.Contains(k, " ") {
 				return false
 			}
 		}
@@ -290,7 +290,7 @@ func (out managementReply) valid(action string) bool {
 		}
 		for _, rec := range out.Records {
 			for key, v := range rec {
-				if !strings.Contains(" id workspace kind code label module tier price duration unit percent starts ends quota destination key_ref webhook callback enabled updated used reference amount paid_at valid_from valid_until promo revision release previous credit carried applied remaining quote_until ", " "+key+" ") || strings.Contains(key, " ") {
+				if !strings.Contains(" id workspace kind code label module tier price duration unit trial_days items percent starts ends quota destination key_ref webhook callback enabled updated used lines reference amount paid_at valid_from valid_until promo revision release previous credit carried applied remaining quote_until ", " "+key+" ") || strings.Contains(key, " ") {
 					return false
 				}
 				switch v.(type) {

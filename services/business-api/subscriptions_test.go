@@ -17,6 +17,7 @@ func TestOwnerSubscriptionAccess(t *testing.T) {
 	for _, token := range []string{e.cashToken, e.mgrToken, e.otherToken} {
 		check("GET", "?page=1", token, nil, 403)
 		check("POST", "/quote", token, selection, 403)
+		check("POST", "/trial", token, map[string]string{"id": e.wsB}, 403)
 		check("POST", "/cancel", token, map[string]string{"id": e.wsB}, 403)
 		check("POST", "/checkout", token, map[string]string{"id": e.wsA, "channel": e.wsB, "amount": "0", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "reference": "QA1"}, 403)
 	}
@@ -25,6 +26,8 @@ func TestOwnerSubscriptionAccess(t *testing.T) {
 	}
 	check("POST", "/checkout", e.ownerToken, selection, 400)
 	check("POST", "/cancel", e.ownerToken, selection, 400)
+	check("POST", "/trial", e.ownerToken, selection, 400)
+	check("POST", "/trial", e.ownerToken, map[string]string{"id": e.wsB, "trial_days": "100"}, 400)
 	selection["voucher"] = "SAVE"
 	selection["discount"] = e.wsA
 	check("POST", "/quote", e.ownerToken, selection, 400)

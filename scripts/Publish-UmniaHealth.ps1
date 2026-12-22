@@ -113,6 +113,16 @@ try {
     } catch { Write-Verbose 'Router catalog unavailable.' }
 } finally { $http.Dispose() }
 
+# Only the manual pilot checks use the API container's shared RustFS loopback.
+# Keep the Admin health.json contract unchanged.
+if ($ProbeOnly) {
+    $status = Invoke-PilotProbe @(
+        'umnia-pilot-policy-pilot-api-1','curl','-q','-fsS','--noproxy','*','--max-filesize','4096',
+        '--max-time','4','--output','/dev/null','--write-out','%{http_code}',
+        'http://127.0.0.1:9000/minio/health/ready'
+    )
+    $health.evidence_store = $status -ceq '200'
+}
 $health.at = [DateTime]::UtcNow.ToString('o')
 if ($ProbeOnly) { return $health }
 $stage = Join-Path $directory.FullName ([IO.Path]::GetRandomFileName())

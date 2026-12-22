@@ -1,7 +1,7 @@
 #requires -Version 7.4
 # Offline tests, no scheduled tasks, credentials or services required.
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot/Test-UmniaPilotReadiness.ps1"
+. "$PSScriptRoot/Test-UmniaPilotReadiness.ps1" -StatusDirectory $PSScriptRoot
 $now = [DateTimeOffset]'2026-12-20T00:00:00Z'
 $history = '{"events":[{"action":"restore","result":"success"},{"action":"backup","result":"verified","at":"2026-12-19T19:00:00+00:00"}],"next":"2026-12-20T19:00:00+00:00"}' | ConvertFrom-Json -AsHashtable
 $tasks = @{
@@ -10,7 +10,7 @@ $tasks = @{
     'UMNIA-Pilot-EncryptedBackup' = 'Ready'
 }
 $health = @{
-    web = $true; api = $true; business_db = $true; admin_db = $true
+    web = $true; api = $true; business_db = $true; admin_db = $true; evidence_store = $true
     disk_free = 10; disk_total = 100; model = 'test/model'; ai_enabled = $false
 }
 function Assert-PilotChecks([string]$Failures, [int]$Workers = 0, [bool]$NeedBroker = $false) {
@@ -19,6 +19,17 @@ function Assert-PilotChecks([string]$Failures, [int]$Workers = 0, [bool]$NeedBro
     if ($actual -ne $Failures) { throw "Expected [$Failures], got [$actual]" }
 }
 Assert-PilotChecks ''
+$health.evidence_store = $false
+Assert-PilotChecks 'evidence_store'
+$health.evidence_store = 'false'
+Assert-PilotChecks 'evidence_store'
+$health.Remove('evidence_store')
+Assert-PilotChecks 'evidence_store'
+$health.evidence_store = $true
+if ((Get-PilotDiskShortfall 100 10) -ne 0 -or (Get-PilotDiskShortfall 100 11) -ne 0 -or
+    (Get-PilotDiskShortfall 101 10) -ne 1 -or (Get-PilotDiskShortfall 700000000000 45000000000) -ne 25000000000) {
+    throw 'Unexpected free-space shortfall'
+}
 Assert-PilotChecks '' 1 $true
 Assert-PilotChecks 'broker_count_ok' 0 $true
 Assert-PilotChecks 'broker_count_ok' 2

@@ -18,7 +18,8 @@ Exit code 0 means the selected checks passed. Exit code 1 means at least one che
 | Failed check | Operator action |
 | --- | --- |
 | `web`, `api`, `business_db`, `admin_db` | Verify Docker Desktop and the intended Compose services. Check a failed API against the database migration level before accepting traffic. |
-| `disk` | The status volume has under 10% available. Review host and Docker storage. Preserve the backup vault, volumes and recovery keys. |
+| `evidence_store` | Check the private RustFS container and its shared network with the Business API before accepting correction images. |
+| `disk` | The volume containing the report has under 10% available. Free at least `disk_shortfall_bytes` on that volume and run the check again. Moving the project to another drive does not move the report or the Docker disk. Review host and Docker storage. Preserve the backup vault, volumes and recovery keys. |
 | `ai_policy`, `ai_catalog` | Verify the saved local AI policy and, when enabled, the router and selected model. |
 | `backup_verified`, `backup_fresh`, `backup_schedule`, `backup_enabled` | Check the newest backup event and the encrypted backup task. The pilot expects a verified backup within 25 hours and a future scheduled run within 25 hours. An intervening restore cannot replace this evidence. A retention failure requires review even when an archive exists. Follow [online recovery](business-online-recovery.md) before any recovery operation. |
 | `broker_manual`, `health_manual` | Check that the two pilot tasks exist and stay disabled. Keep the encrypted backup task separate and enabled. |
@@ -35,6 +36,8 @@ python -I .\scripts\umnia_management_broker.py --directory C:\UMNIA\Management -
 Keep this foreground command running while using Admin. In another existing terminal rerun the readiness command with `-RequireBroker`. Check the intended installation and audit trail before submitting changes. Stop submissions and let requests finish before pressing Ctrl+C in the worker terminal. After a timeout inspect receipts and audit history before retrying. Do not create a recurring launcher.
 
 The publisher atomically replaces `health.json` and timestamps completion in UTC. A false result can indicate a timeout. A missing or stale file in manual mode requires running the publication command again. The disk figures cover the host volume containing the report, in bytes. Docker virtual disk usage can differ.
+
+The read-only check also calls the RustFS readiness endpoint at `http://127.0.0.1:9000/minio/health/ready` from the Business API container. This pilot uses a shared network namespace. Only HTTP 200 passes. This check reads no objects and does not verify bucket permissions or the integrity of individual photos. The published Admin report keeps its existing fields.
 
 The web probe checks the UMNIA title on port 18743. The Business API probe checks readiness on port 18186 inside the pilot container, including its database check. Both PostgreSQL probes check whether the servers accept connections, independently of application authentication. All Docker probes target the Docker Desktop Linux engine through its local named pipe.
 

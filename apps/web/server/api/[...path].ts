@@ -41,6 +41,9 @@ const ALLOWLIST: Route[] = [
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-sandbox'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'ai-chat'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'overview'], noStore: true },
+  { method: 'GET', segments: ['external', 'v1', 'workspaces', 'uuid', 'modules'], noStore: true },
+  { method: 'GET', segments: ['workspaces', 'uuid', 'module-key'], noStore: true },
+  { method: 'PUT', segments: ['workspaces', 'uuid', 'module-key'], noStore: true },
   { method: 'GET', segments: ['workspaces', 'uuid', 'subscriptions'], query: 'page', noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'quote'], noStore: true },
   { method: 'POST', segments: ['workspaces', 'uuid', 'subscriptions', 'trial'], noStore: true },
@@ -302,6 +305,8 @@ export default defineEventHandler(async (event) => {
   const headers: Record<string, string> = {}
   const contentType = event.node.req.headers['content-type']
   if (typeof contentType === 'string' && contentType !== '') headers['Content-Type'] = contentType
+  if (segments[0] === 'external' && event.node.req.rawHeaders.filter((name, i) => i % 2 === 0 && name.toLowerCase() === 'authorization').length !== 1)
+    return fail(event, 401, 'Gunakan satu kunci API.')
   const auth = event.node.req.headers.authorization
   if (typeof auth === 'string' && auth !== '') headers.Authorization = auth
   const plan = event.node.req.headers['x-restore-plan']

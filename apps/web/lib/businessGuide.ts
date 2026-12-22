@@ -263,8 +263,8 @@ export const guides: Guide[] = [
     check: 'Data baru tetap dipertahankan. Akun masuk, hak akses dan pengaktifan modul dikelola terpisah. Jangan kirim berkas cadangan melalui chat.',
     endpoints: [
       ['GET backup','Baca modules dan gunakan ID cakupan, misalnya core.data atau rental.basic.'],
-      ['POST backup/{scope}/export','Kirim {} dan simpan arsip JSON tanpa mengubah isinya.'],
-      ['POST backup/{scope}/preview','Kirim arsip asli, periksa konflik dan simpan plan.'],
+      ['POST backup/{scope}/export','Kirim {} dan simpan arsip JSON tanpa mengubah isinya. Batasnya 10.000 baris dan 5 MiB data, dengan tambahan 10 MiB untuk bukti koreksi di Keuangan dan Semua data usaha.'],
+      ['POST backup/{scope}/preview','Kirim arsip asli, periksa konflik dan simpan plan. Maksimal 21 MiB untuk Keuangan atau Semua data usaha dan 8 MiB untuk pilihan lainnya.'],
       ['POST backup/{scope}/restore','Kirim arsip yang sama beserta header X-Restore-Plan dari pratinjau yang disetujui.']
     ],
     sample: ['POST backup/{scope}/preview', '<berkas JSON asli dari export>','{"missing":2,"conflicts":0,"can_restore":true,"plan":"<hasil pratinjau>"}']

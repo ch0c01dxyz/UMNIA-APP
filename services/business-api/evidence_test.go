@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -164,6 +165,53 @@ func TestCorrectionEvidence(t *testing.T) {
 			t.Fatal(err, report)
 		}
 		archive(ws, "finance.basic", "restore", owner, report.Plan, snap, 200)
+
+		t.Run("large evidence archive", func(t *testing.T) {
+			archive := archiveTestClient(t, env)
+			// Use real, poorly compressible PNGs so the envelope also exceeds 8 MiB.
+			img := image.NewGray(image.Rect(0, 0, 340, 340))
+			rng := rand.New(rand.NewPCG(42, 77))
+			for i := range img.Pix {
+				img.Pix[i] = byte(rng.Uint32())
+			}
+			var buf bytes.Buffer
+			if err := png.Encode(&buf, img); err != nil {
+				t.Fatal(err)
+			}
+			encoded := base64.StdEncoding.EncodeToString(buf.Bytes())
+			add := func(n int) {
+				_, err := env.boot.Exec(`WITH proposals AS (
+                INSERT INTO rental_payment_reversal_proposals(workspace_id,rental_contract_id,payment_id,client_request_id,reason,proposed_by,proposed_at)
+                SELECT workspace_id,rental_contract_id,payment_id,gen_random_uuid()::text,reason,proposed_by,proposed_at
+                FROM rental_payment_reversal_proposals CROSS JOIN generate_series(1,$3::int) WHERE workspace_id=$1 AND id=$2
+                RETURNING workspace_id,id,proposed_by)
+                INSERT INTO correction_evidence(workspace_id,proposal_id,recorded_by,recovery_png,sha256)
+                SELECT workspace_id,id,proposed_by,$4,encode(sha256(decode($4,'base64')),'hex') FROM proposals`, ws, proposal, n, encoded)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			add(42)
+			large := archive(ws, "all.data", "export", owner, "", nil, 200)
+			if len(large) <= 8<<20 {
+				t.Fatalf("fixture too small: %d", len(large))
+			}
+			if _, err := env.boot.Exec("DELETE FROM correction_evidence WHERE workspace_id=$1 AND proposal_id<>$2", ws, proposal); err != nil {
+				t.Fatal(err)
+			}
+			var result archiveReport
+			if err := json.Unmarshal(archive(ws, "all.data", "preview", owner, "", large, 200), &result); err != nil || result.Missing != 42 || !result.CanRestore {
+				t.Fatal(err, result.Missing, result.Conflicts)
+			}
+			archive(ws, "all.data", "restore", owner, result.Plan, large, 200)
+			var count int
+			if err := env.boot.QueryRow("SELECT count(*) FROM correction_evidence WHERE workspace_id=$1 AND recovery_png=$2", ws, encoded).Scan(&count); err != nil || count != 42 {
+				t.Fatal(err, count)
+			}
+			add(42)
+			archive(ws, "finance.basic", "export", owner, "", nil, 413)
+			archive(ws, "rental.basic", "export", owner, "", nil, 200)
+		})
 	}
 	call(owner, nil, 200, "missing")
 	publish := map[string]bool{"publish": true}

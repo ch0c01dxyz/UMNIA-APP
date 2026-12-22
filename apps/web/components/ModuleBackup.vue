@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ApiError, apiFetch, redirectToLogin } from '~/lib/api'
 
-import { archiveTime, checkpointName } from '~/lib/backupCheckpoint'
+import { archiveTime, backupLimitMiB, checkpointName } from '~/lib/backupCheckpoint'
 import { formatRateTime } from '~/lib/rateTime'
 
 interface Scope { id: string, label: string }
@@ -53,7 +53,8 @@ const notice = ref('')
 const id = useId()
 let generation = 0
 const entity = computed(() => scopes.value.find(s => s.id === selected.value))
-const maxBytes = 8 * 1024 * 1024
+const limitMiB = computed(() => backupLimitMiB(selected.value))
+const maxBytes = computed(() => limitMiB.value * 1024 * 1024)
 
 function clearPreview() {
   report.value = null
@@ -69,8 +70,8 @@ function changeScope() {
 function chooseFile(event: Event) {
   clearPreview()
   file.value = (event.target as HTMLInputElement).files?.[0] ?? null
-  if (file.value && (file.value.size === 0 || file.value.size > maxBytes)) {
-    error.value = 'Pilih berkas cadangan yang berisi data dengan ukuran maksimal 8 MiB.'
+  if (file.value && (file.value.size === 0 || file.value.size > maxBytes.value)) {
+    error.value = 'Pilih berkas cadangan yang berisi data dengan ukuran maksimal ' + limitMiB.value + ' MiB.'
     file.value = null
   }
 }
@@ -119,7 +120,7 @@ async function run(action: 'list' | 'export' | 'preview' | 'restore', localLabel
     if (action === 'export' && res.ok) {
       const blob = await res.blob()
       if (!current()) return
-      if (!blob.size || blob.size > maxBytes) throw new Error()
+      if (!blob.size || blob.size > maxBytes.value) throw new Error()
       const timestamp = await archiveTime(blob, ws, scope)
       if (!current()) return
       const url = URL.createObjectURL(blob)
@@ -183,6 +184,9 @@ function toggle(event: Event) {
       <div class="field"><label :for="id+'-scope'">Data yang dicadangkan atau dipulihkan</label>
         <select :id="id+'-scope'" v-model="selected" @change="changeScope"><option v-for="s in scopes" :key="s.id" :value="s.id">{{ s.label }}</option></select>
         <p v-if="scopeHints[selected]" class="hint">{{ scopeHints[selected] }}</p>
+        <p class="hint">Ukuran berkas maksimal {{ limitMiB }} MiB.
+          <template v-if="limitMiB > 8">Foto bukti koreksi mendapat ruang tersendiri dan tetap tersimpan bersama riwayat pembayaran.</template>
+        </p>
       </div>
       <button class="btn btn-secondary" type="button" @click="run('export')">Unduh cadangan</button>
       <section v-if="selected === 'all.data'" class="checkpoint" :aria-labelledby="id+'-checkpoint'">

@@ -2,14 +2,41 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"testing"
 	"time"
 )
+
+func TestWorkspaceArchiveLimits(t *testing.T) {
+	for _, scope := range []string{"finance.basic", "finance.advanced", "all.data", "rental.basic", "core.data", "inventory.basic"} {
+		snapshot, request := archiveLimits(scope)
+		if (snapshot > archiveMaxData) != slices.Contains(archiveScope(scope), "correction_evidence") || base64.StdEncoding.EncodedLen(snapshot)+1024 > request {
+			t.Fatal(scope, snapshot, request)
+		}
+	}
+	for _, tc := range []struct {
+		table string
+		max   int
+	}{{"correction_evidence", archiveMaxEvidence}, {"finance_expenses", archiveMaxData}} {
+		var budget archiveBudget
+		if budget.add(tc.table, tc.max) != nil || !errors.Is(budget.add(tc.table, 1), errArchiveSize) {
+			t.Fatal(tc.table)
+		}
+	}
+	budget := archiveBudget{rows: archiveMaxRows - 1}
+	if budget.add("correction_evidence", 1) != nil || budget.add("parties", 1) != errArchiveSize {
+		t.Fatal("row cap must span both allowances")
+	}
+	if checkArchiveSize(nil, archiveMaxData+1) != errArchiveSize {
+		t.Fatal("non-image data exceeded allowance")
+	}
+}
 
 func TestWorkspaceArchiveRestore(t *testing.T) {
 	if os.Getenv("UMNIA_WORKSPACE_BACKUP_DATABASE_URL") == "" {

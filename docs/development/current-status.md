@@ -1,10 +1,11 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-23. Published history through PR #137. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-24. Published history through PR #138. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
+- [PR #138](https://github.com/ch0c01dxyz/UMNIA-APP/pull/138) at [f1fd6b5](https://github.com/ch0c01dxyz/UMNIA-APP/commit/f1fd6b58df1338a4010a77e91af5a7873674dfd7) verified [concurrent rental approvals and role-specific reads](../reviews/active-payments-scale.md) using 20,000 synthetic rentals. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51363950267) passed. The scale suite runs separately in disposable QA.
 - [PR #137](https://github.com/ch0c01dxyz/UMNIA-APP/pull/137) at [463329f](https://github.com/ch0c01dxyz/UMNIA-APP/commit/463329f1bd71ef9bf050e63d2e730ef5f47ae74f) added a [read-only access check after database recovery](../operations/business-online-recovery.md). [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51222141706) passed.
 - [PR #136](https://github.com/ch0c01dxyz/UMNIA-APP/pull/136) at [16df24a](https://github.com/ch0c01dxyz/UMNIA-APP/commit/16df24a6243bd91f8dfc93283097c27fe0c32176) added owner-managed API keys for active module status. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51157286883) and [Admin CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51157287770) passed. Signed webhook delivery remains pending.
 - [PR #135](https://github.com/ch0c01dxyz/UMNIA-APP/pull/135) at [15ea35f](https://github.com/ch0c01dxyz/UMNIA-APP/commit/15ea35fb67a62293fbffe6e53d3ea0f2719fea24) added one-time module trials and itemized bundle checkout. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51062642487) passed.

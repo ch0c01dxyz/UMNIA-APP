@@ -17,3 +17,22 @@ The runtime role's query plan put a scan of the totals inside the correlated pen
 The receivables query computes eligible proposals once and tests membership against their non-null contract IDs. The five read policies retain per-row tenant equality. Membership and view permission are evaluated for the current tenant and subject once per statement. The approvals, deposits, ledger and write policies are unchanged.
 
 Two Windows Compose runs on PostgreSQL 16 returned the expected amounts. In the run with explicit 10-second assertions, the last customer page took 0.585 s. The four customer export requests took 0.477, 0.429, 0.619 and 0.896 s. Receivables page 1,000 took 0.589 s. The over-limit receivables export returned 409 in 0.543 s. This is a single-client QA measurement. It does not establish concurrent production capacity.
+
+## Concurrent reads and repeated approval on migration 046
+
+Run the entire test with `go test -race -tags scale -count=1 -v -run '^TestActivePaymentsScale$' .` in the disposable test service. The normal CI suite omits the scale tag.
+
+On 23 December 2026, Windows Compose ran Go 1.26.11 and PostgreSQL 16.15 with a temporary in-memory data directory. Each of three rounds began with a manager proposing IDR 25,000 on the same partially paid rental. A shared start signal released seven HTTP requests from four accounts per round. The directory and invoice could show the pending proposal with the previous balance or the posted payment with the lower balance. The test rejects a mix of those states within either response.
+
+| Concurrent request | Observed range with race detection |
+|---|---:|
+| Owner approving the same proposal twice | 45–152 ms |
+| Owner reading receivables page 1,000 | 903–1,284 ms |
+| Manager opening the invoice | 656–987 ms |
+| Manager reading the first 100 outstanding customers | 1,000–1,379 ms |
+| Cashier reading the last 100 customers without contacts or bill details | 281–368 ms |
+| Another business attempting to read the report (403) | 79–91 ms |
+
+All 21 requests met the 10-second target. Each pair of approvals returned one 201 and one 200 with the same payment ID. The test checked the payment count, contract balance and total receivables after each round. The final 20,003 payments left IDR 25,000 on this contract and IDR 1,799,935,000 outstanding overall. The race detector reported no issues. Cleanup left zero customers, contracts, proposals and payments.
+
+These local HTTP checks cover three short bursts. Sustained throughput, production storage latency, external network costs and browser rendering remain unmeasured.

@@ -6,7 +6,7 @@ Keep concise contracts, decisions and acceptance summaries here. Keep new raw lo
 
 ## Acceptance checks
 
-- [20,000 active rental payments](active-payments-scale.md) covers directory, export and receivables response times on 043 and 044.
+- [20,000 active rental payments](active-payments-scale.md) covers directory, export and receivables response times on 043 and 044, plus concurrent reads and approvals on 046.
 - [Pilot visual review](pilot-visual-wib.md) covers page layout, WIB and signed-in keyboard navigation.
 - [Pilot tools](pilot-tools.md) covers owner checkpoints, edition preview, payment correction images, the migration 044 recovery drill and Excel imports for catalog items, physical units and rates.
 - [Managed AI and rental receivables](managed-ai-scope.md) covers model availability and role-specific access.

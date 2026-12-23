@@ -62,7 +62,20 @@ SELECT app.is_member('00000000-0000-4000-8000-000000000000',
 ROLLBACK;
 ~~~
 
-4. Sign in to the isolated application with QA identities. Check that an owner and manager can read and update a synthetic customer contact, a cashier can see the customer without the contact, and an unrelated account cannot access either record. Compare business, payment and audit counts with the expected snapshot. Check a known payment and the latest transactions against independently retained records before authorizing cutover.
+4. For a populated database with the management extension installed, run [the restored access check](../../services/business-api/operations/verify_restored_access.sql) from the repository root. Use a fresh psql session as the target bootstrap operator. The script uses a read-only transaction and checks every business. Compare the reported count with the snapshot. Stop on any failure and investigate inactive owners, role provisioning, row security, invalid database objects or restored API grants. Keep traffic off the target until resolved.
+
+~~~powershell
+Get-Content -Raw services/business-api/operations/verify_restored_access.sql |
+    docker exec -i $targetContainer psql -X -v ON_ERROR_STOP=1 -U $targetBootstrap -d $restoredDatabase
+if ($LASTEXITCODE) { throw 'Restored access verification failed' }
+~~~
+
+~~~bash
+psql -X -v ON_ERROR_STOP=1 -U "$target_bootstrap" -d "$restored_database" \
+  -f services/business-api/operations/verify_restored_access.sql
+~~~
+
+5. Sign in to the isolated application with QA identities. Check that an owner and manager can read and update a synthetic customer contact, a cashier can see the customer without the contact, and an unrelated account cannot access either record. Compare business, payment and audit counts with the expected snapshot. Check a known payment and the latest transactions against independently retained records before authorizing cutover.
 
 ## Apply the retention period from the local Admin panel
 
@@ -87,6 +100,14 @@ python3 scripts/business_online_backup.py backup "${options[@]}" --database umni
 The preview is read-only. Use the second command in the existing backup job to apply retention after a new encrypted dump is verified. Cleanup targets expired encrypted dump assets with matching local receipts for that backup source. Release records, local keys, receipts, legacy archives, physical base backups and WAL remain available. A shorter period can make more assets eligible on the next successful run.
 
 ## QA evidence
+
+### Pilot recovery after PR #136, 23 December 2026
+
+The Windows pilot backup task ran on demand at 07:19 WIB with seven-day retention. Download from the private release, receipt verification, local decryption and PostgreSQL restore took 3.88 seconds on the first attempt. This excludes cluster preparation, validation and cutover. The target used PostgreSQL 16 on temporary storage with external networking disabled.
+
+- At migration 046, row counts and ordered content checksums matched for 58 tables and nine views across the public and management schemas, including six businesses, eight payments and 93 audit events. Replaying management SQL preserved all 66 relations checked separately from the migration table.
+- The application role passed owner and unrelated-account checks for six businesses. On the disposable copy, 30 HTTP requests exercised sign-in, invitations, customer contact access for four account types, key issuance and revocation. A second restore matched the same 67 relations. The read-only script rejected eight isolated test changes covering login, grants, constraints, row security and cross-business data visibility. Each change was rolled back.
+- The source contained no module keys, correction photos or paid subscription receipts. A separate synthetic logical restore during PR #136 retained five businesses and 20 audit events while omitting one API grant. No production cutover or physical disaster recovery was exercised.
 
 On 13 December 2026 the Windows Compose drill downloaded the encrypted release asset from GitHub, checked it against its local receipt, decrypted it locally and restored it into a fresh database. All 37 user tables matched the source by row count and row-content digest (3,406 rows). Download, verification, decryption and database restoration took 3.15 seconds for the 453,298-byte ciphertext. This measures a small QA archive with existing PostgreSQL roles on the same cluster. The native PostgreSQL restore on Ubuntu is recorded below.
 

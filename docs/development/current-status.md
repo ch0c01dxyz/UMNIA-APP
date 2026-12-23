@@ -1,10 +1,11 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-22. Published history through PR #135. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-23. Published history through PR #136. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
+- [PR #136](https://github.com/ch0c01dxyz/UMNIA-APP/pull/136) at [16df24a](https://github.com/ch0c01dxyz/UMNIA-APP/commit/16df24a6243bd91f8dfc93283097c27fe0c32176) added owner-managed API keys for active module status. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51157286883) and [Admin CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51157287770) passed. Signed webhook delivery remains pending.
 - [PR #135](https://github.com/ch0c01dxyz/UMNIA-APP/pull/135) at [15ea35f](https://github.com/ch0c01dxyz/UMNIA-APP/commit/15ea35fb67a62293fbffe6e53d3ea0f2719fea24) added one-time module trials and itemized bundle checkout. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51062642487) passed.
 - [PR #134](https://github.com/ch0c01dxyz/UMNIA-APP/pull/134) at [e52c290](https://github.com/ch0c01dxyz/UMNIA-APP/commit/e52c2906552c0ffc849e0c6c845ca1e93808b382) restricted paid access to current subscription periods. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51027887987) passed.
 - [PR #133](https://github.com/ch0c01dxyz/UMNIA-APP/pull/133) at [218c917](https://github.com/ch0c01dxyz/UMNIA-APP/commit/218c9174992673af97d8e6a3f5723a136d78b792) added pilot evidence storage and free capacity checks. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51012138775) passed.
@@ -54,6 +55,8 @@ Business API migrations 032 through 035 are in [migrations](../../services/busin
 On **Beranda usaha**, **Kesehatan usaha** shows rentals out on hire and tracked stock for active, entitled modules. Only the owner sees the finance figures. Payment and reversal approvals require both Rental and Finance. **Pusat notifikasi** counts groups of alerts. Opening the page or selecting **Perbarui ringkasan** refreshes the data. No external notifications are sent.
 
 ## Verification evidence
+
+- The [23 December pilot recovery drill](../operations/business-online-recovery.md#pilot-recovery-after-pr-136-23-december-2026) matched all 67 tables and views. API sign-in and permissions were tested using synthetic accounts on the isolated copy.
 
 - The PR #105 main run passed 286 Playwright tests. Focused Compose checks passed 36 tests. Isolated browser QA verified a cash deficit of IDR 25,000 and a budget overrun of IDR 5,000 on a budget of IDR 20,000. Revoking Finance access removed the figures after refresh. Dashboard layouts were checked at 360, 768 and 1366 pixels.
 - Local pilot checks covered API readiness, rejection of unauthenticated overview requests and the updated API guide. The authenticated dashboard exercise used isolated QA data.

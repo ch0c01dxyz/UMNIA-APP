@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -133,4 +134,117 @@ func TestActivePaymentsScale(t *testing.T) {
 		t.Fatalf("unexpected receivables: count=%v partial=%v due=%v rows=%d", report["count"], report["partial_count"], report["outstanding_minor"], len(report["rows"].([]any)))
 	}
 	request("GET", "/finance/receivables/export?page=1", nil, 409)
+	checkConcurrentInstallments(t, env, r, count)
+}
+
+func checkConcurrentInstallments(t *testing.T, env *activationEnv, r custodyRefs, count int) {
+	t.Helper()
+	ws, owner := env.wsA, env.ownerToken
+	base := "/workspaces/" + ws
+	// Keep the bill open so the last page has the same size in both snapshots.
+	for round := 1; round <= 3; round++ {
+		key := fmt.Sprintf("installment-%d", round)
+		c, proposal := proposePayment(t, env.srv, ws, r.draftID, env.mgrToken, key,
+			map[string]string{"method": "cash", "currency": "IDR", "amount_minor": "25000"})
+		proposalID, _ := proposal["id"].(string)
+		if c != 201 || proposalID == "" {
+			t.Fatalf("installment proposal: %d", c)
+		}
+		due := 100000 - round*25000
+		outstanding := 1800010000 - round*25000
+		checkBalance := func(t *testing.T, amount, pending any) {
+			t.Helper()
+			if !(amount == strconv.Itoa(due+25000) && pending == true ||
+				amount == strconv.Itoa(due) && pending == false) {
+				t.Fatalf("inconsistent snapshot: due=%v pending=%v", amount, pending)
+			}
+		}
+		var ready, done sync.WaitGroup
+		start := make(chan struct{})
+		launch := func(name string, run func(*testing.T)) {
+			ready.Add(1)
+			done.Go(func() {
+				// A filtered subtest may never enter its callback.
+				ready.Done()
+				<-start
+				t.Run(key+"/"+name, func(t *testing.T) {
+					begin := time.Now()
+					run(t)
+					elapsed := time.Since(begin)
+					t.Logf("%s time=%v", name, elapsed)
+					if elapsed > 10*time.Second {
+						t.Errorf("%s exceeded 10s", name)
+					}
+				})
+			})
+		}
+		var codes [2]int
+		var ids [2]string
+		for i := range codes {
+			launch(fmt.Sprintf("approve-%d", i), func(t *testing.T) {
+				code, v := approvePayment(t, env.srv, ws, r.draftID, proposalID, owner, key)
+				codes[i] = code
+				ids[i], _ = v["id"].(string)
+			})
+		}
+		launch("owner-report", func(t *testing.T) {
+			code, v := doJSON(t, env.srv, "GET", base+"/finance/receivables?page=1000", owner, nil)
+			sum := v["outstanding_minor"]
+			if code != 200 || v["count"] != float64(count) || len(v["rows"].([]any)) != 20 ||
+				(sum != strconv.Itoa(outstanding) && sum != strconv.Itoa(outstanding+25000)) {
+				t.Fatalf("report: status=%d due=%v", code, sum)
+			}
+		})
+		launch("manager-invoice", func(t *testing.T) {
+			code, v := doJSON(t, env.srv, "GET", base+"/rental/contracts/"+r.draftID+"/documents", env.mgrToken, nil)
+			if code != 200 {
+				t.Fatal(code)
+			}
+			checkBalance(t, v["outstanding_minor"], v["payment_pending"])
+		})
+		launch("manager-search", func(t *testing.T) {
+			code, v := doJSON(t, env.srv, "POST", base+"/customers/search?limit=100", env.mgrToken, map[string]string{"filter": "outstanding"})
+			if code != 200 || len(v["items"].([]any)) != 100 {
+				t.Fatalf("directory: status=%d", code)
+			}
+			row := v["items"].([]any)[0].(map[string]any)
+			if row["id"] != r.custID {
+				t.Fatal("expected first customer")
+			}
+			checkBalance(t, row["due_minor"], row["pending"])
+		})
+		launch("cashier-search", func(t *testing.T) {
+			code, v := doJSON(t, env.srv, "POST", base+"/customers/search?limit=100&offset=19900", env.cashToken, map[string]string{})
+			if code != 200 || v["can_view_bills"] != false || len(v["items"].([]any)) != 100 {
+				t.Fatalf("cashier directory: status=%d", code)
+			}
+			for _, item := range v["items"].([]any) {
+				row := item.(map[string]any)
+				if row["email"] != nil || row["whatsapp"] != nil || row["due_minor"] != "0" || row["pending"] != false {
+					t.Fatal("cashier received contact or billing data")
+				}
+			}
+		})
+		launch("other-business", func(t *testing.T) {
+			code, v := doJSON(t, env.srv, "GET", base+"/finance/receivables?page=1", env.otherToken, nil)
+			if code != 403 || v["rows"] != nil || v["outstanding_minor"] != nil {
+				t.Fatal("cross-business report access")
+			}
+		})
+		ready.Wait()
+		close(start)
+		done.Wait()
+		if ids[0] == "" || ids[0] != ids[1] || (codes != [2]int{200, 201} && codes != [2]int{201, 200}) {
+			t.Fatalf("expected one approval and one replay: %v", codes)
+		}
+		if countRows(t, env.boot, "rental_payments", ws) != count+round {
+			t.Fatal("unexpected number of posted payments")
+		}
+		if total, paid, left := totalsFromGET(t, env, r.draftID); total != "150000" || paid != strconv.Itoa(150000-due) || left != strconv.Itoa(due) {
+			t.Fatalf("after approval: total=%s paid=%s due=%s", total, paid, left)
+		}
+		if code, v := doJSON(t, env.srv, "GET", base+"/finance/receivables?page=1000", owner, nil); code != 200 || v["outstanding_minor"] != strconv.Itoa(outstanding) {
+			t.Fatalf("after approval: report status=%d due=%v", code, v["outstanding_minor"])
+		}
+	}
 }

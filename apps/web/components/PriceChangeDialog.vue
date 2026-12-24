@@ -44,11 +44,11 @@ async function save() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="price-change" aria-labelledby="change-price-heading" @cancel.prevent="!busy && emit('close')">
+  <dialog ref="dialog" class="price-change" aria-labelledby="change-price-heading" aria-describedby="change-price-item change-price-impact" @cancel.prevent="!busy && emit('close')">
     <form @submit.prevent="save">
       <h2 id="change-price-heading">{{ remove ? 'Hapus tarif' : 'Edit tarif' }}</h2>
-      <p><strong>{{ itemLabel }}</strong> · {{ formatRateAmount(row.amount_minor, row.currency) }}</p>
-      <p>{{ remove ? 'Tarif ini akan dihapus dari daftar. Jika ada tarif lain yang berlaku, penawaran baru akan menggunakannya.' : 'Harga baru akan digunakan sesuai periode dan jadwal berlakunya.' }} Nilai sewa yang sudah disepakati tetap tersimpan.</p>
+      <p id="change-price-item"><strong>{{ itemLabel }}</strong> · {{ formatRateAmount(row.amount_minor, row.currency) }}</p>
+      <p id="change-price-impact">{{ remove ? 'Tarif ini akan dihapus dari daftar. Jika ada tarif lain yang berlaku, penawaran baru akan menggunakannya.' : 'Harga baru akan digunakan sesuai periode dan jadwal berlakunya.' }} Nilai sewa yang sudah disepakati tetap tersimpan.</p>
       <template v-if="!remove">
         <label for="edit-rate-amount">Harga per periode</label>
         <input id="edit-rate-amount" v-model="amount" type="text" inputmode="numeric" maxlength="19" required :disabled="busy">

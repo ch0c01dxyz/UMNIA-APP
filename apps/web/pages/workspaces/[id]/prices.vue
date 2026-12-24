@@ -171,6 +171,7 @@ const canManage = ref(false)
 const editingRow = ref<PriceRow | null>(null)
 const removing = ref(false)
 const changedNotice = ref('')
+const changeStatus = ref<HTMLElement>()
 const itemNotFound = ref(false)
 const itemArchived = ref(false)
 const scheduled = ref(false)
@@ -926,6 +927,10 @@ async function submitCreate(resend = false) {
 async function resendCreate() {
   await submitCreate(true)
 }
+function rateLabel(row: PriceRow) {
+  const item = row.item_label || catalogLabel(row.catalog_item_id)
+  return `tarif ${item}, ${periodLabels[row.billing_period]}, ${formatRateAmount(row.amount_minor, row.currency)}, mulai ${formatRateTime(row.valid_from)}`
+}
 function changeRate(row: PriceRow, remove: boolean) {
   changedNotice.value = ''
   removing.value = remove
@@ -935,6 +940,7 @@ async function finishChange() {
   editingRow.value = null
   saved.value = null
   changedNotice.value = removing.value ? 'Tarif dihapus.' : 'Perubahan tarif tersimpan.'
+  nextTick(() => changeStatus.value?.focus())
   await refreshPrices('Gagal memperbarui daftar tarif. Silakan muat ulang.')
 }
 const importKey = ref(0)
@@ -987,7 +993,7 @@ function exportCells(row: PriceRow): string[] {
             <a class="btn btn-secondary" href="#add-heading">Atur tarif</a>
           </div>
           <p v-if="!selectedItemId" class="muted">Semua barang ditampilkan. Pilih barang pada formulir untuk melihat tarifnya saja.</p>
-          <p v-if="changedNotice" role="status">{{ changedNotice }}</p>
+          <p v-if="changedNotice" ref="changeStatus" tabindex="-1" role="status">{{ changedNotice }}</p>
           <template v-if="itemNotFound">
             <p class="alert" role="alert">Barang tidak ditemukan di usaha ini.</p>
           </template>
@@ -1007,8 +1013,8 @@ function exportCells(row: PriceRow): string[] {
                 <td data-label="Mulai berlaku">{{ formatRateTime(row.valid_from) }}</td>
                 <td data-label="Berakhir">{{ row.valid_to ? formatRateTime(row.valid_to) : 'Sampai diganti' }}</td>
                 <td data-label="Tindakan" v-if="canManage"><div class="record-actions">
-                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, false)">Edit</button>
-                  <button class="btn btn-secondary" type="button" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button></div>
+                  <button class="btn btn-secondary" type="button" :aria-label="`Edit ${rateLabel(row)}`" :disabled="fieldsLocked" @click="changeRate(row, false)">Edit</button>
+                  <button class="btn btn-secondary" type="button" :aria-label="`Hapus ${rateLabel(row)}`" :disabled="fieldsLocked" @click="changeRate(row, true)">Hapus</button></div>
                 </td>
             </tr>
           </WorkspaceDataTable>

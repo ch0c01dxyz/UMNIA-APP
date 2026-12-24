@@ -1,10 +1,11 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-24. Published history through PR #139. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-24. Published history through PR #140. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
+- [PR #140](https://github.com/ch0c01dxyz/UMNIA-APP/pull/140) at [e9c3c7b](https://github.com/ch0c01dxyz/UMNIA-APP/commit/e9c3c7b9326b65ea465c15b9c26199d8f3a95379) verified [billing isolation across 100 businesses and two customer spreadsheets](../reviews/active-payments-scale.md). [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51567774740) passed.
 - [PR #139](https://github.com/ch0c01dxyz/UMNIA-APP/pull/139) at [1cf0714](https://github.com/ch0c01dxyz/UMNIA-APP/commit/1cf0714df8f218117891ebecf6bc6b1ca745a006) added [sustained billing checks](../reviews/active-payments-scale.md) with four readers and 60 installments in one business. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51424784176) passed.
 - [PR #138](https://github.com/ch0c01dxyz/UMNIA-APP/pull/138) at [f1fd6b5](https://github.com/ch0c01dxyz/UMNIA-APP/commit/f1fd6b58df1338a4010a77e91af5a7873674dfd7) verified [concurrent rental approvals and role-specific reads](../reviews/active-payments-scale.md) using 20,000 synthetic rentals. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51363950267) passed. The scale suite runs separately in disposable QA.
 - [PR #137](https://github.com/ch0c01dxyz/UMNIA-APP/pull/137) at [463329f](https://github.com/ch0c01dxyz/UMNIA-APP/commit/463329f1bd71ef9bf050e63d2e730ef5f47ae74f) added a [read-only access check after database recovery](../operations/business-online-recovery.md). [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51222141706) passed.

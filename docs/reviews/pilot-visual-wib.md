@@ -14,3 +14,15 @@ Evidence remains local under `.local/shots`, `.local/adminshots` and `.local/aft
 In Chromium at 360 px, tabbing from the theme control to Asisten AI placed most of its link outside the horizontal menu. Focus now scrolls the nearest edge into view with space for the outline. All 11 links had an intersection ratio of 1 when tabbing through the 360 × 640 menu.
 
 Across 360, 768 and 1366 px, both themes, a synthetic owner and nine pages (customers, catalog, rates, units, rentals, members, modules, finance and rental payments), the repeat probe recorded 1,692 Tab stops with no covered control or horizontal document overflow. For wrapped links it checked individual line boxes. Native date and month inputs use internal focusable parts. The probe accepted focus within those controls. The test sampled the first controls on each page and did not evaluate screen readers or all dialog and permission states.
+
+## Record dialogs and keyboard focus, 24 December 2026
+
+On the pilot web image from `16df24a`, saving a customer or rate left focus on the document body. Rate action names repeated across rows and the delete dialogs had no programmatic description. The updated pages focus a persistent status above the list after a successful change. Cancelling returns focus to the trigger. Rate buttons include the item, period, amount and start time in their accessible names. The visible labels remain Edit and Hapus.
+
+Windows Compose ran a production web build with isolated synthetic data. Two focused Playwright cases in `owner-flow.spec.ts` covered keyboard entry, cancellation, editing, deletion and focus after list refresh. Chromium also checked the following with reduced motion enabled.
+
+- Customers, catalog and rates across three roles, two themes and 360 × 720, 768 × 1024 and 1440 × 900 viewports gave 54 list states. Owners and managers had row actions. Cashiers saw the records without Edit or Hapus buttons.
+- The 72 edit and delete dialogs passed checks for initial focus, Tab within the dialog, Escape, return to the trigger, horizontal fit and accessible delete descriptions. The probe checked 234 focus positions using hit testing at the control center and an outline or box shadow.
+- Nine additional keyboard saves by a manager at 360 × 640, 768 × 1024 and 1440 × 900 left the visible status focused after the refresh. Local evidence includes 135 captures in `.local/a3-141-shots`. Screenshots were visually sampled.
+
+These results cover Chromium accessibility information and keyboard behavior. Speech output with a screen reader, physical devices, other browsers and the payment evidence viewer remain outside this check.

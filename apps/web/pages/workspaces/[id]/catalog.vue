@@ -43,6 +43,7 @@ const noPermission = ref(false)
 const workspace = ref<Workspace | null>(null)
 const canManage = ref(false)
 const changeNotice = ref('')
+const changeStatus = ref<HTMLElement>()
 const items = ref<CatalogRow[]>([])
 const pageOffset = ref(0)
 const nextOffset = ref(0)
@@ -352,6 +353,7 @@ async function resendCreate() {
 }
 async function changed(notice: string) {
   changeNotice.value = notice
+  nextTick(() => changeStatus.value?.focus())
   saved.value = null
   await refreshListAfterSave()
 }
@@ -396,6 +398,7 @@ function exportCells(row: CatalogRow): string[] {
             <h2 id="list-heading">Daftar barang</h2>
             <a class="btn btn-secondary" href="#add-heading">Tambah barang</a>
           </div>
+          <p v-if="changeNotice" ref="changeStatus" tabindex="-1" role="status">{{ changeNotice }}</p>
           <p v-if="reloadError" class="alert" role="alert">
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave">Muat ulang daftar</button>
@@ -410,7 +413,6 @@ function exportCells(row: CatalogRow): string[] {
                 <td data-label="Tindakan" v-if="canManage"><MasterRecordActions :row="row" :disabled="loadingMore || busy" @saved="changed" /></td>
             </tr>
           </WorkspaceDataTable>
-          <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
           <p v-if="loadMoreError" class="alert" role="alert">{{ loadMoreError }}</p>
           <TablePager :offset="pageOffset" :size="PAGE_LIMIT" :more="hasMore" :busy="loadingMore" @previous="loadMore(true)" @next="loadMore()" />
         </section>

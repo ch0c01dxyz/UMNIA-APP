@@ -57,6 +57,7 @@ function clearContact() {
   contact.value.whatsapp = contact.value.email = contact.value.address = ''
 }
 const changeNotice = ref('')
+const changeStatus = ref<HTMLElement>()
 const items = ref<CustomerRow[]>([])
 const pageOffset = ref(0)
 const canAdjust = ref(false)
@@ -226,6 +227,7 @@ async function imported(count: number) {
 
 async function changed(notice: string) {
   changeNotice.value = notice
+  nextTick(() => changeStatus.value?.focus())
   saved.value = null
   await refreshListAfterSave(items.value.length === 1 ? Math.max(0, pageOffset.value - PAGE_LIMIT) : pageOffset.value)
 }
@@ -519,6 +521,7 @@ async function resendCreate() {
             <h2 id="list-heading">Daftar pelanggan</h2>
             <a class="btn btn-secondary" href="#add-heading">Tambah pelanggan</a>
           </div>
+          <p v-if="changeNotice" ref="changeStatus" tabindex="-1" role="status">{{ changeNotice }}</p>
           <p v-if="reloadError" class="alert" role="alert">
             {{ reloadError }}
             <button type="button" class="btn btn-secondary" @click="refreshListAfterSave(reloadOffset)">Muat ulang daftar</button>
@@ -575,7 +578,6 @@ async function resendCreate() {
             <span aria-live="polite">Halaman {{ Math.floor(pageOffset / PAGE_LIMIT) + 1 }}</span>
             <button type="button" class="btn btn-secondary" :disabled="!hasMore || loadingMore || !!selected" @click="changePage(pageOffset + PAGE_LIMIT)">{{ loadingMore ? 'Memuat…' : 'Berikutnya' }}</button>
           </nav>
-          <p v-if="changeNotice" role="status">{{ changeNotice }}</p>
           <p v-if="adjustmentNotice" class="alert alert-ok" role="status">{{ adjustmentNotice }}</p>
           <CustomerDepositHistory v-if="historyCustomer && items.includes(historyCustomer) && !selected" :key="historyCustomer.id" :workspace="wsId" :customer="historyCustomer.id" :name="historyCustomer.display_name" @close="historyCustomer = null" />
           <section v-if="selected" class="card deposit-editor" aria-labelledby="edit-saldo">

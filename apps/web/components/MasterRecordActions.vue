@@ -11,6 +11,7 @@ const route = useRoute()
 const label = computed(() => 'display_name' in props.row ? 'pelanggan' : 'barang')
 const title = computed(() => 'display_name' in props.row ? props.row.display_name : props.row.name)
 const dialog = ref<HTMLDialogElement>()
+const descriptionId = useId()
 const mode = ref<'edit' | 'delete' | null>(null)
 const name = ref('')
 const sku = ref('')
@@ -30,6 +31,12 @@ async function open(action: 'edit' | 'delete') {
   mode.value = action
   await nextTick()
   dialog.value?.showModal()
+}
+
+function onClose(event: Event) {
+  // The browser can deliver close after the user has reopened the dialog.
+  const current = dialog.value
+  if (current && current === event.target && !current.open) mode.value = null
 }
 
 async function save() {
@@ -63,7 +70,7 @@ async function save() {
     <button class="btn btn-secondary" type="button" :disabled="disabled" :aria-label="`Edit ${label} ${title}`" @click="open('edit')">Edit</button>
     <button class="btn btn-secondary" type="button" :disabled="disabled" :aria-label="`Hapus ${label} ${title}`" @click="open('delete')">Hapus</button>
   </div>
-  <dialog v-if="mode" ref="dialog" class="master-dialog card" :aria-label="`${mode === 'edit' ? 'Ubah' : 'Hapus'} ${label}`" @cancel="busy && $event.preventDefault()" @close="mode = null">
+  <dialog v-if="mode" ref="dialog" class="master-dialog card" :aria-label="`${mode === 'edit' ? 'Ubah' : 'Hapus'} ${label}`" :aria-describedby="mode === 'delete' ? descriptionId : undefined" @cancel="busy && $event.preventDefault()" @close="onClose">
     <form @submit.prevent="save">
       <h3>{{ mode === 'edit' ? 'Ubah' : 'Hapus' }} {{ label }}</h3>
       <template v-if="mode === 'edit'">
@@ -73,7 +80,7 @@ async function save() {
           <label class="field">Satuan<input v-model="unit" required></label>
         </template>
       </template>
-      <p v-else>Hapus <strong>{{ title }}</strong> dari daftar? Data yang sudah digunakan dalam transaksi tetap disimpan.</p>
+      <p v-else :id="descriptionId">Hapus <strong>{{ title }}</strong> dari daftar? Data yang sudah digunakan dalam transaksi tetap disimpan.</p>
       <p v-if="error" role="alert" class="alert">{{ error }}</p>
       <div class="master-buttons">
         <button class="btn btn-secondary" type="button" :disabled="busy" :autofocus="mode === 'delete'" @click="dialog?.close()">Batal</button>

@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"sync"
@@ -34,9 +35,16 @@ func seedActivePaymentsScale(t *testing.T) (*activationEnv, custodyRefs, int) {
 	}
 
 	const count = 20000
+	addPaidRentals(t, env, r, count-1, 50000, env.mgrID)
+	analyzeBilling(t, env)
+	return env, r, count
+}
+
+func addPaidRentals(t *testing.T, env *activationEnv, r custodyRefs, n, paid int, proposer string) {
+	t.Helper()
 	_, err := env.boot.Exec(`WITH customers AS (
  INSERT INTO parties(workspace_id,display_name)
- SELECT $1,i::text FROM generate_series(1,$2::int-1) i RETURNING id,display_name
+ SELECT $1,i::text FROM generate_series(1,$2::int) i RETURNING id,display_name
  ), contacts AS (
  INSERT INTO customer_contacts(workspace_id,customer_id,email,whatsapp,address)
  SELECT $1,id,display_name||'@example.test','','' FROM customers
@@ -61,23 +69,174 @@ func seedActivePaymentsScale(t *testing.T) (*activationEnv, custodyRefs, int) {
  FROM prices f JOIN holds h ON h.draft_id=f.rental_contract_id
  ), proposals AS (
  INSERT INTO rental_payment_proposals(workspace_id,rental_contract_id,rental_agreed_price_id,client_request_id,amount_minor,currency,method,proposed_by,proposed_at)
- SELECT $1,rental_contract_id,id,client_request_id,50000+client_request_id::int,'IDR','cash',$8,now() FROM prices
+ SELECT $1,rental_contract_id,id,client_request_id,$9::int+client_request_id::int,'IDR','cash',$8,now() FROM prices
  RETURNING *
  )
  INSERT INTO rental_payments(workspace_id,rental_contract_id,rental_agreed_price_id,proposal_id,client_request_id,
  amount_minor,currency,method,proposed_by,proposed_at,approved_by,approved_at)
  SELECT $1,rental_contract_id,rental_agreed_price_id,id,client_request_id,amount_minor,currency,method,proposed_by,proposed_at,$7,now()
- FROM proposals`, ws, count, r.itemID, r.starts, r.ends, r.priceID, env.ownerID, env.mgrID)
+ FROM proposals`, env.wsA, n, r.itemID, r.starts, r.ends, r.priceID, env.ownerID, proposer, paid)
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func analyzeBilling(t *testing.T, env *activationEnv) {
+	t.Helper()
 	for _, table := range []string{"parties", "customer_contacts", "rental_contracts", "rental_agreed_prices", "rental_custody", "rental_payment_proposals", "rental_payments"} {
 		if _, err := env.boot.Exec("ANALYZE " + table); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
 
-	return env, r, count
+// Each owner uses the same item, customer names and request keys. Only the
+// tenant, record IDs and balances distinguish one business from the next.
+func TestMultiBusinessBillingScale(t *testing.T) {
+	const businesses, contracts = 100, 200
+	db, boot := testDB(t), bootstrapDB(t)
+	db.SetMaxOpenConns(12)
+	db.SetMaxIdleConns(12)
+	srv := httptest.NewServer(newMux(db))
+	t.Cleanup(srv.Close)
+	steps := [...]string{"report", "foreign report", "proposal", "foreign approval", "approval", "replay", "export"}
+	type business struct {
+		env       activationEnv
+		draft     string
+		due       int
+		durations [len(steps)]time.Duration
+	}
+	var tenants [businesses]business
+	suffix := time.Now().UnixNano()
+	for i := range tenants {
+		b := &tenants[i]
+		email := fmt.Sprintf("scale-%d-%d@example.test", suffix, i)
+		token := registerAndLogin(t, srv, email)
+		ws := createWorkspace(t, srv, token, fmt.Sprintf("Scale %d", i))
+		b.env = activationEnv{srv: srv, db: db, boot: boot, wsA: ws, ownerToken: token, ownerID: subjectID(t, db, email)}
+		cleanLateFeeFixture(t, &b.env, ws, "rental_payments", "rental_payment_proposals", "rental_custody",
+			"rental_holds", "rental_agreed_prices", "rental_contracts", "physical_assets", "price_versions",
+			"catalog_items", "parties", "module_installations", "module_entitlements")
+		activateRental(t, &b.env)
+		activateFinance(t, &b.env, ws, token)
+		code, item := createCatalogItem(t, srv, ws, token, map[string]string{"sku": "SAME", "name": "Rental", "unit": "pcs"})
+		if code != 201 {
+			t.Fatalf("item %d: %d", i, code)
+		}
+		itemID := item["id"].(string)
+		code, price := createPrice(t, srv, ws, itemID, token, "price", map[string]string{"amount_minor": "150000", "currency": "IDR"})
+		if code != 201 {
+			t.Fatalf("price %d: %d", i, code)
+		}
+		start := dbCutoff(t, boot)
+		r := custodyRefs{itemID: itemID, priceID: price["id"].(string), starts: start, ends: start.Add(23 * time.Hour)}
+		paid := 50000 + i*100
+		addPaidRentals(t, &b.env, r, contracts, paid, b.env.ownerID)
+		b.due = contracts*(150000-paid) - contracts*(contracts+1)/2
+		if err := boot.QueryRow("SELECT id FROM rental_contracts WHERE workspace_id=$1 AND client_request_id='1'", ws).Scan(&b.draft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	analyzeBilling(t, &tenants[0].env)
+
+	var ready, done sync.WaitGroup
+	start := make(chan struct{})
+	for i := range tenants {
+		ready.Add(1)
+		done.Go(func() {
+			ready.Done()
+			<-start
+			t.Run(fmt.Sprintf("business-%d", i), func(t *testing.T) {
+				b := &tenants[i]
+				ws, token := b.env.wsA, b.env.ownerToken
+				base := "/workspaces/" + ws
+				before := time.Now()
+				record := func(step int, got, want int) {
+					t.Helper()
+					elapsed := time.Since(before)
+					if got != want || elapsed > 10*time.Second {
+						t.Fatalf("%s: status=%d want=%d time=%v", steps[step], got, want, elapsed)
+					}
+					b.durations[step] = elapsed
+					before = time.Now()
+				}
+				code, report := doJSON(t, srv, "GET", base+"/finance/receivables?page=1", token, nil)
+				record(0, code, 200)
+				if report["count"] != float64(contracts) || report["outstanding_minor"] != strconv.Itoa(b.due) || len(report["rows"].([]any)) != 20 {
+					t.Fatal("unexpected opening receivables")
+				}
+				other := tenants[(i+1)%businesses].env.ownerToken
+				code, denied := doJSON(t, srv, "GET", base+"/finance/receivables?page=1", other, nil)
+				record(1, code, 403)
+				if denied["rows"] != nil || denied["outstanding_minor"] != nil {
+					t.Fatal("foreign report returned receivables")
+				}
+				amount := strconv.Itoa(1000 + i)
+				code, proposal := proposePayment(t, srv, ws, b.draft, token, "pay", map[string]string{"amount_minor": amount, "currency": "IDR", "method": "cash"})
+				record(2, code, 201)
+				id := proposal["id"].(string)
+				code, denied = approvePayment(t, srv, ws, b.draft, id, other, "confirm")
+				record(3, code, 403)
+				if denied["id"] != nil || denied["amount_minor"] != nil {
+					t.Fatal("foreign approval returned payment details")
+				}
+				code, payment := approvePayment(t, srv, ws, b.draft, id, token, "confirm")
+				record(4, code, 201)
+				code, replay := approvePayment(t, srv, ws, b.draft, id, token, "confirm")
+				record(5, code, 200)
+				if payment["id"] == nil || replay["id"] != payment["id"] || payment["approved_by"] != b.env.ownerID ||
+					payment["rental_contract_id"] != b.draft || payment["amount_minor"] != amount {
+					t.Fatal("incorrect approval or replay")
+				}
+				code, batch := doJSON(t, srv, "POST", base+"/customers/search/export?offset=0", token, map[string]string{"filter": "outstanding"})
+				record(6, code, 200)
+				rows := batch["items"].([]any)
+				seen := make(map[int]bool)
+				sum := 0
+				for _, item := range rows {
+					row := item.(map[string]any)
+					n, err := strconv.Atoi(row["display_name"].(string))
+					if err != nil || n < 1 || n > contracts || seen[n] || row["workspace_id"] != ws ||
+						row["email"] != nil || row["whatsapp"] != nil || row["address"] != nil {
+						t.Fatal("foreign, duplicate or invalid export row")
+					}
+					seen[n] = true
+					due := 100000 - i*100 - n
+					if n == 1 {
+						due -= 1000 + i
+					}
+					if row["due_minor"] != strconv.Itoa(due) || row["pending"] != false {
+						t.Fatalf("unexpected balance for customer %d", n)
+					}
+					sum += due
+				}
+				if len(rows) != contracts || sum != b.due-1000-i {
+					t.Fatal("inconsistent closing balance")
+				}
+			})
+		})
+	}
+	ready.Wait()
+	begin := time.Now()
+	close(start)
+	done.Wait()
+	t.Logf("%d businesses, %d requests in %v", businesses, businesses*len(steps), time.Since(begin))
+	for i := range tenants {
+		if countRows(t, boot, "rental_payments", tenants[i].env.wsA) != contracts+1 {
+			t.Fatalf("unexpected payment count for business %d", i)
+		}
+	}
+	for j, step := range steps {
+		var samples []time.Duration
+		for i := range tenants {
+			samples = append(samples, tenants[i].durations[j])
+		}
+		slices.Sort(samples)
+		if samples[0] == 0 {
+			t.Fatalf("incomplete run at %s", step)
+		}
+		t.Logf("%s p50=%v p95=%v max=%v", step, samples[(businesses-1)/2], samples[(95*businesses-1)/100], samples[businesses-1])
+	}
 }
 
 func TestActivePaymentsScale(t *testing.T) {

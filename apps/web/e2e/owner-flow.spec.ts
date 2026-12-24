@@ -2754,6 +2754,15 @@ test.describe.serial('alur pemilik', () => {
       await edit.press('Enter')
       const field = dialog.getByLabel(`Nama ${label}`)
       await expect(field).toBeFocused()
+      // Reopen in the same task, before the browser dispatches the previous close.
+      await dialog.evaluate(node => new Promise<void>(resolve => {
+        const current = node as HTMLDialogElement
+        current.addEventListener('close', () => requestAnimationFrame(() => resolve()), { once: true })
+        current.close()
+        const trigger = document.activeElement as HTMLButtonElement
+        trigger.click()
+      }))
+      await expect(field).toBeFocused()
       await page.keyboard.press('Escape')
       await expect(edit).toBeFocused()
       await edit.press('Enter')

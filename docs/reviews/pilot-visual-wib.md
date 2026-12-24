@@ -25,4 +25,6 @@ Windows Compose ran a production web build with isolated synthetic data. Two foc
 - The 72 edit and delete dialogs passed checks for initial focus, Tab within the dialog, Escape, return to the trigger, horizontal fit and accessible delete descriptions. The probe checked 234 focus positions using hit testing at the control center and an outline or box shadow.
 - Nine additional keyboard saves by a manager at 360 × 640, 768 × 1024 and 1440 × 900 left the visible status focused after the refresh. Local evidence includes 135 captures in `.local/a3-141-shots`. Screenshots were visually sampled.
 
+Both initial CI runs stopped when a record dialog was reopened immediately after cancellation. Closing and reopening in one browser task reproduced the missing customer field on `13fd840`. The component now ignores a queued close event when the dialog has reopened. The regression test checks focus after that event on both customers and items.
+
 These results cover Chromium accessibility information and keyboard behavior. Speech output with a screen reader, physical devices, other browsers and the payment evidence viewer remain outside this check.

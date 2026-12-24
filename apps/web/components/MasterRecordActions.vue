@@ -33,6 +33,12 @@ async function open(action: 'edit' | 'delete') {
   dialog.value?.showModal()
 }
 
+function onClose(event: Event) {
+  // The browser can deliver close after the user has reopened the dialog.
+  const current = dialog.value
+  if (current && current === event.target && !current.open) mode.value = null
+}
+
 async function save() {
   const row = snapshot
   if (!row || busy.value || !mode.value) return
@@ -64,7 +70,7 @@ async function save() {
     <button class="btn btn-secondary" type="button" :disabled="disabled" :aria-label="`Edit ${label} ${title}`" @click="open('edit')">Edit</button>
     <button class="btn btn-secondary" type="button" :disabled="disabled" :aria-label="`Hapus ${label} ${title}`" @click="open('delete')">Hapus</button>
   </div>
-  <dialog v-if="mode" ref="dialog" class="master-dialog card" :aria-label="`${mode === 'edit' ? 'Ubah' : 'Hapus'} ${label}`" :aria-describedby="mode === 'delete' ? descriptionId : undefined" @cancel="busy && $event.preventDefault()" @close="mode = null">
+  <dialog v-if="mode" ref="dialog" class="master-dialog card" :aria-label="`${mode === 'edit' ? 'Ubah' : 'Hapus'} ${label}`" :aria-describedby="mode === 'delete' ? descriptionId : undefined" @cancel="busy && $event.preventDefault()" @close="onClose">
     <form @submit.prevent="save">
       <h3>{{ mode === 'edit' ? 'Ubah' : 'Hapus' }} {{ label }}</h3>
       <template v-if="mode === 'edit'">

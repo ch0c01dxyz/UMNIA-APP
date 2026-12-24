@@ -53,3 +53,38 @@ On 24 December 2026, four clients each issued their next request as soon as the 
 All 60 proposal and approval pairs completed on time. The slowest pair took 232 ms. The 1,184 reads and 120 writes took 180.90 seconds including in-flight requests, averaging 7.21 requests per second. Setup, final assertions and cleanup are excluded. The final payment count was 20,060. The contract had IDR 110,000 paid and IDR 40,000 remaining. Total receivables fell by IDR 60,000 to IDR 1,799,950,000.
 
 Windows Compose ran Go 1.26.11 and PostgreSQL 16.15 with 12 logical CPUs and 15.53 GiB available to Docker. Across 35 Docker samples during the run, PostgreSQL averaged about four logical CPUs and peaked at 548 MiB. The Go container, including the HTTP clients, averaged 0.12 CPU and peaked at 152 MiB. The database occupied about 77 MiB in a temporary in-memory directory. The measurements cover one synthetic business on this host. Physical storage latency, many simultaneous businesses, browser rendering, spreadsheet encoding and external network costs remain unmeasured.
+
+## Concurrent billing across 100 businesses on migration 046
+
+Run `go test -tags scale -count=1 -v -timeout 12m -run '^TestMultiBusinessBillingScale$' .` in the disposable Business API test service. Use the full test so all 100 clients participate. Each owner has 200 rentals, distinct balances, and the same customer names, SKU and payment keys as the other businesses. The clients share one HTTP server and a pool limited to 12 runtime database connections for this test.
+
+On 24 December 2026, 100 owners each issued seven sequential requests after a common start signal. The 700 requests completed in 2.106 seconds. This excludes account setup, fixture loading, direct database assertions and cleanup. Each column below summarizes 100 observations from that run.
+
+| Request | Median | 95th percentile | Maximum |
+|---|---:|---:|---:|
+| Opening receivables | 622 ms | 942 ms | 1,042 ms |
+| Another owner's report (403) | 229 ms | 578 ms | 1,043 ms |
+| Propose a payment | 118 ms | 371 ms | 574 ms |
+| Another owner's approval (403) | 127 ms | 271 ms | 457 ms |
+| Approve a payment | 159 ms | 400 ms | 668 ms |
+| Repeat the approval | 142 ms | 411 ms | 568 ms |
+| Export 200 outstanding customers | 189 ms | 456 ms | 652 ms |
+
+All 200 cross-business requests were denied. Each replay returned the same payment ID. Database checks found 201 payments per business, a net increase of 100 across the fixture. Checks covered all 20,000 exported customer balances, tenant IDs, duplicate names within each business, pending flags and contact exclusion.
+
+A second run took 2.225 seconds on Windows Compose with Go 1.26.11 and PostgreSQL 16.15. Twenty cgroup samples per container during that burst showed an average of 7.55 logical CPUs for PostgreSQL and 1.57 for Go. The highest observed memory readings were 1,019 MiB and 596 MiB respectively, including cache and temporary database storage. The Go container also hosted the test clients. The multi-business, repeated approval and three-minute tests passed together under the race detector. This short burst does not establish sustained production capacity.
+
+## Customer directory in Chromium with 20,000 outstanding rentals
+
+This separate check used the single-business fixture before further installments. A disposable API and the local web image from `16df24a` ran on Windows Compose. Web sources were unchanged through `1cf0714`. Playwright opened the protected customer URL in a fresh Chromium 158 context at each viewport. The first measurement starts at login submission and ends after the 50th row becomes visible and two animation frames elapse. Subsequent measurements include the click, API response, DOM update and two frames.
+
+| Viewport | Theme | Login to list | Next page | Search by exact test email | Reset |
+|---|---|---:|---:|---:|---:|
+| 1366 × 768 | Default | 1,283 ms | 940 ms | 947 ms | 898 ms |
+| 768 × 1024 | Default | 1,177 ms | 920 ms | 951 ms | 882 ms |
+| 360 × 800 | Default | 1,208 ms | 960 ms | 938 ms | 881 ms |
+| 1366 × 768 | Dark | 1,043 ms | 932 ms | 920 ms | 881 ms |
+| 768 × 1024 | Dark | 1,074 ms | 935 ms | 968 ms | 882 ms |
+| 360 × 800 | Dark | 1,061 ms | 901 ms | 936 ms | 882 ms |
+
+The first two pages had 100 distinct customer names, search returned one matching row and reset restored the original page. No document overflow, uncaught page errors or failed API responses were observed. Excel download and local save took 4.446 seconds at 1366 pixels in the default theme and 3.430 seconds at 360 pixels in dark mode. Both workbooks passed ZIP integrity checks. Parsing the sheets confirmed the five expected columns, 20,000 unique customers, every balance, no contacts and IDR 1,800,010,000 outstanding. These are individual headless browser observations on one computer. Phone hardware, other browsers and screen reader behavior remain untested here.

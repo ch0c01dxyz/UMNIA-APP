@@ -1,5 +1,23 @@
 # Pilot tools verification
 
+## A1 rental loss and recovery
+
+On 2026-12-26 the Playwright case `loss recovery: owner approval, partial payment and cashier deposit balance` used the pilot web image from `27cd2e3` with an isolated API and PostgreSQL 16 on Windows Compose. The real entitlement CLI enabled the test business. Setup used the API for the agreed price, hold and handover. Three synthetic accounts used the UI for the remaining steps. The cashier read the payment history after each change.
+
+| Event | Applied to bill (IDR) | Outstanding (IDR) | Customer deposit (IDR) |
+| --- | ---: | ---: | ---: |
+| Manager reports the loss and proposes a 50,000 charge | 0 | 300,000 | 0 |
+| Owner approves the charge | 0 | 350,000 | 0 |
+| Manager proposes a 320,000 payment | 0 | 350,000 | 0 |
+| Owner approves payment | 320,000 | 30,000 | 0 |
+| Owner checks the recovered unit and records it as ready | 300,000 | 0 | 20,000 |
+
+The original 320,000 payment remained unchanged. The 50,000 reduction cleared 30,000 outstanding and credited the remaining 20,000 to the customer without a reversal. The cashier saw the resulting amounts in the browser and API. The unit returned to ready condition.
+
+Separate API checks covered damage, late fees on partial returns, exchanges, corrections, settlement and archive recovery. This automated run used disposable data. A live pilot walkthrough with staff remains open.
+
+## Earlier pilot checks
+
 Windows Compose, PostgreSQL 16, a disposable database through migration 042 and a synthetic owner. The web app used a real API and a separate QA archive role.
 
 - Chromium at 360, 768 and 1366 pixels displayed the edition comparison and backup preview without document or comparison table overflow. The signed all-data download was reopened under a different filename. After removing one fixture customer and adding another, the review showed one missing and no conflict. Owner confirmation restored the missing customer. Both rows existed afterwards and the API still reported IDR 120,000 paid and 30,000 outstanding.

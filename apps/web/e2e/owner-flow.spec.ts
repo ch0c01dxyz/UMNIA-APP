@@ -604,13 +604,17 @@ async function paymentSetup(page: Page, tag: string): Promise<{ email: string, w
 // diaktifkan lewat API (alur aktivasi UI sendiri sudah tercakup tes modul).
 async function seedPaymentReady(page: Page, tag: string): Promise<{ email: string, ws: string, token: string, customer: { id: string, display_name: string }, item: { id: string, sku: string, name: string, status: string }, draft: DraftRow, fact: FactRow }> {
   const s = await paymentSetup(page, tag)
-  grantFinance(s.ws)
-  const act = await page.request.post(`/api/workspaces/${s.ws}/modules/finance.basic/activate`, {
-    headers: { Authorization: `Bearer ${s.token}` },
+  await enableFinance(page, s.ws, s.token)
+  return s
+}
+
+async function enableFinance(page: Page, ws: string, token: string) {
+  grantFinance(ws)
+  const act = await page.request.post(`/api/workspaces/${ws}/modules/finance.basic/activate`, {
+    headers: { Authorization: `Bearer ${token}` },
     data: { version: '0.1.0' }
   })
   expect(act.status()).toBe(200)
-  return s
 }
 
 // Undang manajer kedua lalu gabung lewat UI (alur terima-undangan yang
@@ -618,6 +622,10 @@ async function seedPaymentReady(page: Page, tag: string): Promise<{ email: strin
 // Pemanggil harus dalam keadaan belum masuk (atau masuk sebagai `by`).
 async function inviteManager(page: Page, ws: string, email: string, by: string): Promise<void> {
   const code = await uiInvite(page, ws, email, 'manager', by)
+  await joinStaff(page, ws, email, code)
+}
+
+async function joinStaff(page: Page, ws: string, email: string, code: string) {
   await uiRegister(page, email)
   await uiLogin(page, email)
   await gotoAuthed(page, `/invites/accept?workspace_id=${ws}`, email)
@@ -6812,6 +6820,79 @@ test.describe.serial('alur pemilik', () => {
     expect(h2.outstanding_minor).toBe('200000')
     expect(countAudits(ws, 'rental_payment_proposed')).toBe(1)
     expect(countAudits(ws, 'rental_payment_posted')).toBe(1)
+  })
+
+  test('loss recovery: owner approval, partial payment and cashier deposit balance', async ({ page }) => {
+    const { ws, email, token, draft, asset } = await seedCustodyReady(page, 'loss')
+    await enableFinance(page, ws, token)
+    const manager = `loss-manager-${RUN}@e2e.umnia.local`
+    const cashier = `loss-cashier-${RUN}@e2e.umnia.local`
+    const code = await uiInvite(page, ws, cashier, 'cashier', email)
+    await joinStaff(page, ws, cashier, code)
+    await inviteManager(page, ws, manager, email)
+    const hold = await createHold(page, ws, draft.id, manager, randomUUID(), asset.id)
+    expect(hold.status).toBe(201)
+    const handover = await handoverCustody(page, ws, draft.id, manager, randomUUID(), asset.id, hold.body.id)
+    expect(handover.status).toBe(201)
+
+    const custody = `/workspaces/${ws}/rental-custody/${draft.id}`
+    const payments = `/workspaces/${ws}/rental-payments/${draft.id}`
+    const balance = async (paid: string, due: string, deposit: string) => {
+      const history = await getPayments(page, ws, draft.id, cashier)
+      expect(history.status).toBe(200)
+      expect(history.body).toMatchObject({
+        paid_minor: paid, outstanding_minor: due, customer_deposit_balance_minor: deposit
+      })
+      return history.body
+    }
+    await gotoAuthed(page, custody, manager)
+    await page.getByLabel('Hilang').check()
+    const returnUnit = page.getByRole('button', { name: 'Kembalikan unit' })
+    await returnUnit.click()
+    await returnUnit.click()
+    await page.getByLabel('Biaya kehilangan (Rp)').fill('50000')
+    await page.getByLabel('Alasan dan barang yang hilang').fill('Kamera tidak dikembalikan')
+    await page.getByRole('button', { name: 'Ajukan biaya kehilangan' }).click()
+    await expect(page.getByText('Menunggu persetujuan Pemilik. Tagihan pelanggan belum berubah.')).toBeVisible()
+    const approveLoss = page.getByRole('button', { name: 'Setujui dan tagihkan' })
+    await expect(approveLoss).toHaveCount(0)
+    await balance('0', '300000', '0')
+
+    await gotoAuthed(page, custody, email)
+    await expect(page.getByText('Kamera tidak dikembalikan')).toBeVisible()
+    await approveLoss.click()
+    await expect(page.getByText('Pemilik menyetujui biaya ini. Tagihan sewa sudah diperbarui.')).toBeVisible()
+    await balance('0', '350000', '0')
+    await gotoAuthed(page, payments, manager)
+    await page.getByLabel('Jumlah diterima').fill('320000')
+    const propose = page.getByRole('button', { name: 'Usulkan pembayaran' })
+    await propose.click()
+    await propose.click()
+    await expect(page.getByText('Menunggu persetujuan Pemilik.')).toBeVisible()
+    await balance('0', '350000', '0')
+    await gotoAuthed(page, payments, email)
+    const approvePaymentButton = page.getByRole('button', { name: 'Setujui', exact: true })
+    await approvePaymentButton.click()
+    await approvePaymentButton.click()
+    await expect(page.getByText('Sisa tagihan: Rp 30.000,00')).toBeVisible()
+    const before = await balance('320000', '30000', '0')
+    expect(before.payments).toMatchObject([{ amount_minor: '320000', reversed: false }])
+
+    await gotoAuthed(page, `/workspaces/${ws}/assets`, email)
+    await page.getByRole('button', { name: `Riwayat kondisi ${asset.serial}`, exact: true }).click()
+    await page.getByLabel('Catatan pemeriksaan').fill('Kamera ditemukan dan berfungsi')
+    await page.getByLabel('Saya sudah memeriksa unit').check()
+    await page.getByRole('button', { name: 'Simpan pemeriksaan' }).click()
+    await expect(page.getByText(/Pemeriksaan tersimpan/)).toBeVisible()
+    expect((await listAssetRows(page, ws, email)).find(row => row.id === asset.id)).toMatchObject({ condition: 'ready' })
+    await gotoAuthed(page, payments, cashier)
+    await expect(page.getByText('Sisa tagihan: Rp 0,00')).toBeVisible()
+    await expect(page.getByText('Pembayaran yang tetap dipakai untuk sewa: Rp 300.000,00')).toBeVisible()
+    await expect(page.getByText('Pembayaran yang dialihkan ke deposit: Rp 20.000,00')).toBeVisible()
+    await expect(page.getByText('Saldo deposit pelanggan: Rp 20.000,00')).toBeVisible()
+    const after = await balance('300000', '0', '20000')
+    expect(after).toMatchObject({ reduction_minor: '50000', credited_minor: '20000', reversals: [] })
+    expect(after.payments).toEqual(before.payments)
   })
 
   for (const scenario of ['cash-change', 'cash-deposit', 'transfer-deposit'] as const) {

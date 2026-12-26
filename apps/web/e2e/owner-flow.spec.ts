@@ -2748,7 +2748,18 @@ test.describe.serial('alur pemilik', () => {
     expect(rows[0].client_request_id).not.toBe('')
   })
 
+  async function expectChangeStatus(page: Page, message: string) {
+    const status = page.getByText(message, { exact: true })
+    await expect(status).toBeFocused()
+    // A focused message can still be covered by the fixed header or mobile menu.
+    await expect.poll(() => status.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+    })).toBe(true)
+  }
+
   test('customer and item dialogs keep keyboard focus through cancel, edit and delete', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 })
     const { ws, token, email } = await r1Setup(page, 'record-focus')
     await seedCustomers(page.request, ws, token, 1, 'Intan')
     await seedItems(page.request, ws, token, 1, 'TEL')
@@ -2776,7 +2787,7 @@ test.describe.serial('alur pemilik', () => {
       await edit.press('Enter')
       await field.fill(name + ' baru')
       await dialog.getByRole('button', { name: 'Simpan perubahan' }).press('Enter')
-      await expect(page.getByText('Perubahan tersimpan.', { exact: true })).toBeFocused()
+      await expectChangeStatus(page, 'Perubahan tersimpan.')
       const remove = page.getByRole('button', { name: `Hapus ${label} ${name} baru`, exact: true })
       await remove.press('Enter')
       await expect(dialog).toHaveAccessibleDescription(new RegExp(name + ' baru.*transaksi'))
@@ -2787,11 +2798,12 @@ test.describe.serial('alur pemilik', () => {
       await remove.press('Enter')
       await dialog.getByRole('button', { name: 'Ya, hapus' }).press('Enter')
       await expect(remove).toHaveCount(0)
-      await expect(page.getByText('Data berhasil dihapus.', { exact: true })).toBeFocused()
+      await expectChangeStatus(page, 'Data berhasil dihapus.')
     }
   })
 
   test('tarif: semua barang dimuat saat masuk, edit lalu hapus dengan konfirmasi', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 })
     const { ws, token, email } = await r1Setup(page, 'price-crud')
     await seedItems(page.request, ws, token, 1, 'CRUD')
     const item = await catalogItemBySku(page, ws, 'CRUD-1', email)
@@ -2800,6 +2812,8 @@ test.describe.serial('alur pemilik', () => {
     const row = listItems(page).filter({ hasText: 'CRUD-1' })
     await expect(row).toHaveCount(1)
     const edit = row.getByRole('button', { name: /^Edit tarif .*CRUD-1.*Harian.*1\.000,00.*2040/ })
+    const table = page.locator('.directory').getByRole('region', { name: 'Riwayat tarif', exact: true })
+    await expect.poll(() => table.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     await edit.press('Enter')
     const dialog = page.getByRole('dialog')
     await expect(dialog).toHaveAccessibleDescription(/CRUD-1.*Nilai sewa/)
@@ -2810,7 +2824,7 @@ test.describe.serial('alur pemilik', () => {
     await dialog.getByLabel('Harga per periode').fill('34000')
     await dialog.getByRole('button', { name: 'Simpan perubahan' }).click()
     await expect(row).toContainText('Rp 34.000,00')
-    await expect(page.getByText('Perubahan tarif tersimpan.', { exact: true })).toBeFocused()
+    await expectChangeStatus(page, 'Perubahan tarif tersimpan.')
     const remove = row.getByRole('button', { name: /^Hapus tarif .*CRUD-1.*34\.000,00/ })
     await remove.press('Enter')
     const cancel = dialog.getByRole('button', { name: 'Batal' })
@@ -2821,7 +2835,7 @@ test.describe.serial('alur pemilik', () => {
     await remove.press('Enter')
     await dialog.getByRole('button', { name: 'Ya, hapus tarif' }).click()
     await expect(page.getByText('Belum ada tarif.')).toBeVisible()
-    await expect(page.getByText('Tarif dihapus.', { exact: true })).toBeFocused()
+    await expectChangeStatus(page, 'Tarif dihapus.')
   })
 
   test('tarif bulanan berlaku sejak tersimpan tanpa tanggal jadwal', async ({ page }) => {

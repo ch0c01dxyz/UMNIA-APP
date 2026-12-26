@@ -29,7 +29,7 @@ tbody :deep(tr:focus-within) { background: var(--warm); }
 @media (hover: hover) { tbody :deep(tr:hover) { background: var(--wash); } }
 @media (max-width: 40rem) { th, :deep(td) { padding: .6rem .7rem; } }
 
-.directory { border: 1px solid var(--line); border-radius: .9rem; background: var(--surface); }
+.directory { container: directory / inline-size; border: 1px solid var(--line); border-radius: .9rem; background: var(--surface); }
 .directory .table-tools { justify-content: flex-end; margin: 0; padding: .65rem 1rem; border-bottom: 1px solid var(--line); }
 .directory .table-scroll { border: 0; border-radius: inherit; }
 .directory caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -41,7 +41,7 @@ tbody :deep(tr:focus-within) { background: var(--warm); }
 .directory :deep(tbody tr:nth-child(even)) { background: color-mix(in srgb, var(--wash) 42%, var(--surface)); }
 .directory :deep(tr:focus-within) { box-shadow: inset 3px 0 var(--accent); }
 
-@media (max-width: 44rem) {
+@container directory (max-width: 44rem) {
   .directory table, .directory tbody { display: block; }
   .directory thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .directory :deep(tbody tr) { display: block; padding: .75rem 1rem; border-top: 1px solid var(--line); }

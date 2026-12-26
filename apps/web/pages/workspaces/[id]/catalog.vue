@@ -8,6 +8,7 @@
 // TIDAK idempotent (R1).
 import { trimGoSpace } from '~/lib/trimGoSpace'
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
+import { focusChangeStatus } from '~/lib/focusChangeStatus'
 
 useHead({ title: 'Barang — UMNIA' })
 
@@ -353,7 +354,7 @@ async function resendCreate() {
 }
 async function changed(notice: string) {
   changeNotice.value = notice
-  nextTick(() => changeStatus.value?.focus())
+  nextTick(() => focusChangeStatus(changeStatus.value))
   saved.value = null
   await refreshListAfterSave()
 }

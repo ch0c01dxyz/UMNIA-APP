@@ -28,3 +28,17 @@ Windows Compose ran a production web build with isolated synthetic data. Two foc
 Both initial CI runs stopped when a record dialog was reopened immediately after cancellation. Closing and reopening in one browser task reproduced the missing customer field on `13fd840`. The component now ignores a queued close event when the dialog has reopened. The regression test checks focus after that event on both customers and items.
 
 These results cover Chromium accessibility information and keyboard behavior. Speech output with a screen reader, physical devices, other browsers and the payment evidence viewer remain outside this check.
+
+## Cross-browser record actions, 26 December 2026
+
+On the pilot web image from `27cd2e3`, saving a customer at 360 × 640 in WebKit could leave the focused confirmation 400 pixels above the screen. Repeated checks still found it there after 2.5 seconds. Focusing with automatic scrolling disabled also left the document body active after some rate changes. The shared helper now scrolls the confirmation into view before focusing it.
+
+At 768 × 1024, the rate table needed 692 pixels in a 647-pixel area. Tabbing to Hapus left its right edge about 31 pixels outside the scroll region in all three engines. Directory tables now use the available container width to choose the existing stacked layout.
+
+Windows Compose QA used synthetic accounts and Playwright 1.65.0. Chromium 158, Firefox 159 and WebKit 27.2 each passed the two focused cases in `owner-flow.spec.ts`. The customer and catalog case runs at 360 × 640 and the rate case at 768 × 1024. After edits and deletions the checks require keyboard focus and an unobscured message center. The rate case also checks horizontal fit.
+
+Separate local checks confirmed the full Edit and Hapus buttons were inside the rate table on tablet in all three engines. The table and its scroll region both measured 647 pixels. An owner used the menu to reach units, members, catalog, prices and customers at 360, 768 and 1440 pixels in each engine. All 45 visits passed checks for the active link, a single main landmark and top-level heading, and Tab entering the page after the skip link. The mobile menu checks included Escape and focus return.
+
+The three-engine rerun of the record dialog checks above covered 162 list states, 216 dialogs, 702 focus positions and 27 manager saves. Each engine produced 135 local captures under `.local/a3-143-*-final-shots`. All automated checks passed. Screenshots were sampled.
+
+These are desktop browser engines with simulated viewport sizes. Physical phones, native screen reader speech and in-person usability remain unverified.

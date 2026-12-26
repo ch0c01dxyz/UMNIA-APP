@@ -16,6 +16,7 @@
 // Pemulihan hanya hidup di memori halaman ini.
 import { formatRateAmount, type BillingPeriod } from '~/lib/billingPeriod'
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
+import { focusChangeStatus } from '~/lib/focusChangeStatus'
 
 useHead({ title: 'Tarif — UMNIA' })
 
@@ -940,7 +941,7 @@ async function finishChange() {
   editingRow.value = null
   saved.value = null
   changedNotice.value = removing.value ? 'Tarif dihapus.' : 'Perubahan tarif tersimpan.'
-  nextTick(() => changeStatus.value?.focus())
+  nextTick(() => focusChangeStatus(changeStatus.value))
   await refreshPrices('Gagal memperbarui daftar tarif. Silakan muat ulang.')
 }
 const importKey = ref(0)

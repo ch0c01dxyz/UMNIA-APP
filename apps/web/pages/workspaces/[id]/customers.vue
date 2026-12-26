@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ApiError, apiFetch, loginUrl, redirectToLogin } from '~/lib/api'
+import { focusChangeStatus } from '~/lib/focusChangeStatus'
 
 import { formatRateAmount } from '~/lib/billingPeriod'
 import { exportExcel } from '~/lib/exportExcel'
@@ -227,7 +228,7 @@ async function imported(count: number) {
 
 async function changed(notice: string) {
   changeNotice.value = notice
-  nextTick(() => changeStatus.value?.focus())
+  nextTick(() => focusChangeStatus(changeStatus.value))
   saved.value = null
   await refreshListAfterSave(items.value.length === 1 ? Math.max(0, pageOffset.value - PAGE_LIMIT) : pageOffset.value)
 }
@@ -664,7 +665,7 @@ async function resendCreate() {
 .filters :is(input,select) { width:100%; min-width:0 }
 td small { display:block; font-weight:400; color:var(--muted); overflow-wrap:anywhere }
 td .overdue { color:var(--link); font-weight:700 }
-@media(max-width:44rem) { td.record-name > * { grid-column:2 } }
+@container directory (max-width: 44rem) { td.record-name > * { grid-column:2 } }
 .deposit-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; }
 .deposit-value { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .customer-paging { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .75rem; margin-top: 1rem; }

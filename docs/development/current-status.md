@@ -1,10 +1,11 @@
 # Verified implementation checkpoint
 
-Snapshot: 2026-12-26. Published history through PR #141. It does not certify production readiness or completion of every planned F2 slice.
+Snapshot: 2026-12-26. Published history through PR #142. It does not certify production readiness or completion of every planned F2 slice.
 
 ## Published and accepted
 
 - Repository `ch0c01dxyz/UMNIA-APP`.
+- [PR #142](https://github.com/ch0c01dxyz/UMNIA-APP/pull/142) at [e97a1a0](https://github.com/ch0c01dxyz/UMNIA-APP/commit/e97a1a02dc425b1042ea8ce8e4549beb5969f829) verified [loss recovery across three roles](../reviews/pilot-tools.md#a1-rental-loss-and-recovery) with an outstanding balance and a deposit credit. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51948805659) passed.
 - [PR #141](https://github.com/ch0c01dxyz/UMNIA-APP/pull/141) at [27cd2e3](https://github.com/ch0c01dxyz/UMNIA-APP/commit/27cd2e39c0e9ae3e61e66d75968e60ba0af3f7d0) fixed [keyboard focus and rapid dialog reopening](../reviews/pilot-visual-wib.md) for customer and item records and clarified rate actions. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51646857307) passed. The local web pilot passed login page checks at 360, 768 and 1440 pixels.
 - [PR #140](https://github.com/ch0c01dxyz/UMNIA-APP/pull/140) at [e9c3c7b](https://github.com/ch0c01dxyz/UMNIA-APP/commit/e9c3c7b9326b65ea465c15b9c26199d8f3a95379) verified [billing isolation across 100 businesses and two customer spreadsheets](../reviews/active-payments-scale.md). [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51567774740) passed.
 - [PR #139](https://github.com/ch0c01dxyz/UMNIA-APP/pull/139) at [1cf0714](https://github.com/ch0c01dxyz/UMNIA-APP/commit/1cf0714df8f218117891ebecf6bc6b1ca745a006) added [sustained billing checks](../reviews/active-payments-scale.md) with four readers and 60 installments in one business. [Main CI](https://github.com/ch0c01dxyz/UMNIA-APP/actions/runs/51424784176) passed.
